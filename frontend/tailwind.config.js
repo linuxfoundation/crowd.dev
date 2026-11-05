@@ -1,9 +1,6 @@
 /* eslint-disable */
-const { getThemeReplacementsValues } = require('./.tailwind/colorConverter.js')
 // tailwind.config.js
-const plugin = require('tailwindcss/plugin')
-
-const themeReplacements = getThemeReplacementsValues()
+const plugin = require('tailwindcss/plugin');
 
 const spacing = {
   0.5: '0.125rem',
@@ -62,15 +59,12 @@ const spacing = {
   120: '30rem',
   148: '37rem',
   254: '63.5rem',
-}
+};
 
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: ['./index.html', './src/**/*.{vue,js,ts,jsx,tsx}'],
   theme: {
-    configViewer: {
-      themeReplacements,
-    },
     container: {
       center: true,
       screens: {
@@ -304,7 +298,7 @@ module.exports = {
         '.overflow-y-unset': {
           'overflow-y': 'unset',
         },
-      })
+      });
     }),
   ],
-}
+};
