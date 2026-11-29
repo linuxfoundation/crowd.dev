@@ -1,0 +1,20 @@
+DESCRIPTION >
+    - `organizationSlugs` holds every slug an organization has had in its Insights URL (`/company/{slug}`), replicated from Postgres via Sequin.
+    - One row per `slug`; `organizationId` joins to `organizations`.id.
+    - `isCanonical` = 1 marks the organization's current slug (at most one per organization); rows with 0 are old slugs that redirect to the canonical one of the same `organizationId`.
+    - Rows are never deleted: slugs of deleted or merged organizations stay reserved, and a merged organization's slugs point at the organization it was merged into.
+    - Read with FINAL.
+
+TAGS "Organization metadata"
+
+SCHEMA >
+    `slug` String `json:$.record.slug`,
+    `organizationId` String `json:$.record.organizationId`,
+    `isCanonical` UInt8 `json:$.record.isCanonical` DEFAULT 0,
+    `createdAt` DateTime64(3) `json:$.record.createdAt`,
+    `updatedAt` DateTime64(3) `json:$.record.updatedAt`
+
+ENGINE ReplacingMergeTree
+ENGINE_PARTITION_KEY tuple()
+ENGINE_SORTING_KEY slug
+ENGINE_VER updatedAt
