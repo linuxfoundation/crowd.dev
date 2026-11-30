@@ -4,6 +4,7 @@ import { ConflictError, DEFAULT_TENANT_ID, generateUUIDv1 } from '@crowd/common'
 import type { QueryExecutor } from '@crowd/database'
 import { withQx } from '@crowd/test-kit/db'
 
+import { upsertSyncUnits } from '../connectors'
 import {
   listActiveSubprojectSegmentSources,
   listActiveSubprojectsForMapping,
@@ -22,6 +23,7 @@ import {
   listSessionizeEventsForReview,
   lockSessionizeEventMappings,
   markSessionizeEventOnboarded,
+  reloadFinishedSessionizeEventsWithStaleCventId,
   restoreSessionizeEvent,
   upsertSessionizeEventDecision,
 } from './index'
@@ -353,6 +355,78 @@ describe('sessionize onboarding', () => {
   })
 })
 
+async function onboardFinishedEvent(
+  qx: QueryExecutor,
+  eventKey: string,
+  segmentId: string,
+  unit: { status: string; watermark: Record<string, unknown> },
+): Promise<void> {
+  const { id: integrationId } = await findOrCreateSessionizeIntegration(qx, segmentId)
+  await markSessionizeEventOnboarded(qx, eventKey, segmentId, integrationId)
+  await upsertSyncUnits(qx, [
+    {
+      integrationId,
+      platform: 'sessionize',
+      channelId: eventKey,
+      channelName: eventKey,
+      syncName: 'eventExport',
+      watermark: unit.watermark,
+    },
+  ])
+  await qx.result(
+    `UPDATE integration.sync_units
+     SET status = $(status), "nextRunAt" = $(backdated)
+     WHERE "channelId" = $(eventKey)`,
+    { status: unit.status, eventKey, backdated: BACKDATED },
+  )
+}
+
+describe('reloadFinishedSessionizeEventsWithStaleCventId', () => {
+  test('reloads only the finished events loaded with another Cvent id', async ({ qx }) => {
+    const segmentId = await createSegment(qx)
+    const finishedWith = (cventEventId?: string) => ({
+      status: 'paused',
+      watermark: { finished: true, ...(cventEventId && { cventEventId }) },
+    })
+    for (const [eventKey, unit] of [
+      ['4001', finishedWith('cvent-4001')],
+      ['4002', finishedWith('cvent-old')],
+      ['4003', finishedWith()],
+      ['4004', { status: 'active', watermark: { cventEventId: 'cvent-old' } }],
+      ['4005', { status: 'dead_letter', watermark: { finished: true } }],
+    ] as const) {
+      await upsertSessionizeEventDecision(qx, matched(eventKey, segmentId))
+      await onboardFinishedEvent(qx, eventKey, segmentId, unit)
+    }
+    await upsertSessionizeEventDecision(qx, held('4006'))
+    await confirmSessionizeEventMapping(qx, {
+      ...confirmInput('4006', segmentId),
+      cventEventId: null,
+      catalogueSource: null,
+    })
+    await onboardFinishedEvent(qx, '4006', segmentId, finishedWith())
+
+    expect((await reloadFinishedSessionizeEventsWithStaleCventId(qx)).sort()).toEqual([
+      '4002',
+      '4003',
+    ])
+
+    const units: { channelId: string; status: string; due: boolean }[] = await qx.select(
+      `SELECT "channelId", status, "nextRunAt" > $(backdated) AS due
+       FROM integration.sync_units ORDER BY "channelId"`,
+      { backdated: BACKDATED },
+    )
+    expect(units).toEqual([
+      { channelId: '4001', status: 'paused', due: false },
+      { channelId: '4002', status: 'active', due: true },
+      { channelId: '4003', status: 'active', due: true },
+      { channelId: '4004', status: 'active', due: false },
+      { channelId: '4005', status: 'dead_letter', due: false },
+      { channelId: '4006', status: 'paused', due: false },
+    ])
+  })
+})
+
 describe('getSessionizeEvent', () => {
   test('reads the event by key whatever its status, and null for an unknown key', async ({
     qx,
@@ -456,6 +530,40 @@ describe('sessionize event review', () => {
     await archiveSegment(qx, segmentId)
     expect(await listOnboardableSessionizeEvents(qx)).toEqual([])
     expect(await upsertSessionizeEventDecision(qx, held('3001'))).toBe('protected')
+  })
+
+  test('the daily run fills the Cvent id a confirmed event lacks and never replaces one', async ({
+    qx,
+  }) => {
+    const segmentId = await createSegment(qx)
+    await upsertSessionizeEventDecision(qx, held('3010'))
+    await confirmSessionizeEventMapping(qx, {
+      ...confirmInput('3010', segmentId),
+      cventEventId: null,
+      catalogueSource: null,
+    })
+
+    expect(await upsertSessionizeEventDecision(qx, matched('3010', await createSegment(qx)))).toBe(
+      'protected',
+    )
+    expect(await readMapping(qx, '3010')).toMatchObject({ cventEventId: null, segmentId })
+
+    expect(await upsertSessionizeEventDecision(qx, matched('3010', segmentId))).toBe('updated')
+    expect(await readMapping(qx, '3010')).toMatchObject({
+      status: 'matched',
+      cventEventId: 'cvent-3010',
+      catalogueSource: 'cvent',
+      segmentId,
+    })
+    expect(await readReview(qx, '3010')).toMatchObject({ rule: 'review', reviewedBy: REVIEWER })
+
+    expect(
+      await upsertSessionizeEventDecision(qx, {
+        ...matched('3010', segmentId),
+        cventEventId: 'cvent-other',
+      }),
+    ).toBe('unchanged')
+    expect((await readMapping(qx, '3010')).cventEventId).toBe('cvent-3010')
   })
 
   test('confirm refuses a segment that is not an active subproject', async ({ qx }) => {

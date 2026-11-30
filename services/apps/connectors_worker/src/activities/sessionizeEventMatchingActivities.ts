@@ -1,6 +1,7 @@
 import { getPlatformCredential, isSessionizeCredentialConfigured } from '@crowd/connectors'
 import { createSessionizeSessionHttp } from '@crowd/connectors/src/connectors/sessionize/sessionHttp'
 import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
+import { reloadFinishedSessionizeEventsWithStaleCventId } from '@crowd/data-access-layer/src/sessionize'
 import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/slack'
 
 import { svc } from '../main'
@@ -45,6 +46,7 @@ export async function runSessionizeEventMatching(): Promise<SessionizeEventMatch
   const summary: SessionizeMatchingSummary = {
     ...decided,
     onboarding: await onboardMatchedSessionizeEvents(qx, log),
+    eventsReloaded: await reloadFinishedSessionizeEventsWithStaleCventId(qx),
   }
   log.info(
     { event: 'sessionize_event_matching_summary', ...summary },

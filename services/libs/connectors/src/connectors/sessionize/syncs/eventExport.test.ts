@@ -261,6 +261,7 @@ function watermarkAt(
 ): Record<string, unknown> {
   return {
     lastRunStartedAt: lastRunStartedAt.toISOString(),
+    cventEventId: EVENT.cventEventId,
     lastGoodRun: { all: ALL_PROFILE },
     ...overrides,
   }
@@ -428,12 +429,13 @@ describe('runEventExport', () => {
   it('finishes an ended event that never had a session', async () => {
     vi.setSystemTime(ENDED)
     const { ctx, emits, watermarks } = await makeCtx({
+      event: { ...EVENT, cventEventId: 'cvent-91001', catalogueSource: 'cvent' },
       files: { all: allSheet([]), accepted: acceptedSheet([]) },
     })
 
     expect(await runEventExport(ctx)).toEqual({ complete: true, finished: true })
     expect(types(emits)).toEqual([])
-    expect(watermarks).toMatchObject([{ finished: true }])
+    expect(watermarks).toMatchObject([{ finished: true, cventEventId: 'cvent-91001' }])
   })
 
   it.each([

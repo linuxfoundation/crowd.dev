@@ -137,6 +137,7 @@ export interface SessionizeDecisionSummary {
 
 export interface SessionizeMatchingSummary extends SessionizeDecisionSummary {
   onboarding: SessionizeOnboardingSummary
+  eventsReloaded: string[]
 }
 
 function toDecisionInput(decision: SessionizeEventDecision): ISessionizeEventDecisionInput {
