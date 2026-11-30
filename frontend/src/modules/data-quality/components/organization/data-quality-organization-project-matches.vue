@@ -22,7 +22,7 @@
               :disabled="isDeciding"
               @click="reject(match)"
             >
-              Not the project
+              Keep affiliations
             </lf-button>
             <lf-button
               type="danger"
@@ -105,7 +105,7 @@ const onError = (error: unknown) => {
 const rejectMutation = useMutation({
   mutationFn: (match: DataQualityOrganizationProjectMatch) => rejectOrganizationProjectMatch(match.id),
   onSuccess: (_, match) => {
-    ToastStore.success(`${match.displayName} is kept apart from ${match.segmentName}`);
+    ToastStore.success(`Affiliations kept for ${match.displayName}`);
     return invalidate.organizationProjectMatches();
   },
   onError,
@@ -115,7 +115,7 @@ const blockMutation = useMutation({
   mutationFn: (match: DataQualityOrganizationProjectMatch) => updateOrganization(match.organizationId, { isAffiliationBlocked: true }),
   onSuccess: (_, match) => {
     ToastStore.success(`Affiliations blocked for ${match.displayName}`);
-    return invalidate.organizationProjectMatches();
+    return Promise.all([invalidate.organizationProjectMatches(), invalidate.organizations()]);
   },
   onError,
 });
