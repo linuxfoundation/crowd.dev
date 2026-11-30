@@ -1,4 +1,4 @@
-import { PageData } from '@crowd/types'
+import { PageData, SegmentType } from '@crowd/types'
 
 import { QueryExecutor } from '../queryExecutor'
 
@@ -20,7 +20,7 @@ export interface OrganizationProjectMatch {
   segmentId: string
   segmentName: string
   segmentSlug: string
-  segmentType: string
+  segmentType: SegmentType
   matchedSegmentName: string
 }
 
@@ -75,8 +75,8 @@ export async function insertOrganizationProjectMatches(
       SELECT parent_level.parent AND COALESCE(
         gp."isLF"
           AND (
-            NULLIF(gp."sourceId", '') IN (NULLIF(p."sourceId", ''), NULLIF(s."sourceId", ''))
-            OR trim(lower(gp.name)) IN (trim(lower(p.name)), trim(lower(s.name)))
+            NULLIF(gp."sourceId", '') = NULLIF(p."sourceId", '')
+            OR trim(lower(gp.name)) = trim(lower(p.name))
           ),
         FALSE
       ) AS grandparent

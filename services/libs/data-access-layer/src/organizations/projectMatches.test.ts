@@ -260,6 +260,33 @@ describe('insertOrganizationProjectMatches', () => {
     expect(await pendingMatches(qx)).toMatchObject([{ segmentId: group.row.id }])
   })
 
+  test('stores the same row whether the project or its sub-project is detected', async ({ qx }) => {
+    const { projectGroups } = await createSegments(qx, [
+      {
+        name: 'Zephyr',
+        slug: 'zephyr',
+        projects: [
+          {
+            name: 'Tools',
+            slug: 'tools',
+            sourceId: 'pcc-tools',
+            subprojects: [{ name: 'Zephyr', slug: 'zephyr-tools', sourceId: 'pcc-tools' }],
+          },
+        ],
+      },
+    ])
+    const [project] = projectGroups[0].projects
+    const organizationId = await createOrganization(qx, 'Zephyr')
+
+    const inserted = await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([organizationId], [project.row.id, project.subprojects[0].id]),
+      detectedBy: 'segment-created',
+    })
+
+    expect(inserted).toBe(1)
+    expect(await pendingMatches(qx)).toMatchObject([{ segmentId: project.row.id }])
+  })
+
   test('records only the pairs it is given', async ({ qx }) => {
     const { group: chaoss } = await createChaossProject(qx)
     const { projectGroups } = await createSegments(qx, [{ name: 'Zephyr', slug: 'zephyr' }])
