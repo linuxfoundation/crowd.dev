@@ -14,6 +14,14 @@ export default (app) => {
     `/organization/:organizationId/fake-suggestion`,
     safeWrap(require('./organizationFakeSuggestionDismiss').default),
   )
+  app.get(
+    `/organization/project-matches`,
+    safeWrap(require('./organizationProjectMatchesList').default),
+  )
+  app.post(
+    `/organization/project-matches/:matchId/reject`,
+    safeWrap(require('./organizationProjectMatchReject').default),
+  )
   app.get(`/organization/:id`, safeWrap(require('./organizationFind').default))
 
   app.put(`/organization/:organizationId/merge`, safeWrap(require('./organizationMerge').default))
