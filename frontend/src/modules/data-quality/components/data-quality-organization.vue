@@ -3,11 +3,14 @@
     <div class="sticky top-18 bg-white z-10 -mt-1">
       <div class="flex mb-6 justify-between items-center">
         <div class="flex items-center gap-4">
-          <lf-data-quality-project-dropdown v-if="projectGroup" v-model="projectGroup" />
+          <lf-data-quality-project-dropdown
+            v-if="projectGroup && tab !== 'project-matches'"
+            v-model="projectGroup"
+          />
           <lf-data-quality-type-dropdown
             v-model="tab"
             :config="[]"
-            :suggestion-types="['fake-suggestions']"
+            :suggestion-types="['fake-suggestions', 'project-matches']"
           />
         </div>
         <p class="text-small text-gray-500 italic">
@@ -26,6 +29,7 @@
         v-else-if="tab === 'fake-suggestions'"
         :project-group="projectGroup"
       />
+      <lf-data-quality-organization-project-matches v-else-if="tab === 'project-matches'" />
     </div>
   </div>
 </template>
@@ -36,6 +40,8 @@ import LfDataQualityOrganizationMergeSuggestions
   from '@/modules/data-quality/components/organization/data-quality-organization-merge-suggestions.vue';
 import LfDataQualityFakeOrganizationSuggestions
   from '@/modules/data-quality/components/organization/data-quality-fake-organization-suggestions.vue';
+import LfDataQualityOrganizationProjectMatches
+  from '@/modules/data-quality/components/organization/data-quality-organization-project-matches.vue';
 import LfDataQualityTypeDropdown from '@/modules/data-quality/components/shared/data-quality-type-dropdown.vue';
 import LfDataQualityProjectDropdown from '@/modules/data-quality/components/shared/data-quality-project-dropdown.vue';
 import { useRoute } from 'vue-router';

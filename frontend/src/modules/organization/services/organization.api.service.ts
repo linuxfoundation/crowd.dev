@@ -7,7 +7,10 @@ import type {
   OrganizationQueryBody,
 } from '@/modules/organization/types/Organization';
 import type { OrganizationMergeSuggestion } from '@/modules/organization/types/OrganizationSuggestion';
-import type { DataQualityFakeOrganizationSuggestion } from '@/modules/data-quality/types/DataQualitySuggestion';
+import type {
+  DataQualityFakeOrganizationSuggestion,
+  DataQualityOrganizationProjectMatch,
+} from '@/modules/data-quality/types/DataQualitySuggestion';
 import type { Pagination } from '@/shared/types/Pagination';
 import { useLfSegmentsStore } from '@/modules/lf/segments/store';
 import { storeToRefs } from 'pinia';
@@ -260,6 +263,23 @@ export async function dismissFakeOrganizationSuggestion(organizationId: string):
   return response.data;
 }
 
+export async function fetchOrganizationProjectMatches(
+  limit: number,
+  offset: number,
+): Promise<SuggestionsPage<DataQualityOrganizationProjectMatch>> {
+  const response = await authAxios.get('/organization/project-matches', {
+    params: { limit, offset },
+  });
+
+  return response.data;
+}
+
+export async function rejectOrganizationProjectMatch(matchId: string): Promise<boolean> {
+  const response = await authAxios.post(`/organization/project-matches/${matchId}/reject`);
+
+  return response.data;
+}
+
 export async function exportOrganizations({
   filter,
   orderBy,
@@ -298,5 +318,7 @@ export const OrganizationService = {
   fetchMergeSuggestions,
   fetchFakeOrganizationSuggestions,
   dismissFakeOrganizationSuggestion,
+  fetchOrganizationProjectMatches,
+  rejectOrganizationProjectMatch,
   export: exportOrganizations,
 };

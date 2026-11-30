@@ -9,6 +9,7 @@ export enum TanstackKey {
   MEMBER_MERGE_SUGGESTIONS_COUNT = 'member-merge-suggestions-count',
   MEMBERS_LIST = 'members-list',
   ORGANIZATION_MERGE_SUGGESTIONS_COUNT = 'organization-merge-suggestions-count',
+  ORGANIZATION_PROJECT_MATCHES = 'organization-project-matches',
   ORGANIZATIONS_LIST = 'organizations-list',
   GLOBAL_INTEGRATION_STATUS_COUNT = 'global-integration-status-count',
   GLOBAL_INTEGRATIONS = 'global-integrations',

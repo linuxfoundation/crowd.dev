@@ -8,6 +8,7 @@
           <span v-if="selectedType === 'merge-suggestions'" class="font-normal">Merge suggestions</span>
           <span v-else-if="selectedType === 'bot-suggestions'" class="font-normal">Bot suggestions</span>
           <span v-else-if="selectedType === 'fake-suggestions'" class="font-normal">Fake company suggestions</span>
+          <span v-else-if="selectedType === 'project-matches'" class="font-normal">Project name matches</span>
           <span v-else class="font-normal">{{ dataIssueTypes[selectedType as DataIssueType]?.label || 'Select issue type' }}</span>
         </div>
       </lf-button>
@@ -89,6 +90,7 @@ const emit = defineEmits<{(e: 'update:modelValue', value: string): void}>();
 const suggestionTypeLabels: Record<string, string> = {
   'bot-suggestions': 'Bot suggestions',
   'fake-suggestions': 'Fake company suggestions',
+  'project-matches': 'Project name matches',
 };
 
 const selectedType = computed({
