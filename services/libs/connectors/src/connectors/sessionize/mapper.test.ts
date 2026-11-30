@@ -27,6 +27,16 @@ const EVENT: SessionizeEventContext = {
   eventName: 'Example Open Source Summit 2026',
   eventStart: '2026-06-10',
   eventEnd: '2026-06-12',
+  cventEventId: 'example-event-id',
+  catalogueSource: 'cvent',
+  cfpStart: '2026-01-05T09:00:00',
+  cfpEnd: null,
+}
+
+const EVENT_MAPPING_ATTRIBUTES = {
+  catalogueEventId: 'example-event-id',
+  catalogueSource: 'cvent',
+  cfpStart: '2026-01-05T09:00:00',
 }
 
 const ROW: SessionizeExportRow = {
@@ -78,6 +88,7 @@ describe('submittedSessionActivity', () => {
         companyWebsite: 'widgetco.example.com',
         jobTitle: 'Principal Engineer',
         eventName: 'Example Open Source Summit 2026',
+        ...EVENT_MAPPING_ATTRIBUTES,
       },
       member: {
         displayName: 'Avery Quill',
@@ -115,7 +126,9 @@ describe('submittedSessionActivity', () => {
   it('drops null attributes and returns null without a submission date', () => {
     const bare = row({ company: null, companyWebsite: null, jobTitle: null, status: 'Declined' })
 
-    expect(submittedSessionActivity(bare, EVENT)?.attributes).toEqual({
+    const unmatched = { ...EVENT, cventEventId: null, catalogueSource: null, cfpStart: null }
+
+    expect(submittedSessionActivity(bare, unmatched)?.attributes).toEqual({
       status: 'Declined',
       sessionTitle: 'Scaling Widgets in Practice',
       eventName: 'Example Open Source Summit 2026',

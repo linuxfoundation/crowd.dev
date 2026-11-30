@@ -359,12 +359,21 @@ describe('getSessionizeEvent', () => {
   }) => {
     await upsertSessionizeEventDecision(qx, held('1008'))
     await deactivateUnlistedSessionizeEvents(qx, ['other'])
+    await upsertSessionizeEventDecision(qx, matched('1009', await createSegment(qx)))
 
     expect(await getSessionizeEvent(qx, '1008')).toEqual({
       eventKey: '1008',
       eventName: 'Open Source Summit 1008',
       eventStart: '2027-04-28',
       eventEnd: '2027-04-29',
+      cventEventId: null,
+      catalogueSource: null,
+      cfpStart: '2026-12-01T09:00:00',
+      cfpEnd: null,
+    })
+    expect(await getSessionizeEvent(qx, '1009')).toMatchObject({
+      cventEventId: 'cvent-1009',
+      catalogueSource: 'cvent',
     })
     expect(await getSessionizeEvent(qx, 'unknown-event')).toBeNull()
   })
