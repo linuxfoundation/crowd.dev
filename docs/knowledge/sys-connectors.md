@@ -60,6 +60,9 @@ per Sessionize event and downloads the organizer's Excel exports.
   It is not finished on an export that looks broken: an all-sessions export with less than half
   the rows of the last good run, accepted sessions with an empty accepted export, or an empty
   all-sessions export beside an accepted export with rows, fail the run with `provider.contract`.
+- Each activity carries the speaker's `firstName` and `lastName` as typed in Sessionize, and the
+  event's `eventStart` and `eventEnd`. The data lake models show the speaker name per proposal,
+  and the member display name can come from another source after a merge.
 - Each activity carries four attributes from `integration."sessionizeEventMappings"`, which the
   data lake models read: `catalogueEventId` (the `EVENT_ID` of `analytics.silver_dim.events`, of
   any source), `catalogueSource`, `cfpStart` and `cfpEnd`. The call-for-papers dates are the

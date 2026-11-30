@@ -87,7 +87,11 @@ describe('submittedSessionActivity', () => {
         company: 'WidgetCo',
         companyWebsite: 'widgetco.example.com',
         jobTitle: 'Principal Engineer',
+        firstName: 'Avery',
+        lastName: 'Quill',
         eventName: 'Example Open Source Summit 2026',
+        eventStart: '2026-06-10',
+        eventEnd: '2026-06-12',
         ...EVENT_MAPPING_ATTRIBUTES,
       },
       member: {
@@ -131,7 +135,11 @@ describe('submittedSessionActivity', () => {
     expect(submittedSessionActivity(bare, unmatched)?.attributes).toEqual({
       status: 'Declined',
       sessionTitle: 'Scaling Widgets in Practice',
+      firstName: 'Avery',
+      lastName: 'Quill',
       eventName: 'Example Open Source Summit 2026',
+      eventStart: '2026-06-10',
+      eventEnd: '2026-06-12',
     })
     expect(submittedSessionActivity(row({ dateSubmitted: null }), EVENT)).toBeNull()
   })
@@ -171,7 +179,11 @@ describe('spokeAtSessionActivity', () => {
         company: 'WidgetCo',
         companyWebsite: 'widgetco.example.com',
         jobTitle: 'Principal Engineer',
+        firstName: 'Avery',
+        lastName: 'Quill',
         eventName: 'Example Open Source Summit 2026',
+        eventStart: '2026-06-10',
+        eventEnd: '2026-06-12',
         room: 'Hall B',
         scheduledAt: '2026-06-11T09:30:00.000Z',
         durationMinutes: 30,
@@ -225,12 +237,10 @@ describe('member', () => {
     })
   })
 
-  it('puts no name or email in the activity attributes', () => {
+  it('puts no email in the activity attributes', () => {
     const serialized = JSON.stringify(spokeAtSessionActivity(ROW, EVENT)?.attributes)
 
-    for (const personal of ['Avery', 'Quill', 'avery.quill@widgetco.example']) {
-      expect(serialized).not.toContain(personal)
-    }
+    expect(serialized).not.toContain('avery.quill@widgetco.example')
   })
 })
 
