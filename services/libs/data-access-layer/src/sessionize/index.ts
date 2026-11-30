@@ -290,27 +290,37 @@ export async function findOrCreateSessionizeIntegration(
 
 export async function reloadFinishedSessionizeEventsWithStaleCventId(
   qx: QueryExecutor,
+  spacingSeconds: number,
 ): Promise<string[]> {
   const reloaded: { eventKey: string }[] = await qx.select(
     `
+      WITH stale AS (
+        SELECT su.id, m."eventKey",
+               row_number() OVER (ORDER BY m."eventKey") - 1 AS position
+        FROM integration.sync_units su
+        JOIN integration."sessionizeEventMappings" m
+          ON m."eventKey" = su."channelId"
+         AND m."integrationId" = su."integrationId"
+        WHERE su.platform = $(platform)
+          AND su."syncName" = 'eventExport'
+          AND su.status = 'paused'
+          AND su."lockedAt" IS NULL
+          AND su.watermark ->> 'finished' = 'true'
+          AND m.status = 'matched'
+          AND m."deactivatedAt" IS NULL
+          AND (su.watermark ->> 'cventEventId') IS DISTINCT FROM m."cventEventId"
+      )
       UPDATE integration.sync_units su
       SET status = 'active',
-          "nextRunAt" = now(),
+          "nextRunAt" = now() + stale.position * $(spacingSeconds) * interval '1 second',
           "updatedAt" = now()
-      FROM integration."sessionizeEventMappings" m
-      WHERE su.platform = $(platform)
-        AND su."syncName" = 'eventExport'
-        AND su."channelId" = m."eventKey"
-        AND su."integrationId" = m."integrationId"
+      FROM stale
+      WHERE su.id = stale.id
         AND su.status = 'paused'
         AND su."lockedAt" IS NULL
-        AND su.watermark ->> 'finished' = 'true'
-        AND m.status = 'matched'
-        AND m."deactivatedAt" IS NULL
-        AND (su.watermark ->> 'cventEventId') IS DISTINCT FROM m."cventEventId"
-      RETURNING m."eventKey"
+      RETURNING stale."eventKey"
     `,
-    { platform: PlatformType.SESSIONIZE },
+    { platform: PlatformType.SESSIONIZE, spacingSeconds },
   )
   return reloaded.map(({ eventKey }) => eventKey)
 }

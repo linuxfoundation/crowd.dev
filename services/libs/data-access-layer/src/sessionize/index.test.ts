@@ -370,6 +370,7 @@ async function onboardFinishedEvent(
       channelId: eventKey,
       channelName: eventKey,
       syncName: 'eventExport',
+      emitEnabled: true,
       watermark: unit.watermark,
     },
   ])
@@ -406,24 +407,29 @@ describe('reloadFinishedSessionizeEventsWithStaleCventId', () => {
     })
     await onboardFinishedEvent(qx, '4006', segmentId, finishedWith())
 
-    expect((await reloadFinishedSessionizeEventsWithStaleCventId(qx)).sort()).toEqual([
+    expect((await reloadFinishedSessionizeEventsWithStaleCventId(qx, 120)).sort()).toEqual([
       '4002',
       '4003',
     ])
 
-    const units: { channelId: string; status: string; due: boolean }[] = await qx.select(
-      `SELECT "channelId", status, "nextRunAt" > $(backdated) AS due
-       FROM integration.sync_units ORDER BY "channelId"`,
-      { backdated: BACKDATED },
-    )
+    const units: { channelId: string; status: string; dueInSeconds: number | null }[] =
+      await qx.select(
+        `SELECT "channelId", status,
+                CASE WHEN "nextRunAt" > $(backdated)
+                  THEN round(extract(epoch FROM "nextRunAt" - "updatedAt"))::int
+                END AS "dueInSeconds"
+         FROM integration.sync_units ORDER BY "channelId"`,
+        { backdated: BACKDATED },
+      )
     expect(units).toEqual([
-      { channelId: '4001', status: 'paused', due: false },
-      { channelId: '4002', status: 'active', due: true },
-      { channelId: '4003', status: 'active', due: true },
-      { channelId: '4004', status: 'active', due: false },
-      { channelId: '4005', status: 'dead_letter', due: false },
-      { channelId: '4006', status: 'paused', due: false },
+      { channelId: '4001', status: 'paused', dueInSeconds: null },
+      { channelId: '4002', status: 'active', dueInSeconds: 0 },
+      { channelId: '4003', status: 'active', dueInSeconds: 120 },
+      { channelId: '4004', status: 'active', dueInSeconds: null },
+      { channelId: '4005', status: 'dead_letter', dueInSeconds: null },
+      { channelId: '4006', status: 'paused', dueInSeconds: null },
     ])
+    expect(await reloadFinishedSessionizeEventsWithStaleCventId(qx, 120)).toEqual([])
   })
 })
 
