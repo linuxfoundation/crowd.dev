@@ -75,8 +75,9 @@ per Sessionize event and downloads the organizer's Excel exports.
   finished unit `active` again for one load when that value differs from the mapping, so a Cvent
   id that is set or corrected after the event ended reaches its activities. The reloads are spaced
   120 seconds apart. A unit finished before the watermark had this key reloads once when its
-  mapping has a Cvent id. A finished unit and a unit paused by hand look the same, so use
-  `dead_letter` or `decommissioned` to keep a finished Sessionize unit stopped.
+  mapping has a Cvent id. A finished unit and a unit paused by hand look the same, so set
+  `dead_letter` to keep a finished Sessionize unit stopped (the daily run revives a
+  `decommissioned` unit of a matched event).
 - An event confirmed on the review page before the catalogue has it is stored without a Cvent id.
   The daily matching run fills the id when it later matches the event to the same project, and
   logs `sessionize_cvent_id_filled`. It never replaces a Cvent id of a reviewed event.
