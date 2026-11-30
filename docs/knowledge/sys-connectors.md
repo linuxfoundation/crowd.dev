@@ -60,9 +60,13 @@ per Sessionize event and downloads the organizer's Excel exports.
   It is not finished on an export that looks broken: an all-sessions export with less than half
   the rows of the last good run, accepted sessions with an empty accepted export, or an empty
   all-sessions export beside an accepted export with rows, fail the run with `provider.contract`.
-- Each activity carries, as attributes, the event's Cvent id and call-for-papers dates from
-  `integration."sessionizeEventMappings"` when the mapping row has them. The data lake models
-  join on these, so a corrected mapping reaches an ended event only through a new load of its unit.
+- Each activity carries four attributes from `integration."sessionizeEventMappings"`, which the
+  data lake models read: `catalogueEventId` (the `EVENT_ID` of `analytics.silver_dim.events`, of
+  any source), `catalogueSource`, `cfpStart` and `cfpEnd`. The call-for-papers dates are the
+  wall-clock times of the Sessionize organizer console and carry no time zone. All four are always
+  sent, null included, so a new load clears a value that was removed from the mapping row. A
+  changed mapping reaches an ended event only through a new load of its unit, and activities
+  loaded before these attributes existed need one such load.
 - A speaker without one valid email address gives no activity; the run counts these rows in its
   skipped log (`withoutEmail`).
 - A row of the events team account (`EVENTS_TEAM_EMAILS` in the mapper) gives no activity: these

@@ -37,6 +37,7 @@ const EVENT: SessionizeEventContext = {
   eventStart: '2026-03-20',
   eventEnd: '2026-03-22',
   cventEventId: null,
+  catalogueSource: null,
   cfpStart: null,
   cfpEnd: null,
 }

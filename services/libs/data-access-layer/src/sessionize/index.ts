@@ -35,7 +35,14 @@ export interface IStoredSessionizeEventMapping extends Omit<
 
 export type ISessionizeEvent = Pick<
   ISessionizeEventDecisionInput,
-  'eventKey' | 'eventName' | 'eventStart' | 'eventEnd' | 'cventEventId' | 'cfpStart' | 'cfpEnd'
+  | 'eventKey'
+  | 'eventName'
+  | 'eventStart'
+  | 'eventEnd'
+  | 'cventEventId'
+  | 'catalogueSource'
+  | 'cfpStart'
+  | 'cfpEnd'
 >
 
 export type SessionizeDecisionOutcome = 'inserted' | 'updated' | 'unchanged' | 'protected'
@@ -73,7 +80,7 @@ export async function getSessionizeEvent(
   return qx.selectOneOrNone(
     `
       SELECT "eventKey", "eventName", "eventStart"::text AS "eventStart",
-             "eventEnd"::text AS "eventEnd", "cventEventId",
+             "eventEnd"::text AS "eventEnd", "cventEventId", "catalogueSource",
              to_char("cfpStart", 'YYYY-MM-DD"T"HH24:MI:SS') AS "cfpStart",
              to_char("cfpEnd", 'YYYY-MM-DD"T"HH24:MI:SS') AS "cfpEnd"
       FROM integration."sessionizeEventMappings"

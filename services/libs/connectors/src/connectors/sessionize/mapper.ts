@@ -257,17 +257,26 @@ function sessionAttributes(
   row: SessionizeExportRow,
   event: SessionizeEventContext,
 ): Record<string, unknown> {
-  return withoutNullish({
-    status: row.status,
-    sessionTitle: row.title,
-    company: row.company,
-    companyWebsite: companyHostname(row.companyWebsite),
-    jobTitle: row.jobTitle,
-    eventName: event.eventName,
-    cventEventId: event.cventEventId,
+  return {
+    ...withoutNullish({
+      status: row.status,
+      sessionTitle: row.title,
+      company: row.company,
+      companyWebsite: companyHostname(row.companyWebsite),
+      jobTitle: row.jobTitle,
+      eventName: event.eventName,
+    }),
+    ...eventMappingAttributes(event),
+  }
+}
+
+function eventMappingAttributes(event: SessionizeEventContext): Record<string, string | null> {
+  return {
+    catalogueEventId: event.cventEventId,
+    catalogueSource: event.catalogueSource,
     cfpStart: event.cfpStart,
     cfpEnd: event.cfpEnd,
-  })
+  }
 }
 
 function speakerMember(row: SessionizeExportRow, email: string): SessionizeMember {
