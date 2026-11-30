@@ -83,6 +83,7 @@ async function readTinybirdPage(
 async function readAllTinybirdRows(tinybird: TinybirdClient): Promise<ISlugRow[]> {
   const rows: ISlugRow[] = []
   const seenSlugs = new Set<string>()
+  const seenIds = new Set<string>()
   let afterId: string | null = null
 
   for (;;) {
@@ -96,7 +97,11 @@ async function readAllTinybirdRows(tinybird: TinybirdClient): Promise<ISlugRow[]
       if (seenSlugs.has(row.slug)) {
         throw new Error(`Slug "${row.slug}" appears twice in organizations_populated_slug!`)
       }
+      if (seenIds.has(row.id)) {
+        throw new Error(`Organization ${row.id} appears twice in organizations_populated_slug!`)
+      }
       seenSlugs.add(row.slug)
+      seenIds.add(row.id)
       rows.push(row)
     }
 
