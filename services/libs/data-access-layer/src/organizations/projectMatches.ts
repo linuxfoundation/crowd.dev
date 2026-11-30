@@ -75,8 +75,8 @@ export async function insertOrganizationProjectMatches(
       SELECT parent_level.parent AND COALESCE(
         gp."isLF"
           AND (
-            NULLIF(gp."sourceId", '') = NULLIF(s."sourceId", '')
-            OR trim(lower(gp.name)) = trim(lower(s.name))
+            NULLIF(gp."sourceId", '') IN (NULLIF(p."sourceId", ''), NULLIF(s."sourceId", ''))
+            OR trim(lower(gp.name)) IN (trim(lower(p.name)), trim(lower(s.name)))
           ),
         FALSE
       ) AS grandparent

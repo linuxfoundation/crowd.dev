@@ -183,6 +183,21 @@ describe('insertOrganizationProjectMatches', () => {
     expect(inserted).toBe(0)
   })
 
+  test('skips an organization that is deleted', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const organizationId = await createOrganization(qx, 'CHAOSS')
+    await qx.result(`UPDATE organizations SET "deletedAt" = NOW() WHERE id = $(organizationId)`, {
+      organizationId,
+    })
+
+    const inserted = await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([organizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+
+    expect(inserted).toBe(0)
+  })
+
   test('does not climb to a group that has the name when the project in between is another one', async ({
     qx,
   }) => {
@@ -212,6 +227,37 @@ describe('insertOrganizationProjectMatches', () => {
     expect(await pendingMatches(qx)).toMatchObject([
       { segmentId: subproject.id, segmentType: 'subproject' },
     ])
+  })
+
+  test('records one match when a level without a PCC id sits under two that share one', async ({
+    qx,
+  }) => {
+    const { projectGroups } = await createSegments(qx, [
+      {
+        name: 'Hashgraph Foundation',
+        slug: 'hashgraph-foundation',
+        sourceId: 'pcc-hashgraph',
+        projects: [
+          {
+            name: 'Hashgraph',
+            slug: 'hashgraph',
+            sourceId: 'pcc-hashgraph',
+            subprojects: [{ name: 'Hashgraph', slug: 'hashgraph' }],
+          },
+        ],
+      },
+    ])
+    const [group] = projectGroups
+    const [project] = group.projects
+    const organizationId = await createOrganization(qx, 'Hashgraph')
+
+    const inserted = await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([organizationId], [group.row.id, project.row.id, project.subprojects[0].id]),
+      detectedBy: 'segment-created',
+    })
+
+    expect(inserted).toBe(1)
+    expect(await pendingMatches(qx)).toMatchObject([{ segmentId: group.row.id }])
   })
 
   test('records only the pairs it is given', async ({ qx }) => {
