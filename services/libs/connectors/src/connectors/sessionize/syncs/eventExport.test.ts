@@ -299,39 +299,49 @@ describe('hasEventEnded', () => {
 })
 
 describe('runEventExport', () => {
-  it.each<[string, Record<string, unknown> | null, string[], EmitOverrides | undefined]>([
+  it.each<[string, Record<string, unknown> | null, [string[], EmitOverrides | undefined][]]>([
     [
       'sends every submission on the first run, as a backfill',
       null,
-      [`5001-${SPEAKER_ONE}`, `5001-${SPEAKER_TWO}`, `5002-${SPEAKER_THREE}`],
-      { backfill: true },
+      [
+        [
+          [`5001-${SPEAKER_ONE}`, `5001-${SPEAKER_TWO}`, `5002-${SPEAKER_THREE}`],
+          { backfill: true },
+        ],
+      ],
     ],
     [
       'treats an empty watermark as a first run',
       {},
-      [`5001-${SPEAKER_ONE}`, `5001-${SPEAKER_TWO}`, `5002-${SPEAKER_THREE}`],
-      { backfill: true },
+      [
+        [
+          [`5001-${SPEAKER_ONE}`, `5001-${SPEAKER_TWO}`, `5002-${SPEAKER_THREE}`],
+          { backfill: true },
+        ],
+      ],
     ],
     [
-      'sends only submissions from 24 hours before the last run started, as live data',
+      'sends known submissions again as a backfill and those from 24 hours before the last run as live data',
       watermarkAt(new Date('2025-11-04T09:00:00.000Z')),
-      [`5002-${SPEAKER_THREE}`],
-      undefined,
+      [
+        [[`5001-${SPEAKER_ONE}`, `5001-${SPEAKER_TWO}`], { backfill: true }],
+        [[`5002-${SPEAKER_THREE}`], undefined],
+      ],
     ],
-  ])('for an ongoing event, %s', async (_, watermark, sourceIds, expectedOverrides) => {
+  ])('for an ongoing event, %s', async (_, watermark, expectedEmits) => {
     vi.setSystemTime(BEFORE_EVENT)
     const { ctx, emits, watermarks } = await makeCtx({ watermark })
 
     const outcome = await runEventExport(ctx)
 
     expect(steps).toEqual([`wait ${SESSIONIZE_DOWNLOAD_GAP_MS}`, `get ${ALL_PATH}`])
-    expect(types(emits)).toEqual(
-      Array(sourceIds.length).fill(SessionizeActivityType.SUBMITTED_SESSION),
-    )
-    expect(emits.map(({ overrides }) => overrides)).toEqual([expectedOverrides])
-    expect(emits[0].records.map((record) => (record as { sourceId: string }).sourceId)).toEqual(
-      sourceIds,
-    )
+    expect(types(emits)).toEqual(Array(3).fill(SessionizeActivityType.SUBMITTED_SESSION))
+    expect(
+      emits.map(({ records, overrides }) => [
+        records.map((record) => (record as { sourceId: string }).sourceId),
+        overrides,
+      ]),
+    ).toEqual(expectedEmits)
     expect(emits[0].records[0]).toMatchObject({ channel: '91001' })
     expect(watermarks).toEqual([watermarkAt(BEFORE_EVENT)])
     expect(outcome).toEqual({

@@ -54,6 +54,13 @@ const watermarkSchema = z.object({
 
 type EventExportWatermark = z.infer<typeof watermarkSchema>
 
+interface EventLoad {
+  activities: SessionizeActivity[]
+  overrides: EmitOverrides | undefined
+}
+
+const BACKFILL: EmitOverrides = { backfill: true }
+
 function eventEndMs(eventEnd: string): number {
   const ms = ISO_DATE.test(eventEnd) ? Date.parse(`${eventEnd}T00:00:00.000Z`) : NaN
   if (Number.isNaN(ms)) {
@@ -168,19 +175,17 @@ function mapRows(
   }
 }
 
-function submittedSince(activities: SessionizeActivity[], since: number | null) {
-  return since === null
-    ? activities
-    : activities.filter((activity) => Date.parse(activity.timestamp) >= since)
+function isSubmittedSince(since: number | null): (activity: SessionizeActivity) => boolean {
+  return (activity) => since !== null && Date.parse(activity.timestamp) >= since
 }
 
-function eventActivities(
+function eventLoads(
   ctx: SyncContext<SessionizeDeps>,
   event: SessionizeEventContext,
   all: ParsedExport,
   accepted: ParsedExport | null,
   since: number | null,
-): SessionizeActivity[] {
+): EventLoad[] {
   const submitted = mapRows(all.rows, (row) => submittedSessionActivity(row, event))
   logSkipped(ctx, event.eventKey, 'all', {
     ...all.skipped,
@@ -188,9 +193,22 @@ function eventActivities(
     eventsTeam: submitted.eventsTeam,
     withoutSubmissionDate: submitted.unmapped,
   })
-  const sent = submittedSince(submitted.activities, since)
+  const isNew = isSubmittedSince(since)
+  const known = submitted.activities.filter((activity) => !isNew(activity))
+  const fresh = submitted.activities.filter(isNew)
+  return [
+    { activities: [...known, ...spokeActivities(ctx, event, accepted)], overrides: BACKFILL },
+    { activities: fresh, overrides: undefined },
+  ]
+}
+
+function spokeActivities(
+  ctx: SyncContext<SessionizeDeps>,
+  event: SessionizeEventContext,
+  accepted: ParsedExport | null,
+): SessionizeActivity[] {
   if (accepted === null) {
-    return sent
+    return []
   }
   const spoke = mapRows(accepted.rows, (row) => spokeAtSessionActivity(row, event))
   const withoutSlot = accepted.rows.filter(
@@ -203,7 +221,16 @@ function eventActivities(
     withoutSlot,
     notAccepted: spoke.unmapped - withoutSlot,
   })
-  return [...sent, ...spoke.activities]
+  return spoke.activities
+}
+
+function emitChunks(loads: EventLoad[]): EventLoad[] {
+  return loads.flatMap(({ activities, overrides }) =>
+    Array.from({ length: Math.ceil(activities.length / EMIT_CHUNK_SIZE) }, (_, chunk) => ({
+      activities: activities.slice(chunk * EMIT_CHUNK_SIZE, (chunk + 1) * EMIT_CHUNK_SIZE),
+      overrides,
+    })),
+  )
 }
 
 function checkpointSince(previous: EventExportWatermark | null, ended: boolean): number | null {
@@ -254,23 +281,20 @@ export async function runEventExport(ctx: SyncContext<SessionizeDeps>): Promise<
   if (accepted !== null) {
     assertFinalLoadComplete(eventKey, all, allWarnings, accepted)
   }
-  const activities = eventActivities(ctx, event, all, accepted, since)
+  const chunks = emitChunks(eventLoads(ctx, event, all, accepted, since))
+  const total = chunks.reduce((sum, { activities }) => sum + activities.length, 0)
 
-  const overrides: EmitOverrides | undefined = since === null ? { backfill: true } : undefined
-  for (let start = 0; start < activities.length; start += EMIT_CHUNK_SIZE) {
+  let emitted = 0
+  for (const { activities, overrides } of chunks) {
     if (!ctx.hasRunBudget()) {
       ctx.log.info(
-        {
-          event: 'sessionize_export_out_of_budget',
-          eventKey,
-          emitted: start,
-          total: activities.length,
-        },
+        { event: 'sessionize_export_out_of_budget', eventKey, emitted, total },
         'sessionize export run stopped for lack of budget, the next run repeats the same load',
       )
       return { complete: false }
     }
-    await ctx.emit(activities.slice(start, start + EMIT_CHUNK_SIZE), overrides)
+    await ctx.emit(activities, overrides)
+    emitted += activities.length
   }
 
   await ctx.commitWatermark(nextWatermark(previous, startedAt, ended, all, allWarnings, accepted))
@@ -278,9 +302,9 @@ export async function runEventExport(ctx: SyncContext<SessionizeDeps>): Promise<
     {
       event: 'sessionize_export_loaded',
       eventKey,
-      fullLoad: since === null,
+      firstLoad: previous === null,
       ended,
-      emitted: activities.length,
+      emitted,
     },
     'sessionize event export loaded',
   )

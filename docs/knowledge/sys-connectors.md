@@ -52,9 +52,9 @@ to a segment.
 The `eventExport` sync (`services/libs/connectors/src/connectors/sessionize/syncs/`) has one unit
 per Sessionize event and downloads the organizer's Excel exports.
 
-- Ongoing event: the first run sends every submitted session. Later runs, once a day, send only
-  submissions dated from 24 hours before the start of the last completed run. Export times are
-  the event's local time without a zone, hence the margin.
+- Ongoing event: every run, once a day, sends every submitted session, so a status change, an
+  edit or a speaker added later reaches the existing activity. The export has no last-updated
+  column, hence the full load.
 - Ended event (two days after its end date): one full load of all submissions plus a spoke-at
   activity per accepted speaker, then the unit stops (`finished`). It is not loaded again.
   It is not finished on an export that looks broken: an all-sessions export with less than half
@@ -69,7 +69,10 @@ per Sessionize event and downloads the organizer's Excel exports.
   name, and creates none.
 - An accepted session with no scheduled slot gives no spoke-at activity; the run counts it as
   `withoutSlot`.
-- Full loads pass `backfill: true`. A run that runs out of budget commits nothing and repeats.
+- Only submissions dated from 24 hours before the start of the last completed run are sent as
+  live data; everything else passes `backfill: true`, so the records-delivered monitor counts new
+  submissions only. Export times are the event's local time without a zone, hence the margin.
+  A run that runs out of budget commits nothing and repeats.
 - A 403 on an export means the account is not on the event's content team: the unit fails with
   `provider.access_denied` and is dead-lettered. A 403 that carries `retry-after` or
   `x-ratelimit-remaining: 0` is a rate limit instead: the unit waits and runs again.
