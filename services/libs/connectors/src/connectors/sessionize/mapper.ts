@@ -264,6 +264,9 @@ function sessionAttributes(
     companyWebsite: companyHostname(row.companyWebsite),
     jobTitle: row.jobTitle,
     eventName: event.eventName,
+    cventEventId: event.cventEventId,
+    cfpStart: event.cfpStart,
+    cfpEnd: event.cfpEnd,
   })
 }
 

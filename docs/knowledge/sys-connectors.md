@@ -60,6 +60,9 @@ per Sessionize event and downloads the organizer's Excel exports.
   It is not finished on an export that looks broken: an all-sessions export with less than half
   the rows of the last good run, accepted sessions with an empty accepted export, or an empty
   all-sessions export beside an accepted export with rows, fail the run with `provider.contract`.
+- Each activity carries, as attributes, the event's Cvent id and call-for-papers dates from
+  `integration."sessionizeEventMappings"` when the mapping row has them. The data lake models
+  join on these, so a corrected mapping reaches an ended event only through a new load of its unit.
 - A speaker without one valid email address gives no activity; the run counts these rows in its
   skipped log (`withoutEmail`).
 - A row of the events team account (`EVENTS_TEAM_EMAILS` in the mapper) gives no activity: these

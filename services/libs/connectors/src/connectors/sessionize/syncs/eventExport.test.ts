@@ -36,6 +36,9 @@ const EVENT: SessionizeEventContext = {
   eventName: 'Example Open Source Days',
   eventStart: '2026-03-20',
   eventEnd: '2026-03-22',
+  cventEventId: null,
+  cfpStart: null,
+  cfpEnd: null,
 }
 const BEFORE_EVENT = new Date('2026-03-10T08:00:00.000Z')
 const ENDED = new Date('2026-03-24T00:00:00.000Z')
