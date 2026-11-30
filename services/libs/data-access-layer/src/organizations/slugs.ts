@@ -75,24 +75,40 @@ export async function assignCanonicalSlug(
     throw new Error(`Invalid base slug "${baseSlug}"!`)
   }
 
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const slug = await findNextFreeSlug(qx, baseSlug)
-    const inserted = await qx.selectOneOrNone(
-      `
-      INSERT INTO "organizationSlugs" (slug, "organizationId", "isCanonical")
-      VALUES ($(slug), $(organizationId), TRUE)
-      ON CONFLICT (slug) DO NOTHING
-      RETURNING slug
-      `,
-      { slug, organizationId },
-    )
+  return qx.tx(async (tx) => {
+    await lockOrganizationSlugs(tx, organizationId)
 
-    if (inserted) {
-      return inserted.slug
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const existing = await findCanonicalSlug(tx, organizationId)
+      if (existing) {
+        return existing
+      }
+
+      const slug = await findNextFreeSlug(tx, baseSlug)
+      const inserted = await tx.selectOneOrNone(
+        `
+        INSERT INTO "organizationSlugs" (slug, "organizationId", "isCanonical")
+        VALUES ($(slug), $(organizationId), TRUE)
+        ON CONFLICT DO NOTHING
+        RETURNING slug
+        `,
+        { slug, organizationId },
+      )
+
+      if (inserted) {
+        return inserted.slug
+      }
     }
-  }
 
-  throw new Error(`No free slug for base "${baseSlug}" after ${maxAttempts} attempts!`)
+    throw new Error(`No free slug for base "${baseSlug}" after ${maxAttempts} attempts!`)
+  })
+}
+
+// Serializes assignment and unmerge restoration of one organization's canonical slug.
+async function lockOrganizationSlugs(qx: QueryExecutor, organizationId: string): Promise<void> {
+  await qx.select(`SELECT pg_advisory_xact_lock(hashtextextended($(lockKey), 0))`, {
+    lockKey: `organizationSlugs:${organizationId}`,
+  })
 }
 
 export async function demoteToAlias(qx: QueryExecutor, organizationId: string): Promise<number> {
@@ -138,6 +154,7 @@ export async function restoreAfterUnmerge(
 ): Promise<number> {
   return qx.tx(async (tx) => {
     const params = { survivorOrganizationId, oldOrganizationId, restoredOrganizationId }
+    await lockOrganizationSlugs(tx, restoredOrganizationId)
 
     // The assigner may already have given the restored organization a fresh canonical slug.
     await tx.result(
