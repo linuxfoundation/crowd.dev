@@ -263,12 +263,20 @@ function sessionAttributes(
     company: row.company,
     companyWebsite: companyHostname(row.companyWebsite),
     jobTitle: row.jobTitle,
+    firstName: namePart(row.firstName),
+    lastName: namePart(row.lastName),
     eventName: event.eventName,
+    eventStart: event.eventStart,
+    eventEnd: event.eventEnd,
     catalogueEventId: event.cventEventId,
     catalogueSource: event.catalogueSource,
     cfpStart: event.cfpStart,
     cfpEnd: event.cfpEnd,
   })
+}
+
+function namePart(value: string | null): string | null {
+  return value === null || value.includes('@') ? null : value
 }
 
 function speakerMember(row: SessionizeExportRow, email: string): SessionizeMember {
