@@ -37,7 +37,6 @@ const EVENT_MAPPING_ATTRIBUTES = {
   catalogueEventId: 'example-event-id',
   catalogueSource: 'cvent',
   cfpStart: '2026-01-05T09:00:00',
-  cfpEnd: null,
 }
 
 const ROW: SessionizeExportRow = {
@@ -133,10 +132,6 @@ describe('submittedSessionActivity', () => {
       status: 'Declined',
       sessionTitle: 'Scaling Widgets in Practice',
       eventName: 'Example Open Source Summit 2026',
-      catalogueEventId: null,
-      catalogueSource: null,
-      cfpStart: null,
-      cfpEnd: null,
     })
     expect(submittedSessionActivity(row({ dateSubmitted: null }), EVENT)).toBeNull()
   })
