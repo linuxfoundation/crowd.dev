@@ -237,10 +237,12 @@ describe('member', () => {
     })
   })
 
-  it('puts no email in the activity attributes', () => {
-    const serialized = JSON.stringify(spokeAtSessionActivity(ROW, EVENT)?.attributes)
+  it('puts no email in the activity attributes, even one typed as a name', () => {
+    const typedAsName = row({ lastName: 'avery.quill@widgetco.example' })
+    const attributes = spokeAtSessionActivity(typedAsName, EVENT)?.attributes
 
-    expect(serialized).not.toContain('avery.quill@widgetco.example')
+    expect(JSON.stringify(attributes)).not.toContain('@')
+    expect(attributes).toMatchObject({ firstName: 'Avery' })
   })
 })
 
