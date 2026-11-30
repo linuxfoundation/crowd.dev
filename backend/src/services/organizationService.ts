@@ -42,6 +42,7 @@ import { removeOrganizationMergeSuggestions } from '@crowd/data-access-layer/src
 import {
   OrganizationField,
   addOrgsToSegments,
+  approvePendingOrganizationProjectMatches,
   deleteFakeOrganizationSuggestion,
   deleteOrgAttributes,
   deleteOrganizationAttributes,
@@ -1217,6 +1218,11 @@ export default class OrganizationService extends LoggerBase {
 
       if (data.isAffiliationBlocked === true) {
         await deleteFakeOrganizationSuggestion(qx, record.id)
+        await approvePendingOrganizationProjectMatches(
+          qx,
+          record.id,
+          this.options.currentUser?.id ?? null,
+        )
       }
 
       afterOuterCommit(tx, () =>
