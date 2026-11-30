@@ -11,7 +11,8 @@ export function toBaseSlug(displayName: string | null | undefined, organizationI
   const slug = (displayName ?? '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-+)|(-+$)/g, '')
+    .replace(/^-/, '')
+    .replace(/-$/, '')
 
   return slug.length > 0 ? slug : organizationId
 }
