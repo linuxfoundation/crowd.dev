@@ -46,6 +46,7 @@ const EXPORT_PATHS: Record<ExportVariant, (eventKey: string) => string> = {
 const watermarkSchema = z.object({
   lastRunStartedAt: z.string().datetime(),
   finished: z.literal(true).optional(),
+  cventEventId: z.string().nullable().optional(),
   lastGoodRun: z.object({
     all: exportProfileSchema,
     accepted: exportProfileSchema.optional(),
@@ -246,6 +247,7 @@ function nextWatermark(
   all: ParsedExport,
   allWarnings: ExportWarning[],
   accepted: ParsedExport | null,
+  cventEventId: string | null,
 ): EventExportWatermark {
   const acceptedProfile = accepted?.profile ?? previous?.lastGoodRun.accepted
   const allProfile =
@@ -253,6 +255,7 @@ function nextWatermark(
   return {
     lastRunStartedAt: startedAt.toISOString(),
     ...(ended && { finished: true as const }),
+    cventEventId,
     lastGoodRun: { all: allProfile, ...(acceptedProfile && { accepted: acceptedProfile }) },
   }
 }
@@ -297,7 +300,9 @@ export async function runEventExport(ctx: SyncContext<SessionizeDeps>): Promise<
     emitted += activities.length
   }
 
-  await ctx.commitWatermark(nextWatermark(previous, startedAt, ended, all, allWarnings, accepted))
+  await ctx.commitWatermark(
+    nextWatermark(previous, startedAt, ended, all, allWarnings, accepted, event.cventEventId),
+  )
   ctx.log.info(
     {
       event: 'sessionize_export_loaded',
