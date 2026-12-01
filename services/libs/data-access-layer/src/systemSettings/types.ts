@@ -1,3 +1,8 @@
+export type OrganizationSlugRenameFailures = Record<
+  string,
+  { firstFailedAt: string; updatedAt: string; gaveUp?: boolean }
+>
+
 export type SystemSettingTypes = {
   memberDisplayAggsLastSyncedAt: { timestamp: string }
   organizationDisplayAggsLastSyncedAt: { timestamp: string }
@@ -6,7 +11,7 @@ export type SystemSettingTypes = {
   organizationSlugsSeededAt: { timestamp: string }
   organizationSlugRenamesCheckedAt: {
     timestamp: string
-    failing?: Record<string, { firstFailedAt: string; updatedAt: string }>
+    failing?: OrganizationSlugRenameFailures
   }
 }
 

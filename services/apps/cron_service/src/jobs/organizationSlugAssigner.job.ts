@@ -1,6 +1,7 @@
 import CronTime from 'cron-time-generator'
 
 import {
+  OrganizationSlugRenameFailures,
   assignCanonicalSlug,
   findOrganizationsWithoutCanonicalSlug,
   findOldestOrganizationSlugCreatedAt,
@@ -25,8 +26,6 @@ const RENAME_WATERMARK_OVERLAP_MS = 35 * 60 * 1000
 const RENAME_FAILURE_MAX_HOLD_MS = 7 * 24 * 60 * 60 * 1000
 // organizations_populated_slug, which the seed copies, is refreshed hourly.
 const SEED_SNAPSHOT_MAX_AGE_MS = 60 * 60 * 1000
-
-type RenameFailures = Record<string, { firstFailedAt: string; updatedAt: string }>
 
 const job: IJobDefinition = {
   name: 'organization-slug-assigner',
@@ -80,6 +79,11 @@ const job: IJobDefinition = {
       const baseSlug = toBaseSlug(organization.displayName, organization.id)
       if (organization.slug.replace(/--[0-9]+$/, '') === baseSlug) continue
 
+      if (watermark?.failing?.[organization.id]?.gaveUp) {
+        failedNow[organization.id] = new Date(organization.updatedAt).toISOString()
+        continue
+      }
+
       try {
         const { from, to } = await renameCanonicalSlug(writeQx, organization.id, baseSlug)
         if (from !== to) {
@@ -125,26 +129,39 @@ async function firstRenameCutoff(qx: QueryExecutor, runStartedAt: number): Promi
   return seededAt - SEED_SNAPSHOT_MAX_AGE_MS - RENAME_WATERMARK_OVERLAP_MS
 }
 
+// Given-up organizations stay marked until the watermark passes them, so their clock never restarts.
 export function nextRenameWatermark(
   runStartedAt: number,
   failedNow: Record<string, string>,
-  failingBefore: RenameFailures,
-): { value: { timestamp: string; failing?: RenameFailures }; gaveUp: string[] } {
-  const failing: RenameFailures = {}
+  failingBefore: OrganizationSlugRenameFailures,
+): { value: { timestamp: string; failing?: OrganizationSlugRenameFailures }; gaveUp: string[] } {
+  const failing: OrganizationSlugRenameFailures = {}
   const gaveUp: string[] = []
   let watermark = runStartedAt - RENAME_WATERMARK_OVERLAP_MS
 
   for (const [organizationId, updatedAt] of Object.entries(failedNow)) {
-    const firstFailedAt =
-      failingBefore[organizationId]?.firstFailedAt ?? new Date(runStartedAt).toISOString()
+    const before = failingBefore[organizationId]
+    const firstFailedAt = before?.firstFailedAt ?? new Date(runStartedAt).toISOString()
+
+    if (before?.gaveUp) {
+      failing[organizationId] = { firstFailedAt, updatedAt, gaveUp: true }
+      continue
+    }
 
     if (runStartedAt - new Date(firstFailedAt).getTime() > RENAME_FAILURE_MAX_HOLD_MS) {
       gaveUp.push(organizationId)
+      failing[organizationId] = { firstFailedAt, updatedAt, gaveUp: true }
       continue
     }
 
     failing[organizationId] = { firstFailedAt, updatedAt }
     watermark = Math.min(watermark, new Date(updatedAt).getTime() - 1)
+  }
+
+  for (const [organizationId, entry] of Object.entries(failing)) {
+    if (entry.gaveUp && new Date(entry.updatedAt).getTime() <= watermark) {
+      delete failing[organizationId]
+    }
   }
 
   const timestamp = new Date(watermark).toISOString()
