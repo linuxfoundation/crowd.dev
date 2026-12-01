@@ -84,6 +84,11 @@ export async function assignCanonicalSlug(
         return existing
       }
 
+      const owned = await promoteOwnSlug(tx, organizationId, baseSlug)
+      if (owned) {
+        return owned
+      }
+
       const slug = await findNextFreeSlug(tx, baseSlug)
       const inserted = await tx.selectOneOrNone(
         `
@@ -130,30 +135,35 @@ export async function renameCanonicalSlug(
 
     await demoteToAlias(tx, organizationId)
 
-    // Only the organization's own earlier slugs: a merged organization's slugs stay restorable.
-    const owned = await tx.selectOneOrNone(
-      `
-      UPDATE "organizationSlugs"
-      SET "isCanonical" = TRUE, "updatedAt" = now()
-      WHERE slug = (
-        SELECT slug
-        FROM "organizationSlugs"
-        WHERE "organizationId" = $(organizationId)
-          AND "mergedFromOrganizationId" IS NULL
-          AND (slug = $(baseSlug) OR slug ~ $(suffixPattern))
-        ORDER BY slug = $(baseSlug) DESC, length(slug), slug
-        LIMIT 1
-      )
-      RETURNING slug
-      `,
-      { organizationId, baseSlug, suffixPattern: `^${baseSlug}--[0-9]+$` },
-    )
-    if (owned) {
-      return { from: current, to: owned.slug }
-    }
-
     return { from: current, to: await assignCanonicalSlug(tx, organizationId, baseSlug) }
   })
+}
+
+// Only the organization's own earlier slugs: a merged organization's slugs stay restorable.
+async function promoteOwnSlug(
+  qx: QueryExecutor,
+  organizationId: string,
+  baseSlug: string,
+): Promise<string | null> {
+  const owned = await qx.selectOneOrNone(
+    `
+    UPDATE "organizationSlugs"
+    SET "isCanonical" = TRUE, "updatedAt" = now()
+    WHERE slug = (
+      SELECT slug
+      FROM "organizationSlugs"
+      WHERE "organizationId" = $(organizationId)
+        AND "mergedFromOrganizationId" IS NULL
+        AND (slug = $(baseSlug) OR slug ~ $(suffixPattern))
+      ORDER BY slug = $(baseSlug) DESC, length(slug), slug
+      LIMIT 1
+    )
+    RETURNING slug
+    `,
+    { organizationId, baseSlug, suffixPattern: `^${baseSlug}--[0-9]+$` },
+  )
+
+  return owned?.slug ?? null
 }
 
 export async function findOrganizationsWithoutCanonicalSlug(
@@ -256,15 +266,16 @@ export async function restoreAfterUnmerge(
         AND EXISTS (
           SELECT 1
           FROM "organizationSlugs"
-          WHERE "organizationId" = $(survivorOrganizationId)
-            AND "mergedFromOrganizationId" = $(oldOrganizationId)
-            AND "canonicalBeforeMerge"
+          WHERE ("organizationId" = $(survivorOrganizationId)
+              AND "mergedFromOrganizationId" = $(oldOrganizationId)
+              AND "canonicalBeforeMerge")
+             OR ("organizationId" = $(oldOrganizationId) AND "isCanonical")
         )
       `,
       params,
     )
 
-    return tx.result(
+    const fromSurvivor = await tx.result(
       `
       UPDATE "organizationSlugs"
       SET "organizationId" = $(restoredOrganizationId),
@@ -277,5 +288,23 @@ export async function restoreAfterUnmerge(
       `,
       params,
     )
+
+    // Rows the merge never moved: merges before the hook, or an unmerge before the hook ran.
+    const fromOldId = await tx.result(
+      `
+      UPDATE "organizationSlugs"
+      SET "organizationId" = $(restoredOrganizationId),
+          "isCanonical" = "isCanonical" AND NOT EXISTS (
+            SELECT 1
+            FROM "organizationSlugs"
+            WHERE "organizationId" = $(restoredOrganizationId) AND "isCanonical"
+          ),
+          "updatedAt" = now()
+      WHERE "organizationId" = $(oldOrganizationId)
+      `,
+      params,
+    )
+
+    return fromSurvivor + fromOldId
   })
 }
