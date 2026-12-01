@@ -7,12 +7,12 @@ import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/s
 import { IJobDefinition } from '../types'
 import { MAX_LISTED_MATCHES, buildProjectNameMatchesReminder } from './projectNameMatchesReminder'
 
-const EVERY_MONDAY_AT_NINE_UTC = '0 9 * * 1'
+const EVERY_MONDAY_AT_NINE = '0 9 * * 1'
 const EVERY_FIFTEEN_MINUTES = '*/15 * * * *'
 
 const job: IJobDefinition = {
   name: 'project-name-matches-reminder',
-  cronTime: IS_DEV_ENV ? EVERY_FIFTEEN_MINUTES : EVERY_MONDAY_AT_NINE_UTC,
+  cronTime: IS_DEV_ENV ? EVERY_FIFTEEN_MINUTES : EVERY_MONDAY_AT_NINE,
   timeout: 5 * 60,
   enabled: async () => IS_PROD_ENV,
   process: async (ctx) => {
