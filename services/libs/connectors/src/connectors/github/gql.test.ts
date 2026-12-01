@@ -4,7 +4,6 @@ import type { Logger } from '@crowd/logging'
 
 import type { ConnectorHttp } from '../../http/client'
 import {
-  ProviderAccessDeniedError,
   ProviderContractError,
   RepositoryNotFoundError,
   RepositoryRenamedError,
@@ -99,19 +98,6 @@ describe('githubGraphql', () => {
     await expect(githubGraphql(http, 'query', {}, log)).rejects.toBeInstanceOf(
       ProviderContractError,
     )
-    expect(http.request).toHaveBeenCalledTimes(1)
-  })
-
-  it('throws access denied with the provider message when an org policy refuses the request', async () => {
-    const http = httpReturning([{ data: { repository: null }, errors: [ipAllowListRefusal] }])
-
-    const pending = githubGraphql(http, 'query', {}, log)
-
-    await expect(pending).rejects.toBeInstanceOf(ProviderAccessDeniedError)
-    await expect(pending).rejects.toMatchObject({
-      errorClass: 'provider.access_denied',
-      message: expect.stringContaining('the `maximhq` organization has an IP allow list enabled'),
-    })
     expect(http.request).toHaveBeenCalledTimes(1)
   })
 

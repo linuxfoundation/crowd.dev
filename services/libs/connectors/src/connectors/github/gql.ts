@@ -4,12 +4,11 @@ import type { Logger } from '@crowd/logging'
 import { summarizeBody } from '../../http/client'
 import type { ConnectorHttp } from '../../http/client'
 import {
-  ProviderAccessDeniedError,
   ProviderContractError,
   RepositoryNotFoundError,
   RepositoryRenamedError,
 } from '../../http/errors'
-import { isOrgPolicyRefusalMessage } from './interpret'
+import { hasResolvedRootField } from './interpret'
 
 interface GraphqlEnvelope<T> {
   data?: T
@@ -18,14 +17,6 @@ interface GraphqlEnvelope<T> {
 
 const NO_DATA_MAX_ATTEMPTS = 5
 const NO_DATA_BACKOFF_MS = 2000
-
-function hasResolvedRootField(data: unknown): boolean {
-  return (
-    typeof data === 'object' &&
-    data !== null &&
-    Object.values(data).some((value) => value !== null && value !== undefined)
-  )
-}
 
 function renamedRepositoryUrl(variables: Record<string, unknown>, data: unknown): string | null {
   const { owner, repo } = variables
@@ -82,14 +73,6 @@ export async function githubGraphql<T>(
         body: summarizeBody(variables),
       },
       response: { status: 200, body: summarizeBody(body.errors) },
-    }
-    const policyRefusal = body.errors?.find(
-      (e) => e.type?.includes('FORBIDDEN') && isOrgPolicyRefusalMessage(e.message),
-    )
-    if (policyRefusal) {
-      throw new ProviderAccessDeniedError(
-        `github access denied: ${policyRefusal.message}`,
-      ).withContext(context)
     }
     if (!isForbidden && attempt >= NO_DATA_MAX_ATTEMPTS && isRepositoryNotFound(body)) {
       throw new RepositoryNotFoundError('github repository not found').withContext(context)
