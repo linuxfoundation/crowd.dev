@@ -196,6 +196,11 @@ export async function findRecentlyUpdatedOrganizationSlugs(
   )
 }
 
+export async function findOldestOrganizationSlugCreatedAt(qx: QueryExecutor): Promise<Date | null> {
+  const row = await qx.selectOne(`SELECT min("createdAt") AS "oldest" FROM "organizationSlugs"`)
+  return row.oldest
+}
+
 export async function demoteToAlias(qx: QueryExecutor, organizationId: string): Promise<number> {
   return qx.result(
     `

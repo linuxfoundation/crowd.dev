@@ -3,6 +3,7 @@ import CronTime from 'cron-time-generator'
 import {
   assignCanonicalSlug,
   findOrganizationsWithoutCanonicalSlug,
+  findOldestOrganizationSlugCreatedAt,
   findRecentlyUpdatedOrganizationSlugs,
   getSystemSettingValue,
   renameCanonicalSlug,
@@ -14,12 +15,11 @@ import {
   WRITE_DB_CONFIG,
   getDbConnection,
 } from '@crowd/data-access-layer/src/database'
-import { pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
+import { QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
 
 import { IJobDefinition } from '../types'
 
 const MAX_ASSIGNMENTS_PER_RUN = 20_000
-const RENAME_FALLBACK_LOOKBACK_MS = 24 * 60 * 60 * 1000
 // updateOrganization with throttleUpdatedAt leaves updatedAt up to 30 minutes behind a rename.
 const RENAME_WATERMARK_OVERLAP_MS = 35 * 60 * 1000
 const RENAME_FAILURE_MAX_HOLD_MS = 7 * 24 * 60 * 60 * 1000
@@ -67,13 +67,11 @@ const job: IJobDefinition = {
     let renameFailed = 0
     let oldestFailedUpdatedAt = Infinity
     const watermark = await getSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt')
+    const since = watermark
+      ? new Date(watermark.timestamp).getTime()
+      : await firstRenameCutoff(writeQx, runStartedAt)
     // The primary, not the replica: the watermark below must not pass renames the replica lacks.
-    const updated = await findRecentlyUpdatedOrganizationSlugs(
-      writeQx,
-      watermark
-        ? new Date(watermark.timestamp)
-        : new Date(runStartedAt - RENAME_FALLBACK_LOOKBACK_MS),
-    )
+    const updated = await findRecentlyUpdatedOrganizationSlugs(writeQx, new Date(since))
 
     for (const organization of updated) {
       const baseSlug = toBaseSlug(organization.displayName, organization.id)
@@ -99,21 +97,14 @@ const job: IJobDefinition = {
       }
     }
 
-    // Failed renames hold the watermark just below the oldest one, for at most a week.
-    let nextWatermark = runStartedAt - RENAME_WATERMARK_OVERLAP_MS
-    if (renameFailed > 0) {
-      const holdLimit = runStartedAt - RENAME_FAILURE_MAX_HOLD_MS
-      if (oldestFailedUpdatedAt < holdLimit) {
-        ctx.log.error(
-          { oldestFailedUpdatedAt: new Date(oldestFailedUpdatedAt).toISOString() },
-          'Organization slug renames have failed for over a week: no longer retrying them.',
-        )
-      }
-      nextWatermark = Math.min(nextWatermark, Math.max(oldestFailedUpdatedAt - 1, holdLimit))
+    const next = nextRenameWatermark(runStartedAt, oldestFailedUpdatedAt, watermark?.heldSince)
+    if (next.gaveUp) {
+      ctx.log.error(
+        { heldSince: watermark?.heldSince },
+        'Organization slug renames have failed for over a week: no longer retrying them.',
+      )
     }
-    await setSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt', {
-      timestamp: new Date(nextWatermark).toISOString(),
-    })
+    await setSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt', next.value)
 
     ctx.log.info(
       {
@@ -126,6 +117,37 @@ const job: IJobDefinition = {
       'Slug assignment done.',
     )
   },
+}
+
+// Renames since the oldest slug was written, so a seed resumed days later misses none.
+async function firstRenameCutoff(qx: QueryExecutor, runStartedAt: number): Promise<number> {
+  const oldest = await findOldestOrganizationSlugCreatedAt(qx)
+  return (oldest ? new Date(oldest).getTime() : runStartedAt) - RENAME_WATERMARK_OVERLAP_MS
+}
+
+function nextRenameWatermark(
+  runStartedAt: number,
+  oldestFailedUpdatedAt: number,
+  heldSince: string | undefined,
+): { value: { timestamp: string; heldSince?: string }; gaveUp: boolean } {
+  const caughtUp = new Date(runStartedAt - RENAME_WATERMARK_OVERLAP_MS).toISOString()
+  if (oldestFailedUpdatedAt === Infinity) {
+    return { value: { timestamp: caughtUp }, gaveUp: false }
+  }
+
+  const holdingSince = heldSince ?? new Date(runStartedAt).toISOString()
+  if (runStartedAt - new Date(holdingSince).getTime() > RENAME_FAILURE_MAX_HOLD_MS) {
+    return { value: { timestamp: caughtUp }, gaveUp: true }
+  }
+
+  const belowOldestFailure = Math.min(
+    runStartedAt - RENAME_WATERMARK_OVERLAP_MS,
+    oldestFailedUpdatedAt - 1,
+  )
+  return {
+    value: { timestamp: new Date(belowOldestFailure).toISOString(), heldSince: holdingSince },
+    gaveUp: false,
+  }
 }
 
 export default job
