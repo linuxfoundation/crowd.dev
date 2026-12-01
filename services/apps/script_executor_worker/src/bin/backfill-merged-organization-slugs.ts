@@ -62,6 +62,7 @@ interface IMerge {
 interface IRepoint {
   secondaryId: string
   survivorId: string
+  mergedFromId: string
 }
 
 interface IAlias extends IRepoint {
@@ -177,12 +178,18 @@ async function readTinybirdDisplayNames(
   return names
 }
 
-function finalSurvivor(survivorOf: Map<string, string>, secondaryId: string): string | null {
+// mergedFromId is the organization merged into the survivor itself, as the merge hook would record it.
+function followMergeChain(
+  survivorOf: Map<string, string>,
+  secondaryId: string,
+): { survivorId: string; mergedFromId: string } | null {
+  let mergedFromId = secondaryId
   let current = survivorOf.get(secondaryId)
   for (let step = 0; step < MAX_CHAIN_LENGTH; step++) {
     const next = survivorOf.get(current)
-    if (next === undefined) return current
+    if (next === undefined) return { survivorId: current, mergedFromId }
     if (next === secondaryId) return null
+    mergedFromId = current
     current = next
   }
   return null
@@ -224,11 +231,12 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
   }
 
   const secondaries = [...survivorOf.keys()]
-  const survivors = new Map<string, string | null>(
-    secondaries.map((id) => [id, finalSurvivor(survivorOf, id)]),
-  )
+  const chainEnds = new Map(secondaries.map((id) => [id, followMergeChain(survivorOf, id)]))
   const live = await selectLiveOrganizationIds(qx, [
-    ...new Set([...secondaries, ...[...survivors.values()].filter(Boolean)]),
+    ...new Set([
+      ...secondaries,
+      ...[...chainEnds.values()].filter(Boolean).map((end) => end.survivorId),
+    ]),
   ])
   const { owning, moved } = await selectSlugOwners(qx, secondaries)
 
@@ -244,11 +252,11 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
     slugHeldByOther: 0,
   }
   const repointCandidates: IRepoint[] = []
-  const insertCandidates = new Map<string, string>()
+  const insertCandidates = new Map<string, IRepoint>()
   const slugless: string[] = []
 
   for (const secondaryId of secondaries) {
-    const survivorId = survivors.get(secondaryId)
+    const chainEnd = chainEnds.get(secondaryId)
     if (live.has(secondaryId)) {
       skipped.secondaryLive++
       continue
@@ -259,14 +267,14 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
     }
     if (!owning.has(secondaryId)) slugless.push(secondaryId)
 
-    if (survivorId === null) {
+    if (chainEnd === null) {
       skipped.mergeChainLoops++
-    } else if (!live.has(survivorId)) {
+    } else if (!live.has(chainEnd.survivorId)) {
       skipped.survivorDeleted++
     } else if (owning.has(secondaryId)) {
-      repointCandidates.push({ secondaryId, survivorId })
+      repointCandidates.push({ secondaryId, ...chainEnd })
     } else {
-      insertCandidates.set(secondaryId, survivorId)
+      insertCandidates.set(secondaryId, { secondaryId, ...chainEnd })
     }
   }
 
@@ -317,9 +325,10 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
   for (const [slug, group] of sluglessByBaseSlug) {
     const candidates = group.filter((id) => insertCandidates.has(id))
     if (candidates.length === 0) continue
-    const survivorId = insertCandidates.get(candidates[0])
+    const first = insertCandidates.get(candidates[0])
+    const survivorId = first.survivorId
 
-    if (group.some((id) => insertCandidates.get(id) !== survivorId)) {
+    if (group.some((id) => insertCandidates.get(id)?.survivorId !== survivorId)) {
       skipped.ambiguousBaseSlug += candidates.length
       continue
     }
@@ -335,7 +344,7 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
     } else if (effectiveHolder !== undefined) {
       skipped.slugHeldByOther += candidates.length
     } else {
-      insert.push({ secondaryId: candidates[0], survivorId, slug })
+      insert.push({ ...first, slug })
     }
   }
 
@@ -355,10 +364,11 @@ async function applyPlan(
       UPDATE "organizationSlugs" s
       SET "organizationId" = p.survivor,
           "isCanonical" = FALSE,
-          "mergedFromOrganizationId" = p.secondary,
-          "canonicalBeforeMerge" = s."isCanonical",
+          "mergedFromOrganizationId" = p.merged_from,
+          "canonicalBeforeMerge" = s."isCanonical" AND p.secondary = p.merged_from,
           "updatedAt" = now()
-      FROM unnest($(secondaries)::uuid[], $(survivors)::uuid[]) AS p(secondary, survivor)
+      FROM unnest($(secondaries)::uuid[], $(survivors)::uuid[], $(mergedFrom)::uuid[])
+        AS p(secondary, survivor, merged_from)
       WHERE s."organizationId" = p.secondary
         AND NOT EXISTS (
           SELECT 1 FROM organizations o WHERE o.id = p.secondary AND o."deletedAt" IS NULL
@@ -370,6 +380,7 @@ async function applyPlan(
       {
         secondaries: page.map((r) => r.secondaryId),
         survivors: page.map((r) => r.survivorId),
+        mergedFrom: page.map((r) => r.mergedFromId),
       },
     )
     log.info({ moved }, 'Progress (slugs of merged-away organizations moved)')
@@ -379,9 +390,9 @@ async function applyPlan(
     inserted += await qx.result(
       `
       INSERT INTO "organizationSlugs" (slug, "organizationId", "isCanonical", "mergedFromOrganizationId")
-      SELECT p.slug, p.survivor, FALSE, p.secondary
-      FROM unnest($(slugs)::text[], $(survivors)::uuid[], $(secondaries)::uuid[])
-        AS p(slug, survivor, secondary)
+      SELECT p.slug, p.survivor, FALSE, p.merged_from
+      FROM unnest($(slugs)::text[], $(survivors)::uuid[], $(secondaries)::uuid[], $(mergedFrom)::uuid[])
+        AS p(slug, survivor, secondary, merged_from)
       WHERE EXISTS (
           SELECT 1 FROM organizations o WHERE o.id = p.survivor AND o."deletedAt" IS NULL
         )
@@ -394,6 +405,7 @@ async function applyPlan(
         slugs: page.map((r) => r.slug),
         survivors: page.map((r) => r.survivorId),
         secondaries: page.map((r) => r.secondaryId),
+        mergedFrom: page.map((r) => r.mergedFromId),
       },
     )
     log.info({ inserted }, 'Progress (aliases inserted)')
