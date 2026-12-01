@@ -4,8 +4,9 @@ import {
   assignCanonicalSlug,
   findOrganizationsWithoutCanonicalSlug,
   findRecentlyUpdatedOrganizationSlugs,
-  hasOrganizationSlugs,
+  getSystemSettingValue,
   renameCanonicalSlug,
+  setSystemSettingValue,
   toBaseSlug,
 } from '@crowd/data-access-layer'
 import {
@@ -18,7 +19,8 @@ import { pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { IJobDefinition } from '../types'
 
 const MAX_ASSIGNMENTS_PER_RUN = 20_000
-const RENAME_LOOKBACK_MS = 24 * 60 * 60 * 1000
+const RENAME_FALLBACK_LOOKBACK_MS = 24 * 60 * 60 * 1000
+const RENAME_WATERMARK_OVERLAP_MS = 5 * 60 * 1000
 
 const job: IJobDefinition = {
   name: 'organization-slug-assigner',
@@ -28,11 +30,12 @@ const job: IJobDefinition = {
     const readQx = pgpQx(await getDbConnection(READ_DB_CONFIG()))
     const writeQx = pgpQx(await getDbConnection(WRITE_DB_CONFIG()))
 
-    // Before the seed every organization would get a fresh slug and today's URLs would move.
-    if (!(await hasOrganizationSlugs(writeQx))) {
-      ctx.log.info('organizationSlugs is empty (not seeded yet), skipping.')
+    // Before the seed has finished every unseeded organization would get a fresh slug.
+    if (!(await getSystemSettingValue(writeQx, 'organizationSlugsSeededAt'))) {
+      ctx.log.info('organizationSlugs is not seeded yet, skipping.')
       return
     }
+    const runStartedAt = Date.now()
 
     // One replica read per run: the replica lags, so a second read could return the same orgs.
     const organizations = await findOrganizationsWithoutCanonicalSlug(
@@ -60,9 +63,12 @@ const job: IJobDefinition = {
 
     let renamed = 0
     let renameFailed = 0
+    const watermark = await getSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt')
     const updated = await findRecentlyUpdatedOrganizationSlugs(
       readQx,
-      new Date(Date.now() - RENAME_LOOKBACK_MS),
+      watermark
+        ? new Date(watermark.timestamp)
+        : new Date(runStartedAt - RENAME_FALLBACK_LOOKBACK_MS),
     )
 
     for (const organization of updated) {
@@ -83,6 +89,13 @@ const job: IJobDefinition = {
           'Failed to rename organization slug.',
         )
       }
+    }
+
+    // A failed rename keeps the watermark, so the next run checks that organization again.
+    if (renameFailed === 0) {
+      await setSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt', {
+        timestamp: new Date(runStartedAt - RENAME_WATERMARK_OVERLAP_MS).toISOString(),
+      })
     }
 
     ctx.log.info(

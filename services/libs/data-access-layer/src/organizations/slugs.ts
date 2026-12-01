@@ -169,7 +169,10 @@ export async function findOrganizationsWithoutCanonicalSlug(
         SELECT 1 FROM "organizationSlugs" s
         WHERE s."organizationId" = o.id AND s."isCanonical"
       )
-      AND EXISTS (SELECT 1 FROM "organizationSegmentsAgg" a WHERE a."organizationId" = o.id)
+      AND EXISTS (
+        SELECT 1 FROM "organizationSegmentsAgg" a
+        WHERE a."organizationId" = o.id AND a."activityCount" > 0
+      )
     ORDER BY o."createdAt", o.id
     LIMIT $(limit)
     `,
@@ -191,11 +194,6 @@ export async function findRecentlyUpdatedOrganizationSlugs(
     `,
     { updatedSince },
   )
-}
-
-export async function hasOrganizationSlugs(qx: QueryExecutor): Promise<boolean> {
-  const row = await qx.selectOneOrNone(`SELECT 1 AS present FROM "organizationSlugs" LIMIT 1`)
-  return row !== null
 }
 
 export async function demoteToAlias(qx: QueryExecutor, organizationId: string): Promise<number> {

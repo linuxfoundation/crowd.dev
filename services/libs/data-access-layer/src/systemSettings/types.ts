@@ -3,6 +3,8 @@ export type SystemSettingTypes = {
   organizationDisplayAggsLastSyncedAt: { timestamp: string }
   memberCountryInferenceLastSyncedAt: { timestamp: string }
   organizationCountryInferenceLastSyncedAt: { timestamp: string }
+  organizationSlugsSeededAt: { timestamp: string }
+  organizationSlugRenamesCheckedAt: { timestamp: string }
 }
 
 export type SystemSettingKey = keyof SystemSettingTypes
