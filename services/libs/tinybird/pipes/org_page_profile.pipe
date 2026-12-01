@@ -15,15 +15,13 @@ SQL >
         (
             SELECT id
             FROM organizations_populated_slug
-            WHERE
-                slug = {{ String(orgSlug, '', description="Organization slug", required=True) }}
+            WHERE slug = {{ String(orgSlug, '', description="Organization slug", required=True) }}
             LIMIT 1
         ) AS currentId,
         (
             SELECT organizationId
             FROM organizationSlugs FINAL
-            WHERE
-                slug = {{ String(orgSlug, '', description="Organization slug", required=True) }}
+            WHERE slug = {{ String(orgSlug, '', description="Organization slug", required=True) }}
             LIMIT 1
         ) AS registryId
     SELECT id
