@@ -67,8 +67,9 @@ const job: IJobDefinition = {
     let renameFailed = 0
     let oldestFailedUpdatedAt = Infinity
     const watermark = await getSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt')
+    // The primary, not the replica: the watermark below must not pass renames the replica lacks.
     const updated = await findRecentlyUpdatedOrganizationSlugs(
-      readQx,
+      writeQx,
       watermark
         ? new Date(watermark.timestamp)
         : new Date(runStartedAt - RENAME_FALLBACK_LOOKBACK_MS),
