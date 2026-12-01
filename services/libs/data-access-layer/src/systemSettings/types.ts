@@ -1,6 +1,6 @@
 export type OrganizationSlugRenameFailures = Record<
   string,
-  { firstFailedAt: string; updatedAt: string; gaveUp?: boolean }
+  { firstFailedAt: string; updatedAt: string; baseSlug: string; gaveUp?: boolean }
 >
 
 export type SystemSettingTypes = {

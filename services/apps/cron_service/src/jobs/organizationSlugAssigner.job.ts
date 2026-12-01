@@ -23,6 +23,8 @@ import { IJobDefinition } from '../types'
 const MAX_ASSIGNMENTS_PER_RUN = 20_000
 // updateOrganization with throttleUpdatedAt leaves updatedAt up to 30 minutes behind a rename.
 const RENAME_WATERMARK_OVERLAP_MS = 35 * 60 * 1000
+type RenameAttempt = { updatedAt: string; baseSlug: string }
+
 const RENAME_FAILURE_MAX_HOLD_MS = 7 * 24 * 60 * 60 * 1000
 // organizations_populated_slug, which the seed copies, is refreshed hourly.
 const SEED_SNAPSHOT_MAX_AGE_MS = 60 * 60 * 1000
@@ -67,7 +69,7 @@ const job: IJobDefinition = {
     }
 
     let renamed = 0
-    const failedNow: Record<string, string> = {}
+    const failedNow: Record<string, RenameAttempt> = {}
     const watermark = await getSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt')
     const since = watermark
       ? new Date(watermark.timestamp).getTime()
@@ -81,8 +83,8 @@ const job: IJobDefinition = {
 
       const updatedAt = new Date(organization.updatedAt).toISOString()
       const marked = watermark?.failing?.[organization.id]
-      if (marked?.gaveUp && marked.updatedAt === updatedAt) {
-        failedNow[organization.id] = updatedAt
+      if (marked?.gaveUp && marked.updatedAt === updatedAt && marked.baseSlug === baseSlug) {
+        failedNow[organization.id] = { updatedAt, baseSlug }
         continue
       }
 
@@ -93,7 +95,7 @@ const job: IJobDefinition = {
           renamed++
         }
       } catch (err) {
-        failedNow[organization.id] = updatedAt
+        failedNow[organization.id] = { updatedAt, baseSlug }
         ctx.log.error(
           err,
           { organizationId: organization.id },
@@ -131,19 +133,19 @@ async function firstRenameCutoff(qx: QueryExecutor, runStartedAt: number): Promi
   return seededAt - SEED_SNAPSHOT_MAX_AGE_MS - RENAME_WATERMARK_OVERLAP_MS
 }
 
-// Given-up organizations stay marked, with the updatedAt they had, until the watermark passes it.
+// A given-up organization is skipped only for the same write and name; it stays marked until the watermark passes it.
 export function nextRenameWatermark(
   runStartedAt: number,
-  failedNow: Record<string, string>,
+  failedNow: Record<string, RenameAttempt>,
   failingBefore: OrganizationSlugRenameFailures,
 ): { value: { timestamp: string; failing?: OrganizationSlugRenameFailures }; gaveUp: string[] } {
   const failing: OrganizationSlugRenameFailures = {}
   const gaveUp: string[] = []
   let watermark = runStartedAt - RENAME_WATERMARK_OVERLAP_MS
 
-  for (const [organizationId, updatedAt] of Object.entries(failedNow)) {
+  for (const [organizationId, { updatedAt, baseSlug }] of Object.entries(failedNow)) {
     const before = failingBefore[organizationId]
-    if (before?.gaveUp && before.updatedAt === updatedAt) {
+    if (before?.gaveUp && before.updatedAt === updatedAt && before.baseSlug === baseSlug) {
       failing[organizationId] = before
       continue
     }
@@ -154,11 +156,11 @@ export function nextRenameWatermark(
 
     if (runStartedAt - new Date(firstFailedAt).getTime() > RENAME_FAILURE_MAX_HOLD_MS) {
       gaveUp.push(organizationId)
-      failing[organizationId] = { firstFailedAt, updatedAt, gaveUp: true }
+      failing[organizationId] = { firstFailedAt, updatedAt, baseSlug, gaveUp: true }
       continue
     }
 
-    failing[organizationId] = { firstFailedAt, updatedAt }
+    failing[organizationId] = { firstFailedAt, updatedAt, baseSlug }
     watermark = Math.min(watermark, new Date(updatedAt).getTime() - 1)
   }
 
