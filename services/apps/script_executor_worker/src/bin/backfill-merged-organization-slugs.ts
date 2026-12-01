@@ -118,7 +118,6 @@ async function selectLiveOrganizationIds(qx: QueryExecutor, ids: string[]): Prom
   return live
 }
 
-// Organizations that hold slug rows themselves, and those whose rows were already moved by a merge.
 async function selectSlugOwners(
   qx: QueryExecutor,
   ids: string[],
@@ -178,7 +177,6 @@ async function readTinybirdDisplayNames(
   return names
 }
 
-// The organization a merged-away organization ended up in: null for a chain that loops.
 function finalSurvivor(survivorOf: Map<string, string>, secondaryId: string): string | null {
   let current = survivorOf.get(secondaryId)
   for (let step = 0; step < MAX_CHAIN_LENGTH; step++) {
@@ -190,7 +188,7 @@ function finalSurvivor(survivorOf: Map<string, string>, secondaryId: string): st
   return null
 }
 
-// Live organizations per base slug, normalized as toBaseSlug does (one run of dashes each end at most).
+// Must stay identical to toBaseSlug, or a live organization's name goes unnoticed.
 async function selectLiveOrganizationsByBaseSlug(
   qx: QueryExecutor,
   baseSlugs: string[],
@@ -218,7 +216,6 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
   const merges = await readMerges(qx)
   log.info(`Read ${merges.length} organization merges.`)
 
-  // The latest merge of an organization wins, as it does in Postgres.
   const survivorOf = new Map<string, string>()
   const nameOf = new Map<string, string | null>()
   for (const merge of merges) {
@@ -248,7 +245,6 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
   }
   const repointCandidates: IRepoint[] = []
   const insertCandidates = new Map<string, string>()
-  // Merged-away organizations without slug rows: any of them may have served a base slug.
   const slugless: string[] = []
 
   for (const secondaryId of secondaries) {
@@ -323,7 +319,6 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
     if (candidates.length === 0) continue
     const survivorId = insertCandidates.get(candidates[0])
 
-    // Several merged-away organizations with one base slug: fine only when all share a survivor.
     if (group.some((id) => insertCandidates.get(id) !== survivorId)) {
       skipped.ambiguousBaseSlug += candidates.length
       continue
