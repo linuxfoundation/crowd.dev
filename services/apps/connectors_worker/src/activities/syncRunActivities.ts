@@ -49,7 +49,7 @@ import type { IOwnedGithubRename } from './githubLifecycleActivities'
 
 const DEAD_LETTER_AFTER: Partial<Record<ErrorClass, number>> = {
   'provider.auth': 5,
-  'provider.access_denied': 1,
+  'provider.access_denied': 3,
 }
 const HEARTBEAT_INTERVAL_MS = 10_000
 const RATE_LIMIT_FALLBACK_MS = 60_000
@@ -323,6 +323,7 @@ export async function executeSync(unitId: string): Promise<void> {
         nextRunAt,
         request: err instanceof ConnectorError ? err.options?.request : undefined,
         response: err instanceof ConnectorError ? err.options?.response : undefined,
+        tokenId: err instanceof ConnectorError ? err.options?.tokenId : undefined,
         err,
       }),
       'sync run summary',

@@ -83,7 +83,7 @@ An integration and its units are one thing seen at two levels: the integration s
 
 25. Throw the `ConnectorError` subclasses from `http/errors.ts`; the class decides what happens:
     - `provider.rate_limit`, `provider.unavailable`: the unit is parked until `resumeAt` and keeps its committed progress. Pass `resumeAt` when the provider says when.
-    - `provider.auth`: dead-letter after 5 consecutive failures; `provider.access_denied`: after 1.
+    - `provider.auth`: dead-letter after 5 consecutive failures; `provider.access_denied`: after 3 (failed runs of any class count), because a GitHub org can refuse one request and accept the next. The failed run's `sync_run_summary` log carries `tokenId`, the pool entry (for GitHub, the installation) that made the refused request.
     - `provider.contract`: the provider answered something we don't understand. Fail loudly; never coerce it into an empty result.
     - `connector.code`: our bug.
 26. Never turn an error into a partial or empty success. A run that couldn't read everything says so (`complete: false` or an error), and nothing downstream may treat its output as complete.

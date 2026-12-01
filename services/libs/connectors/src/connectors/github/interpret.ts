@@ -7,7 +7,8 @@ import {
 } from '../../http/errors'
 
 interface GithubErrorBody {
-  errors?: { type?: string }[]
+  data?: unknown
+  errors?: { type?: string; message?: string }[]
   message?: string
 }
 
@@ -22,6 +23,23 @@ const ORG_POLICY_REFUSAL_MESSAGES = ['ip allow list', 'saml enforcement']
 export function isOrgPolicyRefusalMessage(message: string | undefined): boolean {
   const lower = message?.toLowerCase() ?? ''
   return ORG_POLICY_REFUSAL_MESSAGES.some((m) => lower.includes(m))
+}
+
+export function hasResolvedRootField(data: unknown): boolean {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    Object.values(data).some((value) => value !== null && value !== undefined)
+  )
+}
+
+function graphqlOrgPolicyRefusal(body: GithubErrorBody | null): string | undefined {
+  if (hasResolvedRootField(body?.data)) {
+    return undefined
+  }
+  return body?.errors?.find(
+    (e) => e.type?.includes('FORBIDDEN') && isOrgPolicyRefusalMessage(e.message),
+  )?.message
 }
 
 export function isSecondaryRateLimitMessage(message: string | undefined): boolean {
@@ -43,6 +61,10 @@ export const interpretGithubResponse: ResponseInterpreter = (response) => {
     // GitHub docs say RATE_LIMITED, but installation tokens return RATE_LIMIT
     if (body?.errors?.some((e) => e.type?.includes('RATE_LIMIT'))) {
       return new RateLimitError('github graphql rate limited')
+    }
+    const refusal = graphqlOrgPolicyRefusal(body)
+    if (refusal) {
+      return new ProviderAccessDeniedError(`github access denied: ${refusal}`)
     }
     return null
   }

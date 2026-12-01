@@ -95,8 +95,9 @@ per Sessionize event and downloads the organizer's Excel exports.
   submissions only. Export times are the event's local time without a zone, hence the margin.
   A run that runs out of budget commits nothing and repeats.
 - A 403 on an export means the account is not on the event's content team: the unit fails with
-  `provider.access_denied` and is dead-lettered. A 403 that carries `retry-after` or
-  `x-ratelimit-remaining: 0` is a rate limit instead: the unit waits and runs again.
+  `provider.access_denied` and is dead-lettered on its third failed run in a row. A 403 that
+  carries `retry-after` or `x-ratelimit-remaining: 0` is a rate limit instead: the unit waits and
+  runs again.
 
 ## Decisions
 

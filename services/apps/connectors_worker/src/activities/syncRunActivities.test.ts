@@ -272,7 +272,7 @@ describe('executeSync claim', () => {
 
 describe('executeSync failure', () => {
   it.each<[number | null, ConnectorError]>([
-    [1, new ProviderAccessDeniedError('github access denied: ip allow list')],
+    [3, new ProviderAccessDeniedError('github access denied: ip allow list')],
     [5, new ProviderAuthError('github unauthorized')],
     [null, new ProviderContractError('github forbidden: Resource not accessible by integration')],
   ])('dead-letters after %s failures for %s', async (deadLetterAfter, error) => {

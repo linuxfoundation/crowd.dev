@@ -111,6 +111,7 @@ async function attemptRequest<T>(
   error.withContext({
     request: requestContext(config),
     response: { status: response.status, body: summarizeBody(response.data) },
+    tokenId: token.id,
   })
 
   if (error.errorClass === 'provider.rate_limit') {
