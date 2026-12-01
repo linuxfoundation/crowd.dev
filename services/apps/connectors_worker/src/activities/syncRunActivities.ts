@@ -58,6 +58,8 @@ const UNAVAILABLE_PARK_MS = 300_000
 
 const PARKED_ERROR_CLASSES = ['provider.rate_limit', 'provider.unavailable'] as const
 
+// Only public repos are synced, and a user installation reads those like an org installation does.
+// A private repo would also need this for `node`/`nodes` lookups and the completeness counters.
 function refusalBehindNotFound(err: unknown, http: ConnectorHttp | null): unknown {
   const isNotFound =
     err instanceof ConnectorError && err.errorClass === REPOSITORY_NOT_FOUND_ERROR_CLASS
