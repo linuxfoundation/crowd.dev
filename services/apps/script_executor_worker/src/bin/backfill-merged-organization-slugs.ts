@@ -20,12 +20,13 @@ slug an alias of the survivor, so its old URL redirects there:
 
   (a) the seed gave the merged-away organization a slug (Tinybird still listed it): its rows become
       aliases of the survivor, as the merge hook does for new merges;
-  (b) it has no slug: its base slug (from the displayName in the merge's unmerge backup, else from
-      Tinybird organizations) becomes an alias of the survivor, only when no other row holds that
-      slug and no other merged-away organization with the same base slug has a different survivor.
+  (b) its base slug (from the displayName in the merge's unmerge backup, else from Tinybird
+      organizations) becomes an alias of the survivor too, only when no other row holds that slug
+      and no other merged-away organization with the same base slug has a different survivor.
 
 Neither happens when a live organization other than the survivor has the same base slug: an
 unmerge brings the organization back under a new id, and its own name must not redirect away.
+The insert checks that again when it writes.
 
 It skips merged-away organizations that are live again, survivors that are deleted, and merges
 already moved by the merge hook or an earlier run, so it can be run again. It never changes a
@@ -253,7 +254,7 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
   }
   const repointCandidates: IRepoint[] = []
   const insertCandidates = new Map<string, IRepoint>()
-  const slugless: string[] = []
+  const contenders: string[] = []
 
   for (const secondaryId of secondaries) {
     const chainEnd = chainEnds.get(secondaryId)
@@ -265,22 +266,20 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
       skipped.alreadyMoved++
       continue
     }
-    if (!owning.has(secondaryId)) slugless.push(secondaryId)
+    contenders.push(secondaryId)
 
     if (chainEnd === null) {
       skipped.mergeChainLoops++
     } else if (!live.has(chainEnd.survivorId)) {
       skipped.survivorDeleted++
-    } else if (owning.has(secondaryId)) {
-      repointCandidates.push({ secondaryId, ...chainEnd })
     } else {
+      if (owning.has(secondaryId)) repointCandidates.push({ secondaryId, ...chainEnd })
+      // Also planned for moved rows, so a re-run finds the slug already held by the survivor.
       insertCandidates.set(secondaryId, { secondaryId, ...chainEnd })
     }
   }
 
-  const unnamed = [...repointCandidates.map((r) => r.secondaryId), ...slugless].filter(
-    (id) => !nameOf.get(id),
-  )
+  const unnamed = contenders.filter((id) => !nameOf.get(id))
   const tinybirdNames = await readTinybirdDisplayNames(tinybird, unnamed)
   log.info(
     `${unnamed.length} merged-away organizations have no name in the unmerge backup, ` +
@@ -291,19 +290,19 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
     return name ? toBaseSlug(name, id) : null
   }
 
-  const sluglessByBaseSlug = new Map<string, string[]>()
-  for (const secondaryId of slugless) {
+  const contendersByBaseSlug = new Map<string, string[]>()
+  for (const secondaryId of contenders) {
     const slug = baseSlugOf(secondaryId)
     if (slug === null) {
-      if (insertCandidates.has(secondaryId)) skipped.noDisplayName++
+      if (insertCandidates.has(secondaryId) && !owning.has(secondaryId)) skipped.noDisplayName++
       continue
     }
-    addTo(sluglessByBaseSlug, slug, secondaryId)
+    addTo(contendersByBaseSlug, slug, secondaryId)
   }
 
   const repointBaseSlugs = repointCandidates.map((r) => baseSlugOf(r.secondaryId))
   const liveByBaseSlug = await selectLiveOrganizationsByBaseSlug(qx, [
-    ...new Set([...sluglessByBaseSlug.keys(), ...repointBaseSlugs.filter(Boolean)]),
+    ...new Set([...contendersByBaseSlug.keys(), ...repointBaseSlugs.filter(Boolean)]),
   ])
   // An unmerge brings an organization back under a new id, and other live organizations may share
   // the name: a base slug that is a live organization's own name never redirects elsewhere.
@@ -320,9 +319,9 @@ async function buildPlan(qx: QueryExecutor, tinybird: TinybirdClient): Promise<I
   })
   const repointedTo = new Map(repoint.map((r) => [r.secondaryId, r.survivorId]))
 
-  const holders = await selectSlugHolders(qx, [...sluglessByBaseSlug.keys()])
+  const holders = await selectSlugHolders(qx, [...contendersByBaseSlug.keys()])
   const insert: IAlias[] = []
-  for (const [slug, group] of sluglessByBaseSlug) {
+  for (const [slug, group] of contendersByBaseSlug) {
     const candidates = group.filter((id) => insertCandidates.has(id))
     if (candidates.length === 0) continue
     const first = insertCandidates.get(candidates[0])
@@ -398,6 +397,13 @@ async function applyPlan(
         )
         AND NOT EXISTS (
           SELECT 1 FROM organizations o WHERE o.id = p.secondary AND o."deletedAt" IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM organizations o
+          WHERE o."deletedAt" IS NULL
+            AND o.id <> p.survivor
+            AND trim(BOTH '-' FROM regexp_replace(lower(o."displayName"), '[^a-z0-9]+', '-', 'g')) = p.slug
         )
       ON CONFLICT DO NOTHING
       `,
