@@ -20,6 +20,7 @@ export interface ConnectorErrorOptions {
   request?: { method: string; url: string; body?: unknown }
   response?: { status: number; body?: unknown }
   tokenId?: string
+  retryTokenGroup?: string
 }
 
 export class ConnectorError extends Error {

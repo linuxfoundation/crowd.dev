@@ -31,6 +31,7 @@ import {
   rescheduleUnit,
 } from '@crowd/data-access-layer/src/connectors'
 import type { ISyncUnit } from '@crowd/data-access-layer/src/connectors'
+import { REPOSITORY_NOT_FOUND_ERROR_CLASS } from '@crowd/data-access-layer/src/connectors/types'
 import { fetchIntegrationById } from '@crowd/data-access-layer/src/integrations'
 import IntegrationStreamRepository from '@crowd/data-access-layer/src/old/apps/integration_stream_worker/integrationStream.repo'
 import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
@@ -56,6 +57,12 @@ const RATE_LIMIT_FALLBACK_MS = 60_000
 const UNAVAILABLE_PARK_MS = 300_000
 
 const PARKED_ERROR_CLASSES = ['provider.rate_limit', 'provider.unavailable'] as const
+
+function refusalBehindNotFound(err: unknown, http: ConnectorHttp | null): unknown {
+  const isNotFound =
+    err instanceof ConnectorError && err.errorClass === REPOSITORY_NOT_FOUND_ERROR_CLASS
+  return (isNotFound && http?.tokenGroupRefusal()) || err
+}
 
 function syncRunLogFields(activityContext: Context, unit: ISyncUnit): Record<string, unknown> {
   return {
@@ -196,7 +203,7 @@ export async function executeSync(unitId: string): Promise<void> {
       preferredEntryId = (await manifest.preparePool(resolvedCredential, pool)).preferredEntryId
     }
     http = createHttpClient({
-      acquireToken: () => pool.acquire(preferredEntryId),
+      acquireToken: (group) => pool.acquire(preferredEntryId, group),
       parkToken: pool.park,
       invalidateToken: pool.invalidate,
       applyToken: manifest.applyToken,
@@ -306,14 +313,16 @@ export async function executeSync(unitId: string): Promise<void> {
       )
       return
     }
-    const errorClass: ErrorClass = err instanceof ConnectorError ? err.errorClass : 'unknown'
+    const failure = refusalBehindNotFound(err, http)
+    const errorClass: ErrorClass =
+      failure instanceof ConnectorError ? failure.errorClass : 'unknown'
     const deadLetterAfter = DEAD_LETTER_AFTER[errorClass] ?? null
     const consecutiveFailures = unit.consecutiveFailures + 1
     const nextRunAt = failureRunAt(
       consecutiveFailures,
       findSync(unit.platform, unit.syncName)?.cadenceMinutes ?? null,
     )
-    const errorMessage = err instanceof Error ? err.message : String(err)
+    const errorMessage = failure instanceof Error ? failure.message : String(failure)
     log.error(
       runSummary({
         outcome: 'failed',
@@ -321,10 +330,10 @@ export async function executeSync(unitId: string): Promise<void> {
         errorMessage,
         consecutiveFailures,
         nextRunAt,
-        request: err instanceof ConnectorError ? err.options?.request : undefined,
-        response: err instanceof ConnectorError ? err.options?.response : undefined,
-        tokenId: err instanceof ConnectorError ? err.options?.tokenId : undefined,
-        err,
+        request: failure instanceof ConnectorError ? failure.options?.request : undefined,
+        response: failure instanceof ConnectorError ? failure.options?.response : undefined,
+        tokenId: failure instanceof ConnectorError ? failure.options?.tokenId : undefined,
+        err: failure,
       }),
       'sync run summary',
     )
@@ -340,7 +349,7 @@ export async function executeSync(unitId: string): Promise<void> {
     throw ApplicationFailure.create({
       type: SYNC_RUN_FAILURE_RECORDED,
       message: errorMessage,
-      cause: err instanceof Error ? err : undefined,
+      cause: failure instanceof Error ? failure : undefined,
     })
   } finally {
     clearInterval(heartbeat)

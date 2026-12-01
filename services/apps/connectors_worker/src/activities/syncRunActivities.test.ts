@@ -5,6 +5,7 @@ import {
   ProviderAccessDeniedError,
   ProviderAuthError,
   ProviderContractError,
+  RepositoryNotFoundError,
   RepositoryRenamedError,
 } from '@crowd/connectors'
 import type { ConnectorError, SyncContext, SyncOutcome } from '@crowd/connectors'
@@ -20,6 +21,7 @@ const BOUNDED_REQUESTED_RUN_AT = new Date('2026-10-17T12:00:30.000Z')
 
 const mocks = vi.hoisted(() => ({
   run: vi.fn(),
+  tokenGroupRefusal: vi.fn((): unknown => null),
   getUnitById: vi.fn(),
   reassertUnitClaim: vi.fn(),
   recordRunSuccess: vi.fn(),
@@ -70,7 +72,7 @@ vi.mock('@crowd/connectors', async (importOriginal) => ({
   getSync: () => ({ cadenceMinutes: 5, schema: {}, run: mocks.run }),
   findSync: () => ({ cadenceMinutes: 5 }),
   createTokenPool: () => ({ acquire: vi.fn(), park: vi.fn(), invalidate: vi.fn() }),
-  createHttpClient: () => ({ requestCount: () => 0 }),
+  createHttpClient: () => ({ requestCount: () => 0, tokenGroupRefusal: mocks.tokenGroupRefusal }),
   createEmit: () => ({
     emit: vi.fn(),
     emittedCount: mocks.emittedCount,
@@ -293,6 +295,24 @@ describe('executeSync failure', () => {
       error.errorClass,
       error.message,
       deadLetterAfter,
+      SHORT_DEFER_RUN_AT,
+      null,
+    )
+  })
+
+  it('records the org refusal when the run ends as repository not found after the token group switch', async () => {
+    const refusal = new ProviderAccessDeniedError('github access denied: ip allow list')
+    mocks.tokenGroupRefusal.mockReturnValueOnce(refusal)
+    mocks.run.mockRejectedValue(new RepositoryNotFoundError('github repository not found'))
+
+    await expect(executeSync(UNIT.id)).rejects.toMatchObject({ cause: refusal })
+
+    expect(mocks.recordRunFailure).toHaveBeenCalledWith(
+      {},
+      UNIT.id,
+      'provider.access_denied',
+      refusal.message,
+      3,
       SHORT_DEFER_RUN_AT,
       null,
     )

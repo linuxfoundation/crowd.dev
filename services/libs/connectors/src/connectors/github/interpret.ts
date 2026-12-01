@@ -5,6 +5,7 @@ import {
   ProviderContractError,
   RateLimitError,
 } from '../../http/errors'
+import { GITHUB_USER_INSTALLATION_GROUP } from './appToken'
 
 interface GithubErrorBody {
   data?: unknown
@@ -31,6 +32,14 @@ export function hasResolvedRootField(data: unknown): boolean {
     data !== null &&
     Object.values(data).some((value) => value !== null && value !== undefined)
   )
+}
+
+function orgPolicyRefusal(message: string | undefined, status?: number): ProviderAccessDeniedError {
+  const isIpAllowListRefusal = message?.toLowerCase().includes('ip allow list') ?? false
+  return new ProviderAccessDeniedError(`github access denied: ${message}`, {
+    status,
+    retryTokenGroup: isIpAllowListRefusal ? GITHUB_USER_INSTALLATION_GROUP : undefined,
+  })
 }
 
 function graphqlOrgPolicyRefusal(body: GithubErrorBody | null): string | undefined {
@@ -64,7 +73,7 @@ export const interpretGithubResponse: ResponseInterpreter = (response) => {
     }
     const refusal = graphqlOrgPolicyRefusal(body)
     if (refusal) {
-      return new ProviderAccessDeniedError(`github access denied: ${refusal}`)
+      return orgPolicyRefusal(refusal)
     }
     return null
   }
@@ -75,9 +84,7 @@ export const interpretGithubResponse: ResponseInterpreter = (response) => {
   }
   if (response.status === 403) {
     if (isOrgPolicyRefusalMessage(body?.message)) {
-      return new ProviderAccessDeniedError(`github access denied: ${body?.message}`, {
-        status: 403,
-      })
+      return orgPolicyRefusal(body?.message, 403)
     }
     if (isRetryable403Message(body?.message)) {
       return new RateLimitError(`github rate limited: ${body?.message}`)

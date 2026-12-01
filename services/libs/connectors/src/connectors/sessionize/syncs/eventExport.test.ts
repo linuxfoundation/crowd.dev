@@ -208,6 +208,7 @@ async function fakeHttp(files: Files): Promise<ConnectorHttp> {
       return body
     }) as unknown as ConnectorHttp['request'],
     requestCount: () => 0,
+    tokenGroupRefusal: () => null,
   }
 }
 

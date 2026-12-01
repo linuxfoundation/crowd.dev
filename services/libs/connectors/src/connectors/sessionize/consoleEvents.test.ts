@@ -126,7 +126,11 @@ describe('parseActivatedEvents', () => {
 
 describe('fetchActivatedEvents', () => {
   function stubHttp(body: unknown): ConnectorHttp {
-    return { request: vi.fn().mockResolvedValue(body), requestCount: vi.fn() }
+    return {
+      request: vi.fn().mockResolvedValue(body),
+      requestCount: vi.fn(),
+      tokenGroupRefusal: () => null,
+    }
   }
 
   it('requests the events page once as text, with at most 3 attempts', async () => {
