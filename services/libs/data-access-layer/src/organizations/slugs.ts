@@ -169,7 +169,10 @@ export async function findOrganizationsWithoutCanonicalSlug(
         SELECT 1 FROM "organizationSlugs" s
         WHERE s."organizationId" = o.id AND s."isCanonical"
       )
-      AND EXISTS (SELECT 1 FROM "organizationSegmentsAgg" a WHERE a."organizationId" = o.id)
+      AND EXISTS (
+        SELECT 1 FROM "organizationSegmentsAgg" a
+        WHERE a."organizationId" = o.id AND a."activityCount" > 0
+      )
     ORDER BY o."createdAt", o.id
     LIMIT $(limit)
     `,
@@ -180,10 +183,10 @@ export async function findOrganizationsWithoutCanonicalSlug(
 export async function findRecentlyUpdatedOrganizationSlugs(
   qx: QueryExecutor,
   updatedSince: Date,
-): Promise<{ id: string; displayName: string | null; slug: string }[]> {
+): Promise<{ id: string; displayName: string | null; slug: string; updatedAt: Date }[]> {
   return qx.select(
     `
-    SELECT o.id, o."displayName", s.slug
+    SELECT o.id, o."displayName", s.slug, o."updatedAt"
     FROM organizations o
     JOIN "organizationSlugs" s ON s."organizationId" = o.id AND s."isCanonical"
     WHERE o."updatedAt" > $(updatedSince)
@@ -193,9 +196,9 @@ export async function findRecentlyUpdatedOrganizationSlugs(
   )
 }
 
-export async function hasOrganizationSlugs(qx: QueryExecutor): Promise<boolean> {
-  const row = await qx.selectOneOrNone(`SELECT 1 AS present FROM "organizationSlugs" LIMIT 1`)
-  return row !== null
+export async function findOldestOrganizationSlugCreatedAt(qx: QueryExecutor): Promise<Date | null> {
+  const row = await qx.selectOne(`SELECT min("createdAt") AS "oldest" FROM "organizationSlugs"`)
+  return row.oldest
 }
 
 export async function demoteToAlias(qx: QueryExecutor, organizationId: string): Promise<number> {
