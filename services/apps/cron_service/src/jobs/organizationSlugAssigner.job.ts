@@ -79,8 +79,10 @@ const job: IJobDefinition = {
       const baseSlug = toBaseSlug(organization.displayName, organization.id)
       if (organization.slug.replace(/--[0-9]+$/, '') === baseSlug) continue
 
-      if (watermark?.failing?.[organization.id]?.gaveUp) {
-        failedNow[organization.id] = new Date(organization.updatedAt).toISOString()
+      const updatedAt = new Date(organization.updatedAt).toISOString()
+      const marked = watermark?.failing?.[organization.id]
+      if (marked?.gaveUp && marked.updatedAt === updatedAt) {
+        failedNow[organization.id] = updatedAt
         continue
       }
 
@@ -91,7 +93,7 @@ const job: IJobDefinition = {
           renamed++
         }
       } catch (err) {
-        failedNow[organization.id] = new Date(organization.updatedAt).toISOString()
+        failedNow[organization.id] = updatedAt
         ctx.log.error(
           err,
           { organizationId: organization.id },
@@ -129,7 +131,7 @@ async function firstRenameCutoff(qx: QueryExecutor, runStartedAt: number): Promi
   return seededAt - SEED_SNAPSHOT_MAX_AGE_MS - RENAME_WATERMARK_OVERLAP_MS
 }
 
-// Given-up organizations stay marked until the watermark passes them, so their clock never restarts.
+// Given-up organizations stay marked, with the updatedAt they had, until the watermark passes it.
 export function nextRenameWatermark(
   runStartedAt: number,
   failedNow: Record<string, string>,
@@ -141,12 +143,14 @@ export function nextRenameWatermark(
 
   for (const [organizationId, updatedAt] of Object.entries(failedNow)) {
     const before = failingBefore[organizationId]
-    const firstFailedAt = before?.firstFailedAt ?? new Date(runStartedAt).toISOString()
-
-    if (before?.gaveUp) {
-      failing[organizationId] = { firstFailedAt, updatedAt, gaveUp: true }
+    if (before?.gaveUp && before.updatedAt === updatedAt) {
+      failing[organizationId] = before
       continue
     }
+
+    // A newer write after giving up is a new attempt with a fresh week.
+    const firstFailedAt =
+      before && !before.gaveUp ? before.firstFailedAt : new Date(runStartedAt).toISOString()
 
     if (runStartedAt - new Date(firstFailedAt).getTime() > RENAME_FAILURE_MAX_HOLD_MS) {
       gaveUp.push(organizationId)
