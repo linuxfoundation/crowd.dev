@@ -35,15 +35,19 @@
           </div>
         </template>
       </lf-data-quality-organization-project-match-item>
-      <div v-if="hasNextPage" class="pt-4">
+      <div v-if="hasNextPage" class="pt-4 flex items-center gap-4">
         <lf-button
           type="primary-ghost"
           loading-text="Loading matches..."
           :loading="isFetchingNextPage"
+          :disabled="isDeciding"
           @click="loadMore()"
         >
           Load more
         </lf-button>
+        <p v-if="isFetchNextPageError" class="text-small text-red-500">
+          We couldn't load more matches. Try again.
+        </p>
       </div>
     </lf-scroll-body-controll>
     <div v-else class="flex flex-col items-center pt-16">
@@ -68,8 +72,8 @@ import LfDataQualityOrganizationProjectMatchItem
 import { useOrganizationProjectMatchesQuery } from '@/modules/data-quality/queries/useOrganizationProjectMatchesQuery';
 import type { DataQualityOrganizationProjectMatch } from '@/modules/data-quality/types/DataQualitySuggestion';
 import {
+  blockAffiliations,
   rejectOrganizationProjectMatch,
-  update as updateOrganization,
 } from '@/modules/organization/services/organization.api.service';
 import ConfirmDialog from '@/shared/dialog/confirm-dialog';
 import { ToastStore } from '@/shared/message/notification';
@@ -91,6 +95,7 @@ const {
   isError,
   hasNextPage,
   isFetchingNextPage,
+  isFetchNextPageError,
   fetchNextPage,
 } = useOrganizationProjectMatchesQuery();
 
@@ -112,7 +117,7 @@ const rejectMutation = useMutation({
 });
 
 const blockMutation = useMutation({
-  mutationFn: (match: DataQualityOrganizationProjectMatch) => updateOrganization(match.organizationId, { isAffiliationBlocked: true }),
+  mutationFn: (match: DataQualityOrganizationProjectMatch) => blockAffiliations(match.organizationId),
   onSuccess: (_, match) => {
     ToastStore.success(`Affiliations blocked for ${match.displayName}`);
     return Promise.all([invalidate.organizationProjectMatches(), invalidate.organizations()]);
@@ -147,7 +152,7 @@ const block = (match: DataQualityOrganizationProjectMatch) => {
 };
 
 const loadMore = () => {
-  if (hasNextPage.value && !isFetchingNextPage.value) {
+  if (hasNextPage.value && !isFetchingNextPage.value && !isDeciding.value) {
     fetchNextPage();
   }
 };

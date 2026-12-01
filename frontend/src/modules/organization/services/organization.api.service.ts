@@ -62,6 +62,15 @@ export async function update(id: string, data: Partial<Organization>): Promise<O
   return response.data;
 }
 
+export async function blockAffiliations(id: string): Promise<Organization> {
+  const response = await authAxios.put(`/organization/${id}`, {
+    isAffiliationBlocked: true,
+    excludeSegments: true,
+  });
+
+  return response.data;
+}
+
 export async function destroyAll(ids: string[]): Promise<unknown> {
   const params = {
     ids,
@@ -320,5 +329,6 @@ export const OrganizationService = {
   dismissFakeOrganizationSuggestion,
   fetchOrganizationProjectMatches,
   rejectOrganizationProjectMatch,
+  blockAffiliations,
   export: exportOrganizations,
 };
