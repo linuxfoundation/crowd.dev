@@ -250,6 +250,10 @@ export async function repointAliases(
   })
 }
 
+// Tinybird keeps the row with the highest updatedAt, and now() is when the unmerge began: a merge
+// hook that committed while the unmerge waited for the lock must not win.
+const RESTORED_AT = `GREATEST(clock_timestamp(), "updatedAt" + INTERVAL '1 millisecond')`
+
 export async function restoreAfterUnmerge(
   qx: QueryExecutor,
   survivorOrganizationId: string,
@@ -266,7 +270,7 @@ export async function restoreAfterUnmerge(
     await tx.result(
       `
       UPDATE "organizationSlugs"
-      SET "isCanonical" = FALSE, "updatedAt" = now()
+      SET "isCanonical" = FALSE, "updatedAt" = ${RESTORED_AT}
       WHERE "organizationId" = $(restoredOrganizationId)
         AND "isCanonical"
         AND EXISTS (
@@ -288,7 +292,7 @@ export async function restoreAfterUnmerge(
           "isCanonical" = "canonicalBeforeMerge",
           "mergedFromOrganizationId" = NULL,
           "canonicalBeforeMerge" = FALSE,
-          "updatedAt" = now()
+          "updatedAt" = ${RESTORED_AT}
       WHERE "organizationId" = $(survivorOrganizationId)
         AND "mergedFromOrganizationId" = $(oldOrganizationId)
       `,
@@ -305,7 +309,7 @@ export async function restoreAfterUnmerge(
             FROM "organizationSlugs"
             WHERE "organizationId" = $(restoredOrganizationId) AND "isCanonical"
           ),
-          "updatedAt" = now()
+          "updatedAt" = ${RESTORED_AT}
       WHERE "organizationId" = $(oldOrganizationId)
       `,
       params,
