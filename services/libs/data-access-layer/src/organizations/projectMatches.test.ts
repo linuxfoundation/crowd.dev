@@ -4,14 +4,17 @@ import { generateUUIDv1 } from '@crowd/common'
 import type { QueryExecutor } from '@crowd/database'
 import { withQx } from '@crowd/test-kit/db'
 import { createOrganizations, createSegments } from '@crowd/test-kit/factories'
+import { OrganizationIdentityType } from '@crowd/types'
 
+import { findOrCreateOrganization } from './base'
 import {
   approvePendingOrganizationProjectMatches,
   findOrganizationProjectMatches,
   insertOrganizationProjectMatches,
-  recordOrganizationProjectMatchesForSegment,
+  recordOrganizationProjectMatchesForOrganization,
   rejectOrganizationProjectMatch,
 } from './projectMatches'
+import { recordOrganizationProjectMatchesForSegment } from './segmentProjectMatches'
 
 const test = withQx(base)
 
@@ -375,6 +378,94 @@ describe('recordOrganizationProjectMatchesForSegment', () => {
     await createOrganization(qx, 'CHAOSS', true)
 
     expect(await recordOrganizationProjectMatchesForSegment(qx, group)).toBe(0)
+  })
+})
+
+describe('recordOrganizationProjectMatchesForOrganization', () => {
+  test('records one match for a new organization named like an LF project', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const organizationId = await createOrganization(qx, 'chaoss')
+
+    const recorded = await recordOrganizationProjectMatchesForOrganization(qx, {
+      id: organizationId,
+      displayName: 'chaoss',
+    })
+
+    expect(recorded).toBe(1)
+    expect(await pendingMatches(qx)).toMatchObject([
+      {
+        organizationId,
+        segmentId: group.id,
+        detectedBy: 'organization-created',
+        isAffiliationBlocked: false,
+      },
+    ])
+  })
+
+  test('records an organization named like the project without its suffix', async ({ qx }) => {
+    const { projectGroups } = await createSegments(qx, [
+      { name: 'Hashgraph Foundation', slug: 'hashgraph-foundation', sourceId: 'pcc-hashgraph' },
+    ])
+    const organizationId = await createOrganization(qx, 'Hashgraph')
+
+    await recordOrganizationProjectMatchesForOrganization(qx, {
+      id: organizationId,
+      displayName: 'Hashgraph',
+    })
+
+    expect(await pendingMatches(qx)).toMatchObject([
+      { organizationId, segmentId: projectGroups[0].row.id },
+    ])
+  })
+
+  test('queues an ingested organization for review and leaves it unblocked', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+
+    const created = await findOrCreateOrganization(qx, 'github', {
+      displayName: 'CHAOSS',
+      identities: [
+        {
+          platform: 'github',
+          type: OrganizationIdentityType.USERNAME,
+          value: 'chaoss',
+          verified: true,
+        },
+      ],
+    })
+
+    expect(created?.created).toBe(true)
+    expect(await pendingMatches(qx)).toMatchObject([
+      {
+        organizationId: created?.id,
+        segmentId: group.id,
+        detectedBy: 'organization-created',
+        isAffiliationBlocked: false,
+      },
+    ])
+  })
+
+  test('records nothing when only a non-LF project has the name', async ({ qx }) => {
+    await createSegments(qx, [{ name: 'Zephyr', slug: 'nonlf_zephyr', isLF: false }])
+    const organizationId = await createOrganization(qx, 'Zephyr')
+
+    const recorded = await recordOrganizationProjectMatchesForOrganization(qx, {
+      id: organizationId,
+      displayName: 'Zephyr',
+    })
+
+    expect(recorded).toBe(0)
+  })
+
+  test('records nothing when no project has the name', async ({ qx }) => {
+    await createChaossProject(qx)
+    const organizationId = await createOrganization(qx, 'Zephyr')
+
+    const recorded = await recordOrganizationProjectMatchesForOrganization(qx, {
+      id: organizationId,
+      displayName: 'Zephyr',
+    })
+
+    expect(recorded).toBe(0)
   })
 })
 
