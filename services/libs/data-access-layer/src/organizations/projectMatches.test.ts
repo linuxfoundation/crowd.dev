@@ -9,6 +9,7 @@ import {
   approvePendingOrganizationProjectMatches,
   findOrganizationProjectMatches,
   insertOrganizationProjectMatches,
+  recordOrganizationProjectMatchesForSegment,
   rejectOrganizationProjectMatch,
 } from './projectMatches'
 
@@ -323,6 +324,57 @@ describe('insertOrganizationProjectMatches', () => {
     expect(
       await insertOrganizationProjectMatches(qx, { pairs: [], detectedBy: 'segment-created' }),
     ).toBe(0)
+  })
+})
+
+describe('recordOrganizationProjectMatchesForSegment', () => {
+  test('records the organizations that have the name of the new project', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const organizationId = await createOrganization(qx, 'chaoss')
+    await createOrganization(qx, 'Zephyr')
+
+    const recorded = await recordOrganizationProjectMatchesForSegment(qx, group)
+
+    expect(recorded).toBe(1)
+    expect(await pendingMatches(qx)).toMatchObject([
+      { organizationId, segmentId: group.id, detectedBy: 'segment-created' },
+    ])
+  })
+
+  test('records an organization named like the project without its suffix', async ({ qx }) => {
+    const { projectGroups } = await createSegments(qx, [
+      { name: 'Hashgraph Foundation', slug: 'hashgraph-foundation', sourceId: 'pcc-hashgraph' },
+    ])
+    const organizationId = await createOrganization(qx, 'Hashgraph')
+
+    await recordOrganizationProjectMatchesForSegment(qx, projectGroups[0].row)
+
+    expect(await pendingMatches(qx)).toMatchObject([
+      { organizationId, matchedSegmentName: 'Hashgraph Foundation' },
+    ])
+  })
+
+  test('leaves the organization unblocked', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    await createOrganization(qx, 'CHAOSS')
+
+    await recordOrganizationProjectMatchesForSegment(qx, group)
+
+    expect(await pendingMatches(qx)).toMatchObject([{ isAffiliationBlocked: false }])
+  })
+
+  test('records nothing when no organization has the name', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    await createOrganization(qx, 'Zephyr')
+
+    expect(await recordOrganizationProjectMatchesForSegment(qx, group)).toBe(0)
+  })
+
+  test('records nothing for an organization that is already blocked', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    await createOrganization(qx, 'CHAOSS', true)
+
+    expect(await recordOrganizationProjectMatchesForSegment(qx, group)).toBe(0)
   })
 })
 
