@@ -111,6 +111,93 @@ async function lockOrganizationSlugs(qx: QueryExecutor, organizationId: string):
   })
 }
 
+export async function renameCanonicalSlug(
+  qx: QueryExecutor,
+  organizationId: string,
+  baseSlug: string,
+): Promise<{ from: string | null; to: string }> {
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(baseSlug)) {
+    throw new Error(`Invalid base slug "${baseSlug}"!`)
+  }
+
+  return qx.tx(async (tx) => {
+    await lockOrganizationSlugs(tx, organizationId)
+
+    const current = await findCanonicalSlug(tx, organizationId)
+    if (current && current.replace(/--[0-9]+$/, '') === baseSlug) {
+      return { from: current, to: current }
+    }
+
+    await demoteToAlias(tx, organizationId)
+
+    // Only the organization's own earlier slugs: a merged organization's slugs stay restorable.
+    const owned = await tx.selectOneOrNone(
+      `
+      UPDATE "organizationSlugs"
+      SET "isCanonical" = TRUE, "updatedAt" = now()
+      WHERE slug = (
+        SELECT slug
+        FROM "organizationSlugs"
+        WHERE "organizationId" = $(organizationId)
+          AND "mergedFromOrganizationId" IS NULL
+          AND (slug = $(baseSlug) OR slug ~ $(suffixPattern))
+        ORDER BY slug = $(baseSlug) DESC, length(slug), slug
+        LIMIT 1
+      )
+      RETURNING slug
+      `,
+      { organizationId, baseSlug, suffixPattern: `^${baseSlug}--[0-9]+$` },
+    )
+    if (owned) {
+      return { from: current, to: owned.slug }
+    }
+
+    return { from: current, to: await assignCanonicalSlug(tx, organizationId, baseSlug) }
+  })
+}
+
+export async function findOrganizationsWithoutCanonicalSlug(
+  qx: QueryExecutor,
+  limit: number,
+): Promise<{ id: string; displayName: string | null }[]> {
+  return qx.select(
+    `
+    SELECT o.id, o."displayName"
+    FROM organizations o
+    WHERE o."deletedAt" IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM "organizationSlugs" s
+        WHERE s."organizationId" = o.id AND s."isCanonical"
+      )
+      AND EXISTS (SELECT 1 FROM "organizationSegmentsAgg" a WHERE a."organizationId" = o.id)
+    ORDER BY o."createdAt", o.id
+    LIMIT $(limit)
+    `,
+    { limit },
+  )
+}
+
+export async function findRecentlyUpdatedOrganizationSlugs(
+  qx: QueryExecutor,
+  updatedSince: Date,
+): Promise<{ id: string; displayName: string | null; slug: string }[]> {
+  return qx.select(
+    `
+    SELECT o.id, o."displayName", s.slug
+    FROM organizations o
+    JOIN "organizationSlugs" s ON s."organizationId" = o.id AND s."isCanonical"
+    WHERE o."updatedAt" > $(updatedSince)
+      AND o."deletedAt" IS NULL
+    `,
+    { updatedSince },
+  )
+}
+
+export async function hasOrganizationSlugs(qx: QueryExecutor): Promise<boolean> {
+  const row = await qx.selectOneOrNone(`SELECT 1 AS present FROM "organizationSlugs" LIMIT 1`)
+  return row !== null
+}
+
 export async function demoteToAlias(qx: QueryExecutor, organizationId: string): Promise<number> {
   return qx.result(
     `
