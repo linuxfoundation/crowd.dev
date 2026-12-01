@@ -9,13 +9,30 @@ DESCRIPTION >
 TAGS "Organization page"
 
 NODE org_slug_lookup
+DESCRIPTION >
+    Resolves orgSlug to its organization: the current slug in organizations_populated_slug, which
+    every Insights link uses, else an old slug in organizationSlugs that redirects to it.
+
 SQL >
     %
+    WITH
+        (
+            SELECT id
+            FROM organizations_populated_slug
+            WHERE
+                slug = {{ String(orgSlug, '', description="Organization slug", required=True) }}
+            LIMIT 1
+        ) AS currentId,
+        (
+            SELECT organizationId
+            FROM organizationSlugs FINAL
+            WHERE
+                slug = {{ String(orgSlug, '', description="Organization slug", required=True) }}
+            LIMIT 1
+        ) AS registryId
     SELECT id
     FROM organizations_populated_slug
-    WHERE
-        slug = {{ String(orgSlug, '', description="Organization slug", required=True) }}
-        AND isAffiliationBlocked = 0
+    WHERE id = if(currentId != '', currentId, registryId) AND isAffiliationBlocked = 0
 
 NODE org_page_contributors_activity_aggregates
 SQL >
