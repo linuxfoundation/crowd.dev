@@ -20,7 +20,9 @@ import { IJobDefinition } from '../types'
 
 const MAX_ASSIGNMENTS_PER_RUN = 20_000
 const RENAME_FALLBACK_LOOKBACK_MS = 24 * 60 * 60 * 1000
-const RENAME_WATERMARK_OVERLAP_MS = 5 * 60 * 1000
+// updateOrganization with throttleUpdatedAt leaves updatedAt up to 30 minutes behind a rename.
+const RENAME_WATERMARK_OVERLAP_MS = 35 * 60 * 1000
+const RENAME_FAILURE_MAX_HOLD_MS = 7 * 24 * 60 * 60 * 1000
 
 const job: IJobDefinition = {
   name: 'organization-slug-assigner',
@@ -63,6 +65,7 @@ const job: IJobDefinition = {
 
     let renamed = 0
     let renameFailed = 0
+    let oldestFailedUpdatedAt = Infinity
     const watermark = await getSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt')
     const updated = await findRecentlyUpdatedOrganizationSlugs(
       readQx,
@@ -83,6 +86,10 @@ const job: IJobDefinition = {
         }
       } catch (err) {
         renameFailed++
+        oldestFailedUpdatedAt = Math.min(
+          oldestFailedUpdatedAt,
+          new Date(organization.updatedAt).getTime(),
+        )
         ctx.log.error(
           err,
           { organizationId: organization.id },
@@ -91,12 +98,21 @@ const job: IJobDefinition = {
       }
     }
 
-    // A failed rename keeps the watermark, so the next run checks that organization again.
-    if (renameFailed === 0) {
-      await setSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt', {
-        timestamp: new Date(runStartedAt - RENAME_WATERMARK_OVERLAP_MS).toISOString(),
-      })
+    // Failed renames hold the watermark just below the oldest one, for at most a week.
+    let nextWatermark = runStartedAt - RENAME_WATERMARK_OVERLAP_MS
+    if (renameFailed > 0) {
+      const holdLimit = runStartedAt - RENAME_FAILURE_MAX_HOLD_MS
+      if (oldestFailedUpdatedAt < holdLimit) {
+        ctx.log.error(
+          { oldestFailedUpdatedAt: new Date(oldestFailedUpdatedAt).toISOString() },
+          'Organization slug renames have failed for over a week: no longer retrying them.',
+        )
+      }
+      nextWatermark = Math.min(nextWatermark, Math.max(oldestFailedUpdatedAt - 1, holdLimit))
     }
+    await setSystemSettingValue(writeQx, 'organizationSlugRenamesCheckedAt', {
+      timestamp: new Date(nextWatermark).toISOString(),
+    })
 
     ctx.log.info(
       {

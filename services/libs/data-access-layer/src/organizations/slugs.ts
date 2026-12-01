@@ -183,10 +183,10 @@ export async function findOrganizationsWithoutCanonicalSlug(
 export async function findRecentlyUpdatedOrganizationSlugs(
   qx: QueryExecutor,
   updatedSince: Date,
-): Promise<{ id: string; displayName: string | null; slug: string }[]> {
+): Promise<{ id: string; displayName: string | null; slug: string; updatedAt: Date }[]> {
   return qx.select(
     `
-    SELECT o.id, o."displayName", s.slug
+    SELECT o.id, o."displayName", s.slug, o."updatedAt"
     FROM organizations o
     JOIN "organizationSlugs" s ON s."organizationId" = o.id AND s."isCanonical"
     WHERE o."updatedAt" > $(updatedSince)
