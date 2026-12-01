@@ -4,7 +4,10 @@ export type SystemSettingTypes = {
   memberCountryInferenceLastSyncedAt: { timestamp: string }
   organizationCountryInferenceLastSyncedAt: { timestamp: string }
   organizationSlugsSeededAt: { timestamp: string }
-  organizationSlugRenamesCheckedAt: { timestamp: string; heldSince?: string }
+  organizationSlugRenamesCheckedAt: {
+    timestamp: string
+    failing?: Record<string, { firstFailedAt: string; updatedAt: string }>
+  }
 }
 
 export type SystemSettingKey = keyof SystemSettingTypes
