@@ -109,7 +109,7 @@ export async function assignCanonicalSlug(
   })
 }
 
-// Serializes assignment and unmerge restoration of one organization's canonical slug.
+// Serializes assignment, merge and unmerge restoration of one organization's slugs.
 async function lockOrganizationSlugs(qx: QueryExecutor, organizationId: string): Promise<void> {
   await qx.select(`SELECT pg_advisory_xact_lock(hashtextextended($(lockKey), 0))`, {
     lockKey: `organizationSlugs:${organizationId}`,
@@ -232,18 +232,22 @@ export async function repointAliases(
     throw new Error(`Cannot repoint slugs of organization ${fromOrganizationId} to itself!`)
   }
 
-  return qx.result(
-    `
-    UPDATE "organizationSlugs"
-    SET "organizationId" = $(toOrganizationId),
-        "isCanonical" = FALSE,
-        "mergedFromOrganizationId" = $(fromOrganizationId),
-        "canonicalBeforeMerge" = "isCanonical",
-        "updatedAt" = now()
-    WHERE "organizationId" = $(fromOrganizationId)
-    `,
-    { fromOrganizationId, toOrganizationId },
-  )
+  return qx.tx(async (tx) => {
+    await lockOrganizationSlugs(tx, fromOrganizationId)
+
+    return tx.result(
+      `
+      UPDATE "organizationSlugs"
+      SET "organizationId" = $(toOrganizationId),
+          "isCanonical" = FALSE,
+          "mergedFromOrganizationId" = $(fromOrganizationId),
+          "canonicalBeforeMerge" = "isCanonical",
+          "updatedAt" = now()
+      WHERE "organizationId" = $(fromOrganizationId)
+      `,
+      { fromOrganizationId, toOrganizationId },
+    )
+  })
 }
 
 export async function restoreAfterUnmerge(
@@ -254,6 +258,8 @@ export async function restoreAfterUnmerge(
 ): Promise<number> {
   return qx.tx(async (tx) => {
     const params = { survivorOrganizationId, oldOrganizationId, restoredOrganizationId }
+    // An unmerge can overlap the merge workflow moving the same slugs: one of them waits.
+    await lockOrganizationSlugs(tx, oldOrganizationId)
     await lockOrganizationSlugs(tx, restoredOrganizationId)
 
     // The assigner may already have given the restored organization a fresh canonical slug.
