@@ -27,9 +27,17 @@
             {{ formatNumberToCompact(+match.activityCount) }} activities
           </span>
         </div>
-        <p class="text-small text-gray-500 truncate">
-          Same name as the LF {{ projectMatchLevelLabel(match.segmentType).toLowerCase() }}
-          <span class="font-semibold text-gray-900">{{ match.segmentName }}</span>
+        <p class="text-small text-gray-500 truncate" :title="description">
+          <template v-if="parentName">
+            Same name as
+            <span class="font-semibold text-gray-900">{{ match.matchedSegmentName }}</span>,
+            recorded on the LF {{ levelLabel }}
+            <span class="font-semibold text-gray-900">{{ parentName }}</span>
+          </template>
+          <template v-else>
+            Same name as the LF {{ levelLabel }}
+            <span class="font-semibold text-gray-900">{{ match.segmentName }}</span>
+          </template>
           · {{ projectMatchSourceLabel(match.detectedBy) }}
         </p>
       </div>
@@ -40,8 +48,10 @@
 
 <script lang="ts" setup>
 import type { DataQualityOrganizationProjectMatch } from '@/modules/data-quality/types/DataQualitySuggestion';
+import { computed } from 'vue';
 import {
   projectMatchLevelLabel,
+  projectMatchParentName,
   projectMatchSourceLabel,
 } from '@/modules/data-quality/config/project-match-labels';
 import LfAvatar from '@/ui-kit/avatar/Avatar.vue';
@@ -52,7 +62,17 @@ defineOptions({
   name: 'LfDataQualityOrganizationProjectMatchItem',
 });
 
-defineProps<{
+const props = defineProps<{
   match: DataQualityOrganizationProjectMatch,
 }>();
+
+const parentName = computed(() => projectMatchParentName(props.match));
+const levelLabel = computed(() => projectMatchLevelLabel(props.match.segmentType).toLowerCase());
+const description = computed(() => {
+  const project = parentName.value
+    ? `Same name as ${props.match.matchedSegmentName}, recorded on the LF ${levelLabel.value} ${parentName.value}`
+    : `Same name as the LF ${levelLabel.value} ${props.match.segmentName}`;
+
+  return `${project} · ${projectMatchSourceLabel(props.match.detectedBy)}`;
+});
 </script>
