@@ -1,5 +1,6 @@
 import { WRITE_DB_CONFIG, getDbConnection } from '@crowd/data-access-layer/src/database'
 import {
+  DEFAULT_OCTOLENS_WORKSPACE,
   listActiveOctolensKeywordMappings,
   listOctolensMentionPollUnits,
   queueOctolensKeywordBackfills,
@@ -34,7 +35,7 @@ function parseArgsOrExit(): OctolensBackfillArgs {
 async function loadPlan(qx: QueryExecutor, args: OctolensBackfillArgs) {
   const [units, mappings] = await Promise.all([
     listOctolensMentionPollUnits(qx),
-    listActiveOctolensKeywordMappings(qx),
+    listActiveOctolensKeywordMappings(qx, DEFAULT_OCTOLENS_WORKSPACE),
   ])
   const activeMappingCounts = new Map<number, number>()
   for (const { keywordId } of mappings) {

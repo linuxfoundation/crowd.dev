@@ -13,6 +13,7 @@ const record =
 const mocks = vi.hoisted(() => ({
   findOrCreateOctolensAnchorIntegration: vi.fn(),
   reconcileOctolensKeywordMappings: vi.fn(),
+  softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings: vi.fn(),
   upsertSyncUnits: vi.fn(),
   reviveDeadLetteredSyncUnits: vi.fn(),
   getCredential: vi.fn(),
@@ -35,6 +36,8 @@ vi.mock('@crowd/data-access-layer/src/queryExecutor', () => ({
 vi.mock('@crowd/data-access-layer/src/octolens', () => ({
   findOrCreateOctolensAnchorIntegration: mocks.findOrCreateOctolensAnchorIntegration,
   reconcileOctolensKeywordMappings: mocks.reconcileOctolensKeywordMappings,
+  softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings:
+    mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
 }))
 
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
@@ -80,7 +83,10 @@ beforeEach(() => {
   mocks.upsertSyncUnits.mockImplementation(record('upsertSyncUnits', 1))
   mocks.reviveDeadLetteredSyncUnits.mockImplementation(record('revive', 0))
   mocks.reconcileOctolensKeywordMappings.mockImplementation(
-    record('reconcile', { deactivated: 4, created: [], restored: [], softDeleted: [] }),
+    record('reconcile', { deactivated: 4, created: [], restored: [] }),
+  )
+  mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings.mockImplementation(
+    record('softDelete', []),
   )
   mocks.runMappingDiscovery.mockImplementation(
     async ({
@@ -111,13 +117,14 @@ describe('runOctolensDiscovery', () => {
     ])
   })
 
-  it('reconciles the discovered mappings, then revives the mention poll', async () => {
+  it('reconciles the discovered mappings in the LF workspace, soft-deletes once, then revives the mention poll', async () => {
     const result = await runOctolensDiscovery()
 
     expect(calls).toEqual([
       'anchor',
       'upsertSyncUnits [[{"integrationId":"anchor","platform":"octolens","channelId":"octolens-global","channelName":"octolens-global","syncName":"mentionPoll","emitEnabled":true}]]',
-      `reconcile [${JSON.stringify(MAPPINGS)}]`,
+      `reconcile ["octolens-global",${JSON.stringify(MAPPINGS)}]`,
+      'softDelete',
       'revive ["anchor","mentionPoll"]',
     ])
     expect(result).toEqual({ complete: true, mappings: 2, deactivated: 4 })
@@ -147,5 +154,8 @@ describe('runOctolensDiscovery', () => {
     await runOctolensDiscovery()
 
     expect(mocks.reconcileOctolensKeywordMappings).not.toHaveBeenCalled()
+    expect(
+      mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
+    ).not.toHaveBeenCalled()
   })
 })
