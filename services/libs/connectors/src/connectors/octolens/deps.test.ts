@@ -23,20 +23,38 @@ const mockedListMappings = vi.mocked(listActiveOctolensKeywordMappings)
 const mockedQueryProjects = vi.mocked(queryInsightsProjects)
 const mockedFindSegment = vi.mocked(findSegmentById)
 const qx = {} as QueryExecutor
+const CHANNEL = 'octolens-global'
 
 type Segment = NonNullable<Awaited<ReturnType<typeof findSegmentById>>>
 
 beforeEach(() => {
   vi.clearAllMocks()
   mockedListMappings.mockResolvedValue([
-    { integrationId: 'integration-a', segmentId: 'segment-a', keywordId: 1, keyword: 'ebpf' },
-    { integrationId: 'integration-b', segmentId: 'segment-b', keywordId: 2, keyword: 'cilium' },
+    {
+      workspace: CHANNEL,
+      integrationId: 'integration-a',
+      segmentId: 'segment-a',
+      keywordId: 1,
+      keyword: 'ebpf',
+    },
+    {
+      workspace: CHANNEL,
+      integrationId: 'integration-b',
+      segmentId: 'segment-b',
+      keywordId: 2,
+      keyword: 'cilium',
+    },
   ])
 })
 
 describe('createOctolensDeps', () => {
   it("resolves keywordIds to their subproject integration, not the poll's own", async () => {
-    const deps = createOctolensDeps({ qx, integrationId: 'anchor', segmentId: null })
+    const deps = createOctolensDeps({
+      qx,
+      integrationId: 'anchor',
+      segmentId: null,
+      channelId: CHANNEL,
+    })
 
     expect(await deps.resolveKeywordTarget(1)).toEqual({
       segmentId: 'segment-a',
@@ -47,17 +65,46 @@ describe('createOctolensDeps', () => {
       integrationId: 'integration-b',
     })
     expect(await deps.resolveKeywordTarget(3)).toBeNull()
-    expect(mockedListMappings).toHaveBeenCalledWith(qx)
+    expect(mockedListMappings).toHaveBeenCalledWith(qx, CHANNEL)
   })
 
   it('treats a keyword mapped under two integrations as unmapped', async () => {
     mockedListMappings.mockResolvedValue([
-      { integrationId: 'integration-a', segmentId: 'segment-a', keywordId: 1, keyword: 'ebpf' },
-      { integrationId: 'integration-b', segmentId: 'segment-b', keywordId: 1, keyword: 'ebpf' },
-      { integrationId: 'integration-c', segmentId: 'segment-c', keywordId: 1, keyword: 'ebpf' },
-      { integrationId: 'integration-b', segmentId: 'segment-b', keywordId: 2, keyword: 'cilium' },
+      {
+        workspace: CHANNEL,
+        integrationId: 'integration-a',
+        segmentId: 'segment-a',
+        keywordId: 1,
+        keyword: 'ebpf',
+      },
+      {
+        workspace: CHANNEL,
+        integrationId: 'integration-b',
+        segmentId: 'segment-b',
+        keywordId: 1,
+        keyword: 'ebpf',
+      },
+      {
+        workspace: CHANNEL,
+        integrationId: 'integration-c',
+        segmentId: 'segment-c',
+        keywordId: 1,
+        keyword: 'ebpf',
+      },
+      {
+        workspace: CHANNEL,
+        integrationId: 'integration-b',
+        segmentId: 'segment-b',
+        keywordId: 2,
+        keyword: 'cilium',
+      },
     ])
-    const deps = createOctolensDeps({ qx, integrationId: 'anchor', segmentId: null })
+    const deps = createOctolensDeps({
+      qx,
+      integrationId: 'anchor',
+      segmentId: null,
+      channelId: CHANNEL,
+    })
 
     expect(await deps.resolveKeywordTarget(1)).toBeNull()
     expect(await deps.resolveKeywordTarget(2)).toEqual({
@@ -66,8 +113,24 @@ describe('createOctolensDeps', () => {
     })
   })
 
+  it("loads only the poll unit's workspace mappings", async () => {
+    await createOctolensDeps({
+      qx,
+      integrationId: 'anchor',
+      segmentId: null,
+      channelId: 'cncf',
+    }).resolveKeywordTarget(1)
+
+    expect(mockedListMappings).toHaveBeenCalledWith(qx, 'cncf')
+  })
+
   it('loads the mappings once per deps instance, not once per lookup', async () => {
-    const deps = createOctolensDeps({ qx, integrationId: 'integration-1', segmentId: null })
+    const deps = createOctolensDeps({
+      qx,
+      integrationId: 'integration-1',
+      segmentId: null,
+      channelId: CHANNEL,
+    })
 
     await deps.resolveKeywordTarget(1)
     await deps.resolveKeywordTarget(2)
@@ -81,11 +144,13 @@ describe('createOctolensDeps', () => {
       qx,
       integrationId: 'integration-1',
       segmentId: null,
+      channelId: CHANNEL,
     }).resolveKeywordTarget(1)
     await createOctolensDeps({
       qx,
       integrationId: 'integration-1',
       segmentId: null,
+      channelId: CHANNEL,
     }).resolveKeywordTarget(1)
 
     expect(mockedListMappings).toHaveBeenCalledTimes(2)

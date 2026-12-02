@@ -15,6 +15,7 @@ export interface OctolensKeywordTarget {
 
 export interface OctolensDeps {
   // Where a keyword's mentions land: its subproject's Octolens integration, never the poll's own.
+  // Keyword ids are only unique within one Octolens workspace, which is the poll unit's channel.
   resolveKeywordTarget(keywordId: number): Promise<OctolensKeywordTarget | null>
 }
 
@@ -34,14 +35,14 @@ export async function resolveOctolensProjectSegmentId(
   return segment && isSegmentSubproject(segment) ? segment.id : null
 }
 
-export function createOctolensDeps({ qx }: DepsFactoryInput): OctolensDeps {
+export function createOctolensDeps({ qx, channelId }: DepsFactoryInput): OctolensDeps {
   let keywordTargets: Map<number, OctolensKeywordTarget | null> | null = null
 
   return {
     async resolveKeywordTarget(keywordId) {
       if (!keywordTargets) {
         const targets = new Map<number, OctolensKeywordTarget | null>()
-        for (const m of await listActiveOctolensKeywordMappings(qx)) {
+        for (const m of await listActiveOctolensKeywordMappings(qx, channelId)) {
           // Discovery never maps one keyword to two subprojects; if it ever did, routing to either
           // would misroute the other's mentions, so the keyword counts as unmapped.
           targets.set(
