@@ -2,10 +2,17 @@ import type { Logger } from '@crowd/logging'
 import type { RedisClient } from '@crowd/redis'
 
 import type { IPooledToken } from '../http/client'
-import { ConnectorError, ProviderAuthError, RateLimitError } from '../http/errors'
+import {
+  ConnectorError,
+  ProviderAccessDeniedError,
+  ProviderAuthError,
+  RateLimitError,
+} from '../http/errors'
 
 export const PROBE_STALENESS_MS = 90_000
 const TOKEN_EXPIRY_MARGIN_MS = 120_000
+export const MINT_RETRY_DELAY_MS = 300_000
+const TRANSIENT_MINT_ERROR_CLASSES = new Set(['provider.unavailable', 'provider.rate_limit'])
 
 export interface BudgetSnapshot {
   limit: number
@@ -26,13 +33,13 @@ export interface TokenPoolOptions {
 }
 
 export interface TokenPool {
-  acquire(preferredEntryId?: string): Promise<IPooledToken>
+  acquire(preferredEntryId?: string, group?: string): Promise<IPooledToken>
   hasHeadroom(estimate: number): Promise<boolean>
   park(entryId: string, resumeAt: Date): Promise<void>
   invalidate(entryId: string): Promise<void>
   quarantine(entryId: string): Promise<void>
-  seed(entryIds: string[]): Promise<void>
-  needsSeed(maxAgeMs: number): Promise<boolean>
+  seed(entryIds: string[], groups?: Record<string, string[]>): Promise<void>
+  needsSeed(maxAgeMs: number, group?: string): Promise<boolean>
   earliestResumeAt(): Promise<Date | null>
 }
 
@@ -44,6 +51,11 @@ interface IEntryState {
 }
 
 type EntryStateUpdate = { [K in keyof IEntryState]?: IEntryState[K] | null }
+
+interface ITokenResolution {
+  token: string | null
+  mintRetryAt?: Date
+}
 
 // atomic get-merge-set per entry; JSON null in the update deletes the field
 const MERGE_ENTRY_STATE_SCRIPT = `
@@ -79,6 +91,7 @@ export function createTokenPool(
   const entriesKey = `connectors:pool:${platform}:entries`
   const lruKey = `connectors:pool:${platform}:lru`
   const seededAtKey = `connectors:pool:${platform}:seededAt`
+  const groupsKey = `connectors:pool:${platform}:groups`
   const log = options?.log
 
   const loggedSkips = new Set<string>()
@@ -117,6 +130,11 @@ export function createTokenPool(
       states.set(id, JSON.parse(json) as IEntryState)
     }
     return states
+  }
+
+  async function readGroup(group: string): Promise<Set<string> | null> {
+    const json = await redis.hGet(groupsKey, group)
+    return json ? new Set(JSON.parse(json) as string[]) : null
   }
 
   function isHealthy(state: IEntryState, nowMs: number): boolean {
@@ -167,20 +185,20 @@ export function createTokenPool(
     entryId: string,
     state: IEntryState,
     nowMs: number,
-  ): Promise<string | null> {
+  ): Promise<ITokenResolution> {
     const cached = usableToken(state, nowMs)
     if (cached) {
-      return cached
+      return { token: cached }
     }
     const mint = options?.mintToken
     if (!mint) {
-      return null
+      return { token: null }
     }
     try {
       const { token, expiresAt } = await mint(entryId)
       await updateState(entryId, { token, tokenExpiresAtMs: new Date(expiresAt).getTime() })
       log?.info({ event: 'pool_token_minted', entryId, expiresAt }, 'pool token minted')
-      return token
+      return { token }
     } catch (err) {
       if (err instanceof ConnectorError) {
         if (err.errorClass === 'provider.auth' || err.errorClass === 'provider.contract') {
@@ -194,13 +212,21 @@ export function createTokenPool(
             },
             'pool entry quarantined on mint failure',
           )
-          return null
+          return { token: null }
         }
         log?.warn(
           { event: 'pool_mint_failed', entryId, errorClass: err.errorClass, errMsg: err.message },
           'token mint failed, skipping entry',
         )
-        return null
+        if (!TRANSIENT_MINT_ERROR_CLASSES.has(err.errorClass)) {
+          return { token: null }
+        }
+        return {
+          token: null,
+          mintRetryAt: new Date(
+            Math.max(err.options?.resumeAt?.getTime() ?? 0, Date.now() + MINT_RETRY_DELAY_MS),
+          ),
+        }
       }
       throw err
     }
@@ -256,9 +282,12 @@ export function createTokenPool(
   }
 
   return {
-    async acquire(preferredEntryId?: string): Promise<IPooledToken> {
+    async acquire(preferredEntryId?: string, group?: string): Promise<IPooledToken> {
       const nowMs = Date.now()
-      const states = await readStates()
+      const members = group ? ((await readGroup(group)) ?? new Set<string>()) : null
+      const states = new Map(
+        [...(await readStates())].filter(([id]) => !members || members.has(id)),
+      )
       const lruOrder = await redis.zRange(lruKey, 0, -1)
       const ordered =
         preferredEntryId && states.has(preferredEntryId)
@@ -266,6 +295,7 @@ export function createTokenPool(
           : lruOrder
       const probe = options?.probeBudget
       let earliestBudgetResetAt: Date | null = null
+      let earliestMintRetryAt: Date | null = null
       for (const id of ordered) {
         const state = states.get(id)
         if (!state) {
@@ -279,10 +309,12 @@ export function createTokenPool(
           logSkip(id, 'parked', { parkedUntil: state.parkedUntil })
           continue
         }
-        const token = await ensureUsableToken(id, state, nowMs)
-        if (!token) {
+        const resolution = await ensureUsableToken(id, state, nowMs)
+        if (!resolution.token) {
+          earliestMintRetryAt = earliestDate([earliestMintRetryAt, resolution.mintRetryAt ?? null])
           continue
         }
+        const token = resolution.token
         if (probe) {
           const bucket = await loadBucket(probe, id, token, nowMs)
           if (bucket && bucket.remaining <= 0) {
@@ -301,13 +333,20 @@ export function createTokenPool(
         logAcquired(id, preferredEntryId)
         return { id, value: token }
       }
-      const parkedResumeAt = earliestParkedUntil(states, nowMs)
-      const resumeAt =
-        parkedResumeAt && earliestBudgetResetAt
-          ? new Date(Math.min(parkedResumeAt.getTime(), earliestBudgetResetAt.getTime()))
-          : (parkedResumeAt ?? earliestBudgetResetAt)
+      const resumeAt = earliestDate([earliestParkedUntil(states, nowMs), earliestBudgetResetAt])
       if (resumeAt) {
-        throw new RateLimitError('token pool exhausted', { resumeAt })
+        throw new RateLimitError(
+          group ? `token pool exhausted for group ${group}` : 'token pool exhausted',
+          { resumeAt },
+        )
+      }
+      if (earliestMintRetryAt) {
+        throw new RateLimitError('token pool has no usable token, waiting to retry a failed mint', {
+          resumeAt: earliestMintRetryAt,
+        })
+      }
+      if (group) {
+        throw new ProviderAccessDeniedError(`token pool has no usable ${group} entry`)
       }
       throw new ProviderAuthError('token pool empty')
     },
@@ -350,7 +389,7 @@ export function createTokenPool(
       await updateState(entryId, { quarantined: true })
     },
 
-    async seed(entryIds: string[]): Promise<void> {
+    async seed(entryIds: string[], groups: Record<string, string[]> = {}): Promise<void> {
       if (entryIds.length === 0) {
         return
       }
@@ -359,13 +398,19 @@ export function createTokenPool(
         multi.hSetNX(entriesKey, id, '{}')
         multi.zAdd(lruKey, { score: 0, value: id }, { NX: true })
       }
+      for (const [group, memberIds] of Object.entries(groups)) {
+        multi.hSet(groupsKey, group, JSON.stringify(memberIds))
+      }
       multi.set(seededAtKey, String(Date.now()))
       await multi.exec()
     },
 
-    async needsSeed(maxAgeMs: number): Promise<boolean> {
+    async needsSeed(maxAgeMs: number, group?: string): Promise<boolean> {
       const seededAt = await redis.get(seededAtKey)
-      return !seededAt || Date.now() - Number(seededAt) > maxAgeMs
+      if (!seededAt || Date.now() - Number(seededAt) > maxAgeMs) {
+        return true
+      }
+      return group ? (await readGroup(group)) === null : false
     },
 
     async earliestResumeAt(): Promise<Date | null> {
@@ -373,4 +418,11 @@ export function createTokenPool(
       return earliestParkedUntil(states, Date.now())
     },
   }
+}
+
+function earliestDate(dates: (Date | null)[]): Date | null {
+  return dates.reduce<Date | null>(
+    (earliest, date) => (date && (!earliest || date < earliest) ? date : earliest),
+    null,
+  )
 }

@@ -7,7 +7,10 @@ import type {
   OrganizationQueryBody,
 } from '@/modules/organization/types/Organization';
 import type { OrganizationMergeSuggestion } from '@/modules/organization/types/OrganizationSuggestion';
-import type { DataQualityFakeOrganizationSuggestion } from '@/modules/data-quality/types/DataQualitySuggestion';
+import type {
+  DataQualityFakeOrganizationSuggestion,
+  DataQualityOrganizationProjectMatch,
+} from '@/modules/data-quality/types/DataQualitySuggestion';
 import type { Pagination } from '@/shared/types/Pagination';
 import { useLfSegmentsStore } from '@/modules/lf/segments/store';
 import { storeToRefs } from 'pinia';
@@ -54,6 +57,15 @@ export async function update(id: string, data: Partial<Organization>): Promise<O
   const response = await authAxios.put(`/organization/${id}`, {
     ...data,
     segments: getSelectedProjectGroupSegments(),
+  });
+
+  return response.data;
+}
+
+export async function blockAffiliations(id: string): Promise<Organization> {
+  const response = await authAxios.put(`/organization/${id}`, {
+    isAffiliationBlocked: true,
+    excludeSegments: true,
   });
 
   return response.data;
@@ -242,11 +254,8 @@ export async function fetchFakeOrganizationSuggestions(
 ): Promise<
   SuggestionsPage<DataQualityFakeOrganizationSuggestion & { organization?: Organization }>
 > {
-  const segments = [getSelectedProjectGroup()!.id];
-
   const response = await authAxios.get('/organization/fake-suggestions', {
     params: {
-      segments,
       offset,
       limit,
       detail: 'true',
@@ -259,6 +268,23 @@ export async function fetchFakeOrganizationSuggestions(
 
 export async function dismissFakeOrganizationSuggestion(organizationId: string): Promise<unknown> {
   const response = await authAxios.delete(`/organization/${organizationId}/fake-suggestion`);
+
+  return response.data;
+}
+
+export async function fetchOrganizationProjectMatches(
+  limit: number,
+  offset: number,
+): Promise<SuggestionsPage<DataQualityOrganizationProjectMatch>> {
+  const response = await authAxios.get('/organization/project-matches', {
+    params: { limit, offset },
+  });
+
+  return response.data;
+}
+
+export async function rejectOrganizationProjectMatch(matchId: string): Promise<boolean> {
+  const response = await authAxios.post(`/organization/project-matches/${matchId}/reject`);
 
   return response.data;
 }
@@ -301,5 +327,8 @@ export const OrganizationService = {
   fetchMergeSuggestions,
   fetchFakeOrganizationSuggestions,
   dismissFakeOrganizationSuggestion,
+  fetchOrganizationProjectMatches,
+  rejectOrganizationProjectMatch,
+  blockAffiliations,
   export: exportOrganizations,
 };

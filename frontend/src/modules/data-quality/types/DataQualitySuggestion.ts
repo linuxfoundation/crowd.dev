@@ -40,6 +40,25 @@ export interface DataQualityFakeOrganizationSuggestion {
   activityCount: number;
 }
 
+export type DataQualityProjectMatchSource = 'segment-created' | 'organization-created' | 'backfill';
+
+export type DataQualityProjectMatchLevel = 'projectGroup' | 'project' | 'subproject';
+
+export interface DataQualityOrganizationProjectMatch {
+  id: string;
+  detectedBy: DataQualityProjectMatchSource;
+  createdAt: string;
+  organizationId: string;
+  displayName: string;
+  logo?: string | null;
+  activityCount: number;
+  isAffiliationBlocked: boolean;
+  segmentId: string;
+  segmentName: string;
+  segmentType: DataQualityProjectMatchLevel;
+  matchedSegmentName: string;
+}
+
 export interface DataQualityIssuesParams {
   type?: string;
   limit: number;

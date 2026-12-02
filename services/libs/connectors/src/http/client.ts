@@ -19,6 +19,7 @@ export interface HttpResponse {
   status: number
   headers: Record<string, string>
   data: unknown
+  url?: string
 }
 
 export type TokenApplier = (config: AxiosRequestConfig, token: IPooledToken) => AxiosRequestConfig
@@ -26,7 +27,7 @@ export type TokenApplier = (config: AxiosRequestConfig, token: IPooledToken) => 
 export type ResponseInterpreter = (response: HttpResponse) => ConnectorError | null
 
 export interface HttpClientDeps {
-  acquireToken: () => Promise<IPooledToken>
+  acquireToken: (group?: string) => Promise<IPooledToken>
   parkToken: (tokenId: string, resumeAt: Date) => Promise<void>
   invalidateToken: (tokenId: string) => Promise<void>
   log: Logger
@@ -37,9 +38,15 @@ export interface HttpClientDeps {
 export interface ConnectorHttp {
   request<T>(config: AxiosRequestConfig, log?: Logger, maxAttempts?: number): Promise<T>
   requestCount(): number
+  tokenGroupRefusal(): ConnectorError | null
 }
 
-type CountingHttpClientDeps = HttpClientDeps & { countRequest: () => void }
+type CountingHttpClientDeps = HttpClientDeps & {
+  countRequest: () => void
+  tokenGroup: () => string | undefined
+  tokenGroupRefusal: () => ConnectorError | null
+  useTokenGroup: (group: string, refusal: ConnectorError) => void
+}
 
 // 8 attempts keeps the worst case (8 x 60s timeouts + 91s backoff = 571s) inside
 // the 600s the run reserves before the activity start-to-close timeout (runLimits.ts)
@@ -51,16 +58,25 @@ const DEFAULT_TIMEOUT_MS = 60_000
 
 export function createHttpClient(deps: HttpClientDeps): ConnectorHttp {
   let requests = 0
+  let tokenGroup: string | undefined
+  let tokenGroupRefusal: ConnectorError | null = null
   const countingDeps: CountingHttpClientDeps = {
     ...deps,
     countRequest: () => {
       requests += 1
+    },
+    tokenGroup: () => tokenGroup,
+    tokenGroupRefusal: () => tokenGroupRefusal,
+    useTokenGroup: (group, refusal) => {
+      tokenGroup = group
+      tokenGroupRefusal = refusal
     },
   }
   return {
     request: <T>(config: AxiosRequestConfig, log?: Logger, maxAttempts?: number) =>
       requestWithRetry<T>(log ? { ...countingDeps, log } : countingDeps, config, maxAttempts),
     requestCount: () => requests,
+    tokenGroupRefusal: () => tokenGroupRefusal,
   }
 }
 
@@ -93,10 +109,16 @@ async function attemptRequest<T>(
   config: AxiosRequestConfig,
   authRetried = false,
 ): Promise<T> {
-  const token = await deps.acquireToken()
+  const attemptGroup = deps.tokenGroup()
+  const token = await acquireToken(deps, attemptGroup)
   const response = await send<T>(deps, config, token)
   const headers = normalizeHeaders(response.headers)
-  const error = classifyResponse(deps, response.status, headers, response.data)
+  const error = classifyResponse(deps, {
+    status: response.status,
+    headers,
+    data: response.data,
+    url: config.url,
+  })
 
   if (!error) {
     return response.data
@@ -105,6 +127,7 @@ async function attemptRequest<T>(
   error.withContext({
     request: requestContext(config),
     response: { status: response.status, body: summarizeBody(response.data) },
+    tokenId: token.id,
   })
 
   if (error.errorClass === 'provider.rate_limit') {
@@ -145,7 +168,43 @@ async function attemptRequest<T>(
     }
   }
 
+  const retryTokenGroup = error.options?.retryTokenGroup
+  if (retryTokenGroup && attemptGroup !== retryTokenGroup) {
+    if (deps.tokenGroup() !== retryTokenGroup) {
+      deps.useTokenGroup(retryTokenGroup, error)
+      deps.log.warn(
+        {
+          event: 'pool_token_group_switched',
+          tokenId: token.id,
+          tokenGroup: retryTokenGroup,
+          reason: error.message,
+        },
+        'request refused, using only this token group for the rest of the run',
+      )
+    }
+    return attemptRequest<T>(deps, config, authRetried)
+  }
+
   throw error
+}
+
+async function acquireToken(
+  deps: CountingHttpClientDeps,
+  group: string | undefined,
+): Promise<IPooledToken> {
+  try {
+    return await deps.acquireToken(group)
+  } catch (err) {
+    throw (isRefusedWithoutRequest(err) && deps.tokenGroupRefusal()) || err
+  }
+}
+
+function isRefusedWithoutRequest(err: unknown): boolean {
+  return (
+    err instanceof ConnectorError &&
+    err.errorClass === 'provider.access_denied' &&
+    err.options?.response === undefined
+  )
 }
 
 const BODY_SUMMARY_MAX_LENGTH = 200
@@ -180,7 +239,8 @@ async function send<T>(
   try {
     return await axios.request<T>(authenticatedConfig)
   } catch (err) {
-    throw new ProviderUnavailableError('no response from provider', { cause: err }).withContext({
+    const cause = axios.isAxiosError(err) ? { code: err.code, message: err.message } : err
+    throw new ProviderUnavailableError('no response from provider', { cause }).withContext({
       request: requestContext(config),
     })
   }
@@ -222,16 +282,12 @@ function applyBearerToken(config: AxiosRequestConfig, token: IPooledToken): Axio
   return { ...config, headers }
 }
 
-function classifyResponse(
-  deps: HttpClientDeps,
-  status: number,
-  headers: Record<string, string>,
-  data: unknown,
-): ConnectorError | null {
-  const custom = deps.interpretResponse?.({ status, headers, data })
+function classifyResponse(deps: HttpClientDeps, response: HttpResponse): ConnectorError | null {
+  const custom = deps.interpretResponse?.(response)
   if (custom) {
     return custom
   }
+  const { status, headers } = response
   if (isRateLimited(status, headers)) {
     return new RateLimitError(`provider rate limited (status ${status})`, {
       status,

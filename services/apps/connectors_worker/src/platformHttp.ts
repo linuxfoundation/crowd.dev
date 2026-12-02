@@ -24,9 +24,10 @@ export async function createPlatformHttp(
       : undefined
 
   return createHttpClient({
-    acquireToken: () => pool.acquire(preferredEntryId),
+    acquireToken: (group) => pool.acquire(preferredEntryId, group),
     parkToken: pool.park,
     invalidateToken: pool.invalidate,
+    applyToken: manifest.applyToken,
     interpretResponse: manifest.interpretResponse,
     log,
   })

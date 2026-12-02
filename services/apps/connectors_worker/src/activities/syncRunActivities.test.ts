@@ -5,6 +5,7 @@ import {
   ProviderAccessDeniedError,
   ProviderAuthError,
   ProviderContractError,
+  RepositoryNotFoundError,
   RepositoryRenamedError,
 } from '@crowd/connectors'
 import type { ConnectorError, SyncContext, SyncOutcome } from '@crowd/connectors'
@@ -15,12 +16,17 @@ import { executeSync, recordSyncRunTimeout } from './syncRunActivities'
 
 const CADENCE_RUN_AT = new Date('2026-10-16T12:05:00.000Z')
 const SHORT_DEFER_RUN_AT = new Date('2026-10-16T12:01:00.000Z')
+const REQUESTED_NEXT_RUN_AT = new Date('2026-10-17T12:00:00.000Z')
+const BOUNDED_REQUESTED_RUN_AT = new Date('2026-10-17T12:00:30.000Z')
 
 const mocks = vi.hoisted(() => ({
   run: vi.fn(),
+  tokenGroupRefusal: vi.fn((): unknown => null),
   getUnitById: vi.fn(),
   reassertUnitClaim: vi.fn(),
   recordRunSuccess: vi.fn(),
+  recordRunFinished: vi.fn(),
+  requestedRunAt: vi.fn(),
   recordRunFailure: vi.fn(),
   recordRunTimeout: vi.fn(),
   rescheduleUnit: vi.fn(),
@@ -28,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   parkUnit: vi.fn(),
   startWorkflow: vi.fn(),
   emittedCount: vi.fn(),
+  liveEmittedCount: vi.fn(),
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }))
 
@@ -65,14 +72,19 @@ vi.mock('@crowd/connectors', async (importOriginal) => ({
   getSync: () => ({ cadenceMinutes: 5, schema: {}, run: mocks.run }),
   findSync: () => ({ cadenceMinutes: 5 }),
   createTokenPool: () => ({ acquire: vi.fn(), park: vi.fn(), invalidate: vi.fn() }),
-  createHttpClient: () => ({ requestCount: () => 0 }),
-  createEmit: () => ({ emit: vi.fn(), emittedCount: mocks.emittedCount }),
+  createHttpClient: () => ({ requestCount: () => 0, tokenGroupRefusal: mocks.tokenGroupRefusal }),
+  createEmit: () => ({
+    emit: vi.fn(),
+    emittedCount: mocks.emittedCount,
+    liveEmittedCount: mocks.liveEmittedCount,
+  }),
 }))
 
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
   getUnitById: mocks.getUnitById,
   reassertUnitClaim: mocks.reassertUnitClaim,
   recordRunSuccess: mocks.recordRunSuccess,
+  recordRunFinished: mocks.recordRunFinished,
   rescheduleUnit: mocks.rescheduleUnit,
   recordRunPartial: mocks.recordRunPartial,
   recordRunFailure: mocks.recordRunFailure,
@@ -102,6 +114,7 @@ vi.mock('../scheduling', () => ({
   cadenceRunAt: () => CADENCE_RUN_AT,
   shortDeferRunAt: () => SHORT_DEFER_RUN_AT,
   failureRunAt: () => SHORT_DEFER_RUN_AT,
+  requestedRunAt: mocks.requestedRunAt,
 }))
 
 const UNIT = {
@@ -127,8 +140,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   activityCancellation.controller = new AbortController()
   mocks.emittedCount.mockReturnValue(3)
+  mocks.liveEmittedCount.mockReturnValue(2)
   mocks.getUnitById.mockResolvedValue(UNIT)
   mocks.reassertUnitClaim.mockResolvedValue(true)
+  mocks.requestedRunAt.mockReturnValue(BOUNDED_REQUESTED_RUN_AT)
 })
 
 describe('executeSync worker shutdown', () => {
@@ -152,7 +167,12 @@ describe('executeSync worker shutdown', () => {
       SHORT_DEFER_RUN_AT,
     )
     expect(mocks.log.info).toHaveBeenCalledWith(
-      expect.objectContaining({ event: 'sync_run_summary', cancellationReason: 'WORKER_SHUTDOWN' }),
+      expect.objectContaining({
+        event: 'sync_run_summary',
+        cancellationReason: 'WORKER_SHUTDOWN',
+        emittedCount: 3,
+        liveEmittedCount: 2,
+      }),
       'sync run summary',
     )
   })
@@ -172,10 +192,13 @@ describe('executeSync worker shutdown', () => {
 })
 
 describe('executeSync outcome scheduling', () => {
-  it.each([
+  it.each<[SyncOutcome, boolean, Date]>([
     [{ complete: true }, true, CADENCE_RUN_AT],
     [{ complete: false }, false, SHORT_DEFER_RUN_AT],
     [{ complete: false, resumeAtCadence: true }, false, CADENCE_RUN_AT],
+    [{ complete: false, nextRunAt: REQUESTED_NEXT_RUN_AT }, false, SHORT_DEFER_RUN_AT],
+    [{ complete: false, finished: true }, false, SHORT_DEFER_RUN_AT],
+    [{ complete: true, nextRunAt: REQUESTED_NEXT_RUN_AT }, true, BOUNDED_REQUESTED_RUN_AT],
   ])('records %j as complete=%s, next run at %s', async (outcome, complete, nextRunAt) => {
     runReturning(outcome)
 
@@ -186,6 +209,44 @@ describe('executeSync outcome scheduling', () => {
       UNIT.id,
       { watermark: { cursor: 'after' }, emittedCount: 3, complete },
       nextRunAt,
+    )
+    expect(mocks.recordRunFinished).not.toHaveBeenCalled()
+  })
+
+  it('bounds a requested next run of a complete outcome instead of using the cadence', async () => {
+    runReturning({ complete: true, nextRunAt: REQUESTED_NEXT_RUN_AT })
+
+    await executeSync(UNIT.id)
+
+    expect(mocks.requestedRunAt).toHaveBeenCalledWith(REQUESTED_NEXT_RUN_AT)
+    expect(mocks.log.info).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'success', nextRunAt: BOUNDED_REQUESTED_RUN_AT }),
+      'sync run summary',
+    )
+  })
+
+  it('ignores a requested next run of an incomplete outcome', async () => {
+    runReturning({ complete: false, nextRunAt: REQUESTED_NEXT_RUN_AT })
+
+    await executeSync(UNIT.id)
+
+    expect(mocks.requestedRunAt).not.toHaveBeenCalled()
+  })
+
+  it('stops the unit when a complete outcome says the sync is finished', async () => {
+    runReturning({ complete: true, finished: true, nextRunAt: REQUESTED_NEXT_RUN_AT })
+
+    await executeSync(UNIT.id)
+
+    expect(mocks.recordRunFinished).toHaveBeenCalledWith({}, UNIT.id, {
+      watermark: { cursor: 'after' },
+      emittedCount: 3,
+      complete: true,
+    })
+    expect(mocks.recordRunSuccess).not.toHaveBeenCalled()
+    expect(mocks.log.info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'sync_run_summary', outcome: 'finished', complete: true }),
+      'sync run summary',
     )
   })
 })
@@ -213,7 +274,7 @@ describe('executeSync claim', () => {
 
 describe('executeSync failure', () => {
   it.each<[number | null, ConnectorError]>([
-    [1, new ProviderAccessDeniedError('github access denied: ip allow list')],
+    [3, new ProviderAccessDeniedError('github access denied: ip allow list')],
     [5, new ProviderAuthError('github unauthorized')],
     [null, new ProviderContractError('github forbidden: Resource not accessible by integration')],
   ])('dead-letters after %s failures for %s', async (deadLetterAfter, error) => {
@@ -234,6 +295,24 @@ describe('executeSync failure', () => {
       error.errorClass,
       error.message,
       deadLetterAfter,
+      SHORT_DEFER_RUN_AT,
+      null,
+    )
+  })
+
+  it('records the org refusal when the run ends as repository not found after the token group switch', async () => {
+    const refusal = new ProviderAccessDeniedError('github access denied: ip allow list')
+    mocks.tokenGroupRefusal.mockReturnValueOnce(refusal)
+    mocks.run.mockRejectedValue(new RepositoryNotFoundError('github repository not found'))
+
+    await expect(executeSync(UNIT.id)).rejects.toMatchObject({ cause: refusal })
+
+    expect(mocks.recordRunFailure).toHaveBeenCalledWith(
+      {},
+      UNIT.id,
+      'provider.access_denied',
+      refusal.message,
+      3,
       SHORT_DEFER_RUN_AT,
       null,
     )

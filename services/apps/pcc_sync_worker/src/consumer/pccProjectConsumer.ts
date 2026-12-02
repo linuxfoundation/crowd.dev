@@ -8,12 +8,47 @@
  * a single failing row would lose all diagnostic breadcrumbs for the batch.
  */
 import { DEFAULT_TENANT_ID } from '@crowd/common'
-import { DbConnOrTx, DbConnection, WRITE_DB_CONFIG, getDbConnection } from '@crowd/database'
+import { DbConnOrTx, DbConnection, WRITE_DB_CONFIG, getDbConnection, pgpQx } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
+import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/slack'
 import { MetadataStore, S3Service, SnowflakeExportJob, buildPlatformFilter } from '@crowd/snowflake'
 
 import { parsePccRow } from '../parser'
 import type { CdpHierarchyTarget, ParsedPccProject } from '../parser'
+import {
+  addToCreationSummary,
+  creationSummaryCounts,
+  emptyCreationSummary,
+  loadCdpSegmentIndex,
+  planCreation,
+} from './creationPlan'
+import type { CdpSegmentIndex, CreationPlan } from './creationPlan'
+import type { ProjectToCreate } from './creationRun'
+import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existingProjects'
+import type { CdpSubprojectIndex } from './existingProjects'
+import {
+  PROJECT_CREATION_BLOCKED,
+  PROJECT_CREATION_FAILED,
+  buildCreationFailureAlert,
+  createMissingProjects,
+  describeBlockedCreation,
+  effectiveCreationMode,
+  readCreationSettings,
+  toProjectToCreate,
+} from './missingProjectCreation'
+import type { CreationSettings } from './missingProjectCreation'
+import {
+  PROJECT_NOT_IN_PCC,
+  addPccProjectIdsOfRow,
+  findProjectsMissingFromPcc,
+} from './projectsMissingFromPcc'
+import { createSegment, readBackendApiConfig } from './segmentCreationClient'
+import type { BackendApiConfig } from './segmentCreationClient'
+import {
+  isSingleFileExport,
+  resolveSyncErrorsNotReportedByExport,
+  resolveSyncErrorsOfProjects,
+} from './syncErrors'
 
 const log = getServiceChildLogger('pccProjectConsumer')
 
@@ -32,6 +67,8 @@ export class PccProjectConsumer {
   // claim so nothing is persisted, which means the same "oldest pending" job
   // would otherwise be re-claimed on every loop iteration → endless reprocessing.
   private readonly dryRunProcessedJobIds = new Set<number>()
+  private syncErrorWriteFailed = false
+  private readonly exportsWithUnrecordedSyncErrors = new Set<string>()
 
   constructor(
     private readonly metadataStore: MetadataStore,
@@ -39,6 +76,8 @@ export class PccProjectConsumer {
     private readonly db: DbConnection,
     private readonly pollingIntervalMs: number,
     readonly dryRun: boolean = false,
+    private readonly creation: CreationSettings = { mode: 'off', maxProjectsPerRun: 0 },
+    private readonly backendApi: BackendApiConfig | null = null,
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -97,6 +136,7 @@ export class PccProjectConsumer {
     log.info({ jobId: job.id, s3Path: job.s3Path, dryRun: this.dryRun }, 'Processing PCC job')
 
     const startTime = Date.now()
+    this.syncErrorWriteFailed = false
     let totalCount = 0
     let upsertedCount = 0
     let skippedCount = 0
@@ -104,16 +144,22 @@ export class PccProjectConsumer {
     let schemaMismatchCount = 0
     let schemaMismatchMatchedCount = 0 // SCHEMA_MISMATCH rows that still have a CDP segment match
     let missingProjectIdCount = 0
+    let possibleExistingCount = 0
+    const creationSummary = emptyCreationSummary()
+    const projectsToCreate: ProjectToCreate[] = []
+    const syncedPccProjectIds: string[] = []
 
     try {
       // Stream all rows and group by PROJECT_ID before processing.
-      // The export emits one row per (leaf, hierarchy_level) from the PROJECT_SPINE
-      // JOIN, so each leaf project produces N rows (one per ancestor level).
+      // The export emits one row per (leaf, hierarchy_level) pair, so each leaf
+      // project produces N rows (one per ancestor level).
       // PROJECT_ID is trimmed at the group-key boundary (PCC source data occasionally
       // carries surrounding whitespace) so the same logical project never splits
       // into multiple groups.
       const groups = new Map<string, Record<string, unknown>[]>()
+      const exportedPccProjectIds = new Set<string>()
       for await (const raw of this.s3Service.streamParquetRows(job.s3Path)) {
+        addPccProjectIdsOfRow(exportedPccProjectIds, raw as Record<string, unknown>)
         const rawId = (raw as Record<string, unknown>).PROJECT_ID
         const projectId = rawId == null ? '' : String(rawId).trim()
         if (!projectId) {
@@ -141,6 +187,12 @@ export class PccProjectConsumer {
         })
       }
 
+      const qx = pgpQx(this.db)
+      const [cdpSubprojects, cdpSegments] = await Promise.all([
+        loadCdpSubprojectIndex(qx),
+        loadCdpSegmentIndex(qx),
+      ])
+
       await this.db.tx(async (tx) => {
         for (const [, rows] of groups) {
           const parsed = parsePccRow(rows)
@@ -151,9 +203,9 @@ export class PccProjectConsumer {
             schemaMismatchCount++
             const errorDetails: Record<string, unknown> = { ...parsed.details }
 
-            // If the row had identifiable fields (depth-range errors), attempt a segment
-            // match so the error record reflects whether a CDP segment exists for this
-            // project — useful for triage even when the depth rule is unsupported.
+            // If the row had identifiable fields, attempt a segment match so the error
+            // record reflects whether a CDP segment exists for this project — useful for
+            // triage even when the hierarchy could not be mapped.
             if (parsed.pccProjectId) {
               const matched = await findSegmentBySourceId(tx, parsed.pccProjectId)
               if (isAmbiguousMatch(matched)) {
@@ -186,19 +238,54 @@ export class PccProjectConsumer {
           }
 
           const { project } = parsed
-          const result = await this.processRow(tx, project)
+          const result = await this.processRow(tx, project, cdpSubprojects, cdpSegments)
 
           switch (result.action) {
             case 'UPSERTED':
               upsertedCount++
+              syncedPccProjectIds.push(project.pccProjectId)
               if (result.hierarchyMismatch) mismatchCount++
               break
             case 'SKIPPED':
               skippedCount++
+              if (result.possibleExisting) possibleExistingCount++
+              if (result.creationPlan) {
+                addToCreationSummary(creationSummary, result.creationPlan)
+                const toCreate = toProjectToCreate(project, result.creationPlan, cdpSegments)
+                if (toCreate) projectsToCreate.push(toCreate)
+                const blockedCreation = describeBlockedCreation(project, result.creationPlan)
+                if (blockedCreation) {
+                  await this.recordSyncError(
+                    project.pccProjectId,
+                    project.pccSlug,
+                    PROJECT_CREATION_BLOCKED,
+                    blockedCreation,
+                  )
+                }
+                if (this.dryRun) {
+                  log.info(
+                    {
+                      pccProjectId: project.pccProjectId,
+                      pccSlug: project.pccSlug,
+                      name: project.name,
+                      status: project.status,
+                      creationTarget: project.creationTarget,
+                      creationPlan: result.creationPlan,
+                    },
+                    'PCC project missing in CDP',
+                  )
+                }
+              }
               break
           }
         }
       })
+
+      const missingFromPccCount = await this.reportProjectsMissingFromPcc(
+        job,
+        cdpSegments,
+        exportedPccProjectIds,
+      )
 
       const durationMs = Date.now() - startTime
       log.info(
@@ -209,11 +296,14 @@ export class PccProjectConsumer {
           total: totalCount,
           upserted: upsertedCount,
           skipped: skippedCount,
+          possibleExistingProject: possibleExistingCount,
           hierarchyMismatch: mismatchCount,
           schemaMismatch: schemaMismatchCount,
           schemaMismatchWithCdpMatch: schemaMismatchMatchedCount,
           schemaMismatchNoCdpMatch: schemaMismatchCount - schemaMismatchMatchedCount,
           missingProjectId: missingProjectIdCount,
+          missingFromPcc: missingFromPccCount,
+          creation: creationSummaryCounts(creationSummary),
         },
         'PCC job completed',
       )
@@ -223,6 +313,7 @@ export class PccProjectConsumer {
         // set by claimOldestPendingJob), so release it so a real run can pick
         // it up later. Otherwise dry-run jobs are permanently stuck.
         await this.releaseClaimBestEffort(job.id)
+        await this.createMissingProjects(job, projectsToCreate)
       } else {
         await this.metadataStore.markCompleted(job.id, {
           transformedCount: upsertedCount,
@@ -232,6 +323,15 @@ export class PccProjectConsumer {
           skippedCount: skippedCount + schemaMismatchCount + missingProjectIdCount,
           processingDurationMs: durationMs,
         })
+        const createdPccProjectIds = await this.createMissingProjects(job, projectsToCreate)
+        await this.resolveCreationFailuresOfProjectsInCdp(job, [
+          ...syncedPccProjectIds,
+          ...createdPccProjectIds,
+        ])
+        await this.resolveSyncErrorsNotReportedBy(job, [
+          PROJECT_CREATION_FAILED,
+          ...(missingFromPccCount === null ? [PROJECT_NOT_IN_PCC] : []),
+        ])
       }
     } catch (err) {
       log.error({ jobId: job.id, err }, 'PCC job failed')
@@ -254,6 +354,118 @@ export class PccProjectConsumer {
     }
   }
 
+  // Runs after the job is closed and never throws: a failed creation must not fail the sync.
+  private async createMissingProjects(
+    job: SnowflakeExportJob,
+    projects: ProjectToCreate[],
+  ): Promise<string[]> {
+    const { backendApi } = this
+    const mode = effectiveCreationMode(this.creation.mode, this.dryRun, backendApi !== null)
+    if (mode === 'off') return []
+
+    try {
+      const summary = await createMissingProjects(projects, {
+        mode,
+        maxProjects: this.creation.maxProjectsPerRun,
+        createStep: async (step, status) => {
+          if (!backendApi) return { outcome: 'failed', httpStatus: null, error: 'no backend' }
+          return createSegment(backendApi, step, status)
+        },
+        recordFailure: ({ pccProjectId, pccSlug, details }) =>
+          this.recordSyncError(pccProjectId, pccSlug, PROJECT_CREATION_FAILED, details),
+      })
+      const { failures, ...counts } = summary
+      log.info({ jobId: job.id, ...counts }, 'PCC project creation completed')
+
+      const alert = buildCreationFailureAlert(summary)
+      if (alert) {
+        log.warn({ jobId: job.id, failures: failures.length }, 'Sending PCC creation failure alert')
+        await sendSlackNotificationAsync(
+          SlackChannel.CDP_INTEGRATIONS_ALERTS,
+          SlackPersona.ERROR_REPORTER,
+          alert.title,
+          alert.text,
+        )
+      }
+      return summary.createdPccProjectIds
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC project creation failed')
+      return []
+    }
+  }
+
+  private async resolveCreationFailuresOfProjectsInCdp(
+    job: SnowflakeExportJob,
+    pccProjectIds: string[],
+  ): Promise<void> {
+    if (pccProjectIds.length === 0) return
+    try {
+      const resolved = await resolveSyncErrorsOfProjects(
+        pgpQx(this.db),
+        PROJECT_CREATION_FAILED,
+        pccProjectIds,
+      )
+      log.info({ jobId: job.id, resolved }, 'Resolved PCC creation failures of projects now in CDP')
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'Failed to resolve PCC creation failures')
+    }
+  }
+
+  private async reportProjectsMissingFromPcc(
+    job: SnowflakeExportJob,
+    cdpSegments: CdpSegmentIndex,
+    exportedPccProjectIds: Set<string>,
+  ): Promise<number | null> {
+    if (!job.exportStartedAt) return null
+    try {
+      const wholeExport = await isSingleFileExport(pgpQx(this.db), PLATFORM, job.exportStartedAt)
+      if (!wholeExport) {
+        log.warn(
+          { jobId: job.id },
+          'Skipped the PCC missing-project check: export has several files',
+        )
+        return null
+      }
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'Failed to check the PCC export for missing projects')
+      return null
+    }
+
+    const missing = findProjectsMissingFromPcc(cdpSegments, exportedPccProjectIds)
+    for (const { pccProjectId, subprojects } of missing) {
+      if (this.dryRun) log.info({ pccProjectId, subprojects }, 'CDP project missing in PCC')
+      await this.recordSyncError(pccProjectId, null, PROJECT_NOT_IN_PCC, {
+        reason: 'the PCC project is not in the export',
+        subprojects,
+      })
+    }
+    return missing.length
+  }
+
+  private async resolveSyncErrorsNotReportedBy(
+    job: SnowflakeExportJob,
+    errorTypesNotChecked: string[],
+  ): Promise<void> {
+    if (!job.exportStartedAt) return
+    const exportKey = String(job.exportStartedAt)
+    if (this.syncErrorWriteFailed) this.exportsWithUnrecordedSyncErrors.add(exportKey)
+    if (this.exportsWithUnrecordedSyncErrors.has(exportKey)) {
+      log.warn({ jobId: job.id }, 'Skipped resolving PCC sync errors: some were not recorded')
+      return
+    }
+    try {
+      const resolved = await resolveSyncErrorsNotReportedByExport(
+        pgpQx(this.db),
+        PLATFORM,
+        job.exportStartedAt,
+        errorTypesNotChecked,
+      )
+      log.info({ jobId: job.id, resolved }, 'Resolved PCC sync errors no longer reported')
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'Failed to resolve PCC sync errors no longer reported')
+    }
+  }
+
   private async releaseClaimBestEffort(jobId: number): Promise<void> {
     try {
       await this.metadataStore.releaseClaim(jobId)
@@ -269,11 +481,16 @@ export class PccProjectConsumer {
   private async processRow(
     tx: DbConnOrTx,
     project: ParsedPccProject,
-  ): Promise<{ action: 'UPSERTED'; hierarchyMismatch: boolean } | { action: 'SKIPPED' }> {
+    cdpSubprojects: CdpSubprojectIndex,
+    cdpSegments: CdpSegmentIndex,
+  ): Promise<
+    | { action: 'UPSERTED'; hierarchyMismatch: boolean }
+    | { action: 'SKIPPED'; possibleExisting: boolean; creationPlan?: CreationPlan }
+  > {
     // Step 1: segment_id from Snowflake ACTIVE_SEGMENTS JOIN
-    let segment = project.segmentIdFromSnowflake
-      ? await findSegmentById(tx, project.segmentIdFromSnowflake)
-      : null
+    const exportedSegmentIds = project.segmentIdsFromSnowflake
+    let segment =
+      exportedSegmentIds.length === 1 ? await findSegmentById(tx, exportedSegmentIds[0]) : null
 
     // Step 2: sourceId fallback
     if (!segment) {
@@ -296,14 +513,37 @@ export class PccProjectConsumer {
             candidates: fallback.candidates,
           },
         )
-        return { action: 'SKIPPED' }
+        return { action: 'SKIPPED', possibleExisting: false }
       }
       segment = fallback
     }
 
     // Step 3: no match → SKIP (Phase 1: project doesn't exist in CDP yet)
     if (!segment) {
-      return { action: 'SKIPPED' }
+      const candidates = findExistingProjectCandidates(
+        cdpSubprojects,
+        project.pccSlug,
+        project.name,
+      )
+      if (candidates.length === 0) {
+        return {
+          action: 'SKIPPED',
+          possibleExisting: false,
+          creationPlan: planCreation(project.creationTarget, cdpSegments),
+        }
+      }
+
+      log.warn(
+        { pccProjectId: project.pccProjectId, pccSlug: project.pccSlug, candidates },
+        'PCC project has no CDP match by ID but its slug or name exists in CDP',
+      )
+      await this.recordSyncError(
+        project.pccProjectId,
+        project.pccSlug,
+        'POSSIBLE_EXISTING_PROJECT',
+        { name: project.name, candidates },
+      )
+      return { action: 'SKIPPED', possibleExisting: true }
     }
 
     // Hierarchy mismatch detection: segment matched but parent/group differs.
@@ -425,6 +665,7 @@ export class PccProjectConsumer {
     try {
       await insertSyncError(this.db, externalProjectId, externalProjectSlug, errorType, details)
     } catch (err) {
+      this.syncErrorWriteFailed = true
       log.error(
         { err, externalProjectId, externalProjectSlug, errorType },
         'Failed to record sync error (best-effort)',
@@ -503,10 +744,10 @@ async function upsertSegment(
 ): Promise<void> {
   // Update all CDP segments whose sourceId equals this PCC PROJECT_ID.
   // Each PCC node has its own PROJECT_ID. In CDP, how many segment levels share this
-  // sourceId depends on the effective depth:
-  //   eff=1 → group+project+subproject all share the same PROJECT_ID (same name for all)
-  //   eff=2 → project+subproject share the leaf's PROJECT_ID; group has a different one
-  //   eff=3 or 4 → only the subproject segment carries this PROJECT_ID
+  // sourceId depends on how many PCC levels the leaf has:
+  //   1 (standalone) → group+project+subproject all share the same PROJECT_ID (same name for all)
+  //   2 → project+subproject share the leaf's PROJECT_ID; group has a different one
+  //   3 or more → only the subproject segment carries this PROJECT_ID
   // So this UPDATE always writes the correct name and never touches unrelated levels.
   await db.none(
     `UPDATE segments
@@ -595,7 +836,7 @@ async function upsertInsightsProject(
   // INSERT path. Two guards before writing:
   //
   // 1. Same-family skip: a group/project-level segment sharing this sourceId already holds the
-  //    canonical name (shallow eff=1/2 hierarchy). The family is already represented — skip the
+  //    canonical name (leaf with one or two PCC levels). The family is already represented — skip the
   //    INSERT without recording a conflict.
   const sameFamilyNameHolder = await db.oneOrNone(
     `SELECT 1
@@ -696,5 +937,22 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   const s3Service = new S3Service()
   const pollingIntervalMs = 10_000 // 10 seconds
 
-  return new PccProjectConsumer(metadataStore, s3Service, db, pollingIntervalMs, dryRun)
+  const creation = readCreationSettings()
+  const backendApi = creation.mode === 'on' ? readBackendApiConfig() : null
+  if (creation.mode === 'on' && !backendApi) {
+    log.error(
+      'PCC project creation is on but the backend URL or token is missing: running it as a dry run',
+    )
+  }
+  log.info({ creation }, 'PCC project creation settings')
+
+  return new PccProjectConsumer(
+    metadataStore,
+    s3Service,
+    db,
+    pollingIntervalMs,
+    dryRun,
+    creation,
+    backendApi,
+  )
 }

@@ -1,8 +1,10 @@
 export { parsePccRow } from './rowParser'
 export type {
+  CdpCreationTarget,
   CdpHierarchyTarget,
-  MappingRule,
   ParseResult,
   ParsedPccProject,
+  PccHierarchyNode,
+  PccParentMetadata,
   PccParquetRow,
 } from './types'

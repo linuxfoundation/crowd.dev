@@ -13,6 +13,7 @@ import {
   cleanupForOganization,
   deleteOrganizationAttributes,
   deleteOrganizationEnrichment,
+  repointAliases,
 } from '@crowd/data-access-layer/src/organizations'
 import { dbStoreQx, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { SearchSyncApiClient } from '@crowd/opensearch'
@@ -35,6 +36,13 @@ export async function deleteOrganization(organizationId: string): Promise<void> 
   } finally {
     await markOrganizationsChanged(svc.redis, [organizationId], svc.log)
   }
+}
+
+export async function moveOrganizationSlugsToMergedOrganization(
+  secondaryId: string,
+  primaryId: string,
+): Promise<void> {
+  await repointAliases(dbStoreQx(svc.postgres.writer), secondaryId, primaryId)
 }
 
 export async function finishOrganizationMergingUpdateActivities(

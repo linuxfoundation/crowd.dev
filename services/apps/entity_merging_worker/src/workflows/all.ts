@@ -1,4 +1,4 @@
-import { proxyActivities } from '@temporalio/workflow'
+import { patched, proxyActivities } from '@temporalio/workflow'
 
 import { IMemberIdentity, MergeActionState, MergeActionStep } from '@crowd/types'
 
@@ -8,6 +8,7 @@ const {
   deleteMember,
   deleteOrganization,
   finishOrganizationMergingUpdateActivities,
+  moveOrganizationSlugsToMergedOrganization,
   notifyFrontendOrganizationMergeSuccessful,
   notifyFrontendOrganizationUnmergeSuccessful,
   recalculateActivityAffiliationsOfMemberAsync,
@@ -43,7 +44,7 @@ export async function finishMemberMerging(
     step: MergeActionStep.MERGE_ASYNC_STARTED,
   })
   await finishMemberMergingUpdateActivities(secondaryId, primaryId)
-  await recalculateActivityAffiliationsOfMemberAsync(primaryId)
+  await recalculateActivityAffiliationsOfMemberAsync(primaryId, 'member-merge')
   await syncMember(primaryId)
   await syncRemoveMember(secondaryId)
 
@@ -79,8 +80,8 @@ export async function finishMemberUnmerging(
   await finishMemberUnmergingUpdateActivities(primaryId, secondaryId, identities)
   await syncMember(primaryId)
   await syncMember(secondaryId)
-  await recalculateActivityAffiliationsOfMemberAsync(primaryId)
-  await recalculateActivityAffiliationsOfMemberAsync(secondaryId)
+  await recalculateActivityAffiliationsOfMemberAsync(primaryId, 'member-unmerge')
+  await recalculateActivityAffiliationsOfMemberAsync(secondaryId, 'member-unmerge')
   await setMergeAction(primaryId, secondaryId, {
     state: 'unmerged' as MergeActionState,
     step: MergeActionStep.UNMERGE_DONE,
@@ -113,6 +114,10 @@ export async function finishOrganizationMerging(
 
   const syncStart = new Date()
   await syncOrganization(primaryId, syncStart)
+  // patched() keeps merges already in flight on their old command sequence.
+  if (patched('issue-1211-merge-slug-aliases')) {
+    await moveOrganizationSlugsToMergedOrganization(secondaryId, primaryId)
+  }
   await deleteOrganization(secondaryId)
   await setMergeAction(primaryId, secondaryId, {
     state: 'merged' as MergeActionState,

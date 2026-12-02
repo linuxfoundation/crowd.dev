@@ -11,12 +11,19 @@ import {
   getSync,
   RepositoryRenamedError,
 } from '@crowd/connectors'
-import type { ConnectorHttp, Emitter, ErrorClass, SyncContext } from '@crowd/connectors'
+import type {
+  ConnectorHttp,
+  Emitter,
+  ErrorClass,
+  SyncContext,
+  SyncOutcome,
+} from '@crowd/connectors'
 import {
   getUnitById,
   parkUnit,
   reassertUnitClaim,
   recordRunFailure,
+  recordRunFinished,
   recordRunPartial,
   recordRunSuccess,
   recordRunTimeout,
@@ -24,6 +31,7 @@ import {
   rescheduleUnit,
 } from '@crowd/data-access-layer/src/connectors'
 import type { ISyncUnit } from '@crowd/data-access-layer/src/connectors'
+import { REPOSITORY_NOT_FOUND_ERROR_CLASS } from '@crowd/data-access-layer/src/connectors/types'
 import { fetchIntegrationById } from '@crowd/data-access-layer/src/integrations'
 import IntegrationStreamRepository from '@crowd/data-access-layer/src/old/apps/integration_stream_worker/integrationStream.repo'
 import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
@@ -36,19 +44,27 @@ import { applyGithubRenameWorkflowId } from '../githubLifecycle'
 import { svc } from '../main'
 import { RUN_BUDGET_MS } from '../runLimits'
 import { resolveRunSegmentId } from '../runSegment'
-import { cadenceRunAt, failureRunAt, shortDeferRunAt } from '../scheduling'
+import { cadenceRunAt, failureRunAt, requestedRunAt, shortDeferRunAt } from '../scheduling'
 import { SYNC_RUN_FAILURE_RECORDED } from '../syncRunFailure'
 import type { IOwnedGithubRename } from './githubLifecycleActivities'
 
 const DEAD_LETTER_AFTER: Partial<Record<ErrorClass, number>> = {
   'provider.auth': 5,
-  'provider.access_denied': 1,
+  'provider.access_denied': 3,
 }
 const HEARTBEAT_INTERVAL_MS = 10_000
 const RATE_LIMIT_FALLBACK_MS = 60_000
 const UNAVAILABLE_PARK_MS = 300_000
 
 const PARKED_ERROR_CLASSES = ['provider.rate_limit', 'provider.unavailable'] as const
+
+// Only public repos are synced, and a user installation reads those like an org installation does.
+// A private repo would also need this for `node`/`nodes` lookups and the completeness counters.
+function refusalBehindNotFound(err: unknown, http: ConnectorHttp | null): unknown {
+  const isNotFound =
+    err instanceof ConnectorError && err.errorClass === REPOSITORY_NOT_FOUND_ERROR_CLASS
+  return (isNotFound && http?.tokenGroupRefusal()) || err
+}
 
 function syncRunLogFields(activityContext: Context, unit: ISyncUnit): Record<string, unknown> {
   return {
@@ -84,6 +100,15 @@ async function startGithubRename(unit: ISyncUnit, currentUrl: string, log: Logge
       'failed to start the github rename workflow',
     )
   }
+}
+
+function nextRunAtFor(outcome: SyncOutcome, cadenceMinutes: number): Date {
+  if (outcome.complete && outcome.nextRunAt) {
+    return requestedRunAt(outcome.nextRunAt)
+  }
+  return outcome.complete || outcome.resumeAtCadence
+    ? cadenceRunAt(cadenceMinutes)
+    : shortDeferRunAt()
 }
 
 export async function executeSync(unitId: string): Promise<void> {
@@ -138,6 +163,7 @@ export async function executeSync(unitId: string): Promise<void> {
     event: 'sync_run_summary',
     durationMs: Date.now() - startedAt,
     emittedCount: emitter?.emittedCount() ?? 0,
+    liveEmittedCount: emitter?.liveEmittedCount() ?? 0,
     requestCount: http?.requestCount() ?? 0,
     complete: null as boolean | null,
     emitEnabled: unit.emitEnabled,
@@ -179,9 +205,10 @@ export async function executeSync(unitId: string): Promise<void> {
       preferredEntryId = (await manifest.preparePool(resolvedCredential, pool)).preferredEntryId
     }
     http = createHttpClient({
-      acquireToken: () => pool.acquire(preferredEntryId),
+      acquireToken: (group) => pool.acquire(preferredEntryId, group),
       parkToken: pool.park,
       invalidateToken: pool.invalidate,
+      applyToken: manifest.applyToken,
       interpretResponse: manifest.interpretResponse,
       log,
     })
@@ -232,21 +259,19 @@ export async function executeSync(unitId: string): Promise<void> {
       log.info(runSummary({ outcome: 'deferred', complete: false, nextRunAt }), 'sync run summary')
       return
     }
-    const nextRunAt =
-      outcome.complete || outcome.resumeAtCadence
-        ? cadenceRunAt(sync.cadenceMinutes)
-        : shortDeferRunAt()
+    const runResult = {
+      watermark: committedWatermark ?? {},
+      emittedCount: emitter.emittedCount(),
+      complete: outcome.complete,
+    }
+    if (outcome.complete && outcome.finished) {
+      await recordRunFinished(qx, unitId, runResult)
+      log.info(runSummary({ outcome: 'finished', complete: true }), 'sync run summary')
+      return
+    }
+    const nextRunAt = nextRunAtFor(outcome, sync.cadenceMinutes)
 
-    await recordRunSuccess(
-      qx,
-      unitId,
-      {
-        watermark: committedWatermark ?? {},
-        emittedCount: emitter.emittedCount(),
-        complete: outcome.complete,
-      },
-      nextRunAt,
-    )
+    await recordRunSuccess(qx, unitId, runResult, nextRunAt)
     log.info(
       runSummary({ outcome: 'success', complete: outcome.complete, nextRunAt }),
       'sync run summary',
@@ -290,14 +315,16 @@ export async function executeSync(unitId: string): Promise<void> {
       )
       return
     }
-    const errorClass: ErrorClass = err instanceof ConnectorError ? err.errorClass : 'unknown'
+    const failure = refusalBehindNotFound(err, http)
+    const errorClass: ErrorClass =
+      failure instanceof ConnectorError ? failure.errorClass : 'unknown'
     const deadLetterAfter = DEAD_LETTER_AFTER[errorClass] ?? null
     const consecutiveFailures = unit.consecutiveFailures + 1
     const nextRunAt = failureRunAt(
       consecutiveFailures,
       findSync(unit.platform, unit.syncName)?.cadenceMinutes ?? null,
     )
-    const errorMessage = err instanceof Error ? err.message : String(err)
+    const errorMessage = failure instanceof Error ? failure.message : String(failure)
     log.error(
       runSummary({
         outcome: 'failed',
@@ -305,9 +332,10 @@ export async function executeSync(unitId: string): Promise<void> {
         errorMessage,
         consecutiveFailures,
         nextRunAt,
-        request: err instanceof ConnectorError ? err.options?.request : undefined,
-        response: err instanceof ConnectorError ? err.options?.response : undefined,
-        err,
+        request: failure instanceof ConnectorError ? failure.options?.request : undefined,
+        response: failure instanceof ConnectorError ? failure.options?.response : undefined,
+        tokenId: failure instanceof ConnectorError ? failure.options?.tokenId : undefined,
+        err: failure,
       }),
       'sync run summary',
     )
@@ -323,7 +351,7 @@ export async function executeSync(unitId: string): Promise<void> {
     throw ApplicationFailure.create({
       type: SYNC_RUN_FAILURE_RECORDED,
       message: errorMessage,
-      cause: err instanceof Error ? err : undefined,
+      cause: failure instanceof Error ? failure : undefined,
     })
   } finally {
     clearInterval(heartbeat)
