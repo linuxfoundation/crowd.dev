@@ -609,3 +609,40 @@ export async function hasActiveSyncUnitsForChannelElsewhere(
   )
   return row.exists === true
 }
+
+export interface IDeadLetteredSyncUnit {
+  id: string
+  platform: string
+  integrationId: string
+  channelId: string
+  channelName: string
+  syncName: string
+  lastErrorClass: string | null
+  lastErrorMessage: string | null
+  consecutiveFailures: number
+  // The failed run that dead-lettered the unit: nothing runs it afterwards, so it marks the episode.
+  lastRunAt: Date | null
+  segmentName: string | null
+  segmentSlug: string | null
+}
+
+// Dead-lettered units of live integrations; nothing retries them until someone acts.
+export async function listDeadLetteredSyncUnits(
+  qx: QueryExecutor,
+): Promise<IDeadLetteredSyncUnit[]> {
+  const rows: (Omit<IDeadLetteredSyncUnit, 'lastRunAt'> & { lastRunAt: string | null })[] =
+    await qx.select(
+      `SELECT su.id, su.platform, su."integrationId", su."channelId", su."channelName", su."syncName",
+              su."lastErrorClass", su."lastErrorMessage", su."consecutiveFailures", su."lastRunAt",
+              s.name AS "segmentName", s.slug AS "segmentSlug"
+       FROM integration.sync_units su
+       JOIN public.integrations i ON i.id = su."integrationId" AND i."deletedAt" IS NULL
+       LEFT JOIN public.segments s ON s.id = i."segmentId"
+       WHERE su.status = 'dead_letter'
+       ORDER BY su."lastRunAt" DESC NULLS LAST, su.id`,
+    )
+  return rows.map((row) => ({
+    ...row,
+    lastRunAt: row.lastRunAt === null ? null : new Date(row.lastRunAt),
+  }))
+}

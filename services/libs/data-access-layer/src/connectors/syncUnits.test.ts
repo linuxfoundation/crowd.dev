@@ -30,6 +30,7 @@ import {
   recordRunTimeout,
   renewRunningUnitLease,
   rescheduleUnit,
+  listDeadLetteredSyncUnits,
   reviveDeadLetteredSyncUnits,
   upsertSyncUnits,
 } from './syncUnits'
@@ -1192,5 +1193,48 @@ describe('countRunningUnits', () => {
     } as unknown as QueryExecutor
 
     expect(await countRunningUnits(qx, [], [], 65)).toEqual({})
+  })
+})
+
+describe('listDeadLetteredSyncUnits', () => {
+  test('lists dead-lettered units of live integrations only', async ({ qx }) => {
+    const integrationId = await createIntegration(qx)
+    const dead = await createSyncUnit(qx, integrationId, {
+      channelName: 'dead-channel',
+      syncName: 'mentionPoll',
+      status: 'dead_letter',
+      platform: 'octolens',
+    })
+    await createSyncUnit(qx, integrationId, { channelName: 'alive', syncName: 'mentionPoll' })
+    await qx.result(
+      `UPDATE integration.sync_units
+       SET "lastErrorClass" = 'provider.auth', "consecutiveFailures" = 5,
+           "lastRunAt" = '2026-12-01T10:00:00Z'
+       WHERE id = $(dead)`,
+      { dead },
+    )
+    const deletedIntegration = await createIntegration(qx)
+    const hidden = await createSyncUnit(qx, deletedIntegration, {
+      channelName: 'gone',
+      syncName: 'mentionPoll',
+      status: 'dead_letter',
+    })
+    await qx.result(`UPDATE public.integrations SET "deletedAt" = now() WHERE id = $(id)`, {
+      id: deletedIntegration,
+    })
+
+    const units = await listDeadLetteredSyncUnits(qx)
+    const ids = units.map((u) => u.id)
+
+    expect(ids).toContain(dead)
+    expect(ids).not.toContain(hidden)
+    expect(units.find((u) => u.id === dead)).toMatchObject({
+      platform: 'octolens',
+      channelName: 'dead-channel',
+      syncName: 'mentionPoll',
+      lastErrorClass: 'provider.auth',
+      consecutiveFailures: 5,
+      lastRunAt: new Date('2026-12-01T10:00:00Z'),
+    })
   })
 })
