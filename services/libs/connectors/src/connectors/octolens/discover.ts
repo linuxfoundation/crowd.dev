@@ -1,9 +1,11 @@
+import { DEFAULT_OCTOLENS_WORKSPACE } from '@crowd/data-access-layer/src/octolens'
+
 import { assertCredentialKind } from '../../types'
 import type { Channel, Credential } from '../../types'
 
-// The 500 req/hr budget is shared org-wide, so there is one global channel, owned (with the
-// single mentionPoll unit) only by the segment-less anchor; subproject integrations own none.
-export const OCTOLENS_GLOBAL_CHANNEL_ID = 'octolens-global'
+// One global channel (the LF workspace), owned with the single mentionPoll unit by the segment-less
+// anchor, since the 500 req/hr budget is shared org-wide; subproject integrations own none.
+export const OCTOLENS_GLOBAL_CHANNEL_ID = DEFAULT_OCTOLENS_WORKSPACE
 
 export async function discoverOctolens(credential: Credential): Promise<Channel[]> {
   assertCredentialKind(credential, 'octolens-token')
