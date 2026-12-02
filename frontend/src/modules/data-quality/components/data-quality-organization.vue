@@ -45,6 +45,7 @@ import LfDataQualityOrganizationProjectMatches
 import LfDataQualityTypeDropdown from '@/modules/data-quality/components/shared/data-quality-type-dropdown.vue';
 import LfDataQualityProjectDropdown from '@/modules/data-quality/components/shared/data-quality-project-dropdown.vue';
 import { useRoute } from 'vue-router';
+import { organizationIssueTypeFromQuery } from '@/modules/data-quality/config/project-match-labels';
 
 defineOptions({
   name: 'LfDataQualityOrganization',
@@ -52,6 +53,6 @@ defineOptions({
 
 const route = useRoute();
 
-const tab = ref('merge-suggestions');
+const tab = ref<string>(organizationIssueTypeFromQuery(route.query.issueType));
 const projectGroup = ref(route.query.projectGroup as string | undefined);
 </script>

@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  organizationIssueTypeFromQuery,
   projectMatchLevelLabel,
+  projectMatchParentName,
   projectMatchSourceLabel,
 } from '@/modules/data-quality/config/project-match-labels';
 import type {
@@ -39,4 +41,40 @@ describe('projectMatchLevelLabel', () => {
   it('falls back to "Project" for a level it does not know', () => {
     expect(projectMatchLevelLabel('workspace' as DataQualityProjectMatchLevel)).toBe('Project');
   });
+});
+
+describe('projectMatchParentName', () => {
+  it('has no parent to show when the row is stored on the level that matched', () => {
+    expect(
+      projectMatchParentName({ segmentName: 'CHAOSS', matchedSegmentName: 'CHAOSS' }),
+    ).toBeNull();
+  });
+
+  it('ignores case and surrounding spaces when comparing the two names', () => {
+    expect(
+      projectMatchParentName({ segmentName: 'Zephyr', matchedSegmentName: ' zephyr ' }),
+    ).toBeNull();
+  });
+
+  it('names the level the row is stored on when another level matched', () => {
+    expect(
+      projectMatchParentName({ segmentName: 'Ropomoda', matchedSegmentName: 'Syncfiddle Project' }),
+    ).toBe('Ropomoda');
+  });
+});
+
+describe('organizationIssueTypeFromQuery', () => {
+  it.each(['merge-suggestions', 'fake-suggestions', 'project-matches'])(
+    'opens %s when the url asks for it',
+    (type) => {
+      expect(organizationIssueTypeFromQuery(type)).toBe(type);
+    },
+  );
+
+  it.each([undefined, null, '', 'bot-suggestions', ['project-matches']])(
+    'opens merge suggestions for %s',
+    (value) => {
+      expect(organizationIssueTypeFromQuery(value)).toBe('merge-suggestions');
+    },
+  );
 });

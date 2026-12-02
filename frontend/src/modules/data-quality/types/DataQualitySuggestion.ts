@@ -56,6 +56,7 @@ export interface DataQualityOrganizationProjectMatch {
   segmentId: string;
   segmentName: string;
   segmentType: DataQualityProjectMatchLevel;
+  matchedSegmentName: string;
 }
 
 export interface DataQualityIssuesParams {
