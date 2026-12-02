@@ -55,11 +55,19 @@ SQL >
     FROM organizations_slugged_contribution_counts c
     INNER JOIN organizations org FINAL ON org.id = c.organizationId
     INNER JOIN organizations_slugged_canonical_slugs s ON s.organizationId = org.id
-    -- COPY_MODE replace would swap the table for an empty or half-loaded registry's few rows. Relative
-    -- to the current table, so workspaces with small data and a first run still copy.
+    -- COPY_MODE replace would swap the table for an empty or half-loaded registry's few rows. Counts
+    -- only slugs the copy can output (organizations with activity), relative to the current table, so
+    -- unrelated slugs can't mask missing rows and workspaces with small data still copy.
     WHERE
         throwIf(
-            (SELECT count() FROM organizationSlugs FINAL WHERE isCanonical = 1)
+            (
+                SELECT count()
+                FROM organizationSlugs FINAL
+                WHERE
+                    isCanonical = 1
+                    AND organizationId
+                    IN (SELECT DISTINCT organizationId FROM cdp_organization_segment_aggregates_v2_ds)
+            )
             < 0.9 * (SELECT count() FROM organizations_populated_slug),
             'organizationSlugs holds under 90% of the current slugs, keeping the previous copy'
         )
