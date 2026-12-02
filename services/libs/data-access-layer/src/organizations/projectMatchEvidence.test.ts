@@ -177,6 +177,19 @@ describe('findOrganizationProjectMatchEvidence', () => {
     expect(evidence?.organization).toMatchObject({ roles: 3, rolesBySource: { unknown: 3 } })
   })
 
+  test('counts a source named like a built-in object property', async ({ qx }) => {
+    const { project } = await createHashgraphProject(qx)
+    const organizationId = await createOrganization(qx, 'Hashgraph')
+    await addRoles(qx, organizationId, [{ source: 'constructor' }, { source: 'constructor' }])
+
+    const evidence = await findOrganizationProjectMatchEvidence(qx, {
+      organizationId,
+      segmentId: project.id,
+    })
+
+    expect(evidence?.organization.rolesBySource).toEqual({ constructor: 2 })
+  })
+
   test('leaves deleted roles out of every count', async ({ qx }) => {
     const { project } = await createHashgraphProject(qx)
     const organizationId = await createOrganization(qx, 'Hashgraph')
