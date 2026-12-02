@@ -53,6 +53,7 @@ class AffiliationService(BaseService):
     """Process repo-maintained member-to-organization affiliation mapping files."""
 
     MAX_CHUNK_SIZE = 5000
+    MAX_CHUNK_HEADER_CHARS = 400
     MAX_CONCURRENT_CHUNKS = 3
     MAX_FILE_SIZE_BYTES = 1_000_000
     FILE_PICKER_PREVIEW_MAX_CHARS = 400
@@ -545,23 +546,40 @@ class AffiliationService(BaseService):
                 chunks.append(chunk)
             remaining = remaining[split_index:].lstrip()
 
+        first_line = content.partition("\n")[0].strip()
+        header = first_line if len(first_line) <= self.MAX_CHUNK_HEADER_CHARS else ""
+        chunk_inputs = [
+            chunks[0],
+            *(f"{header}\n{chunk}" if header else chunk for chunk in chunks[1:]),
+        ]
+
         semaphore = asyncio.Semaphore(self.MAX_CONCURRENT_CHUNKS)
 
-        async def process_chunk(chunk: str):
+        async def parse_chunk(chunk: str) -> tuple[list[AffiliationParseRow], float]:
+            cost = 0.0
             async with semaphore:
-                return await invoke_parse(chunk)
+                for _ in range(2):
+                    result = await invoke_parse(chunk)
+                    cost += result.cost
+                    if result.output.affiliations:
+                        return result.output.affiliations, cost
+            return [], cost
 
-        chunk_results = await asyncio.gather(*[process_chunk(chunk) for chunk in chunks])
+        chunk_results = await asyncio.gather(*[parse_chunk(chunk) for chunk in chunk_inputs])
 
-        parse_rows: list[AffiliationParseRow] = []
-        total_cost = 0.0
-        for chunk_result in chunk_results:
-            if chunk_result.output.affiliations:
-                parse_rows.extend(chunk_result.output.affiliations)
-            total_cost += chunk_result.cost
+        parse_rows = [row for rows, _ in chunk_results for row in rows]
+        total_cost = sum(cost for _, cost in chunk_results)
 
         if not parse_rows:
             return [], total_cost
+
+        empty_chunks = sum(1 for rows, _ in chunk_results if not rows)
+        if empty_chunks:
+            raise AffiliationAnalysisError(
+                error_message=(
+                    f"{empty_chunks} of {len(chunks)} affiliation file chunks returned no rows"
+                ),
+            )
 
         grouped = self.group_parse_rows(parse_rows)
         if not grouped:
