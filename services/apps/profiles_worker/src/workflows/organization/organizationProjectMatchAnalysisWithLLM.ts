@@ -19,7 +19,7 @@ const { getOrganizationProjectMatchEvidence, recordOrganizationProjectMatchRecom
 
 const { getLLMResult } = proxyActivities<typeof activities>({
   startToCloseTimeout: '15 minutes',
-  retry: { maximumAttempts: 3 },
+  retry: { maximumAttempts: 3, nonRetryableErrorTypes: ['LlmResponseTruncatedError'] },
 })
 
 export async function organizationProjectMatchAnalysisWithLLM(

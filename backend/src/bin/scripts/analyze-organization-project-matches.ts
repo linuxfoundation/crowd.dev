@@ -25,7 +25,9 @@ const options = [
   },
 ]
 
-const parameters = commandLineArgs(options)
+const parameters = commandLineArgs(options, {
+  argv: process.argv.slice(2).filter((argument) => argument !== '--'),
+})
 
 setImmediate(async () => {
   if (parameters.help) {

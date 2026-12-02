@@ -22,7 +22,8 @@ export async function getOrganizationProjectMatchesToAnalyze(
 export async function getOrganizationProjectMatchEvidence(
   match: Pick<OrganizationProjectMatchToAnalyze, 'organizationId' | 'segmentId'>,
 ): Promise<OrganizationProjectMatchEvidence | null> {
-  const qx = pgpQx(svc.postgres.reader.connection())
+  // The writer too: on a lagging replica a new organization looks missing, and that is stored.
+  const qx = pgpQx(svc.postgres.writer.connection())
 
   return findOrganizationProjectMatchEvidence(qx, match)
 }
