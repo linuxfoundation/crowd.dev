@@ -126,6 +126,7 @@ async function discoverWorkspace(
   const credential = await getCredential(qx, anchorId, workspace)
   assertCredentialKind(credential, 'octolens-token')
 
+  let reconciled = false
   const result = await runMappingDiscovery({
     token: credential.data.token,
     log: getChildLogger('octolensDiscovery', svc.log, { workspace }),
@@ -136,6 +137,9 @@ async function discoverWorkspace(
       return deactivated
     },
   })
+  if (reconciled) {
+    await softDeleteEmptyOctolensSubprojects(qx)
+  }
 
   // Discovery's own Octolens calls just succeeded with this key, so an auth dead-letter is stale.
   const revived = await reviveDeadLetteredSyncUnits(qx, anchorId, MENTION_POLL_SYNC_NAME, workspace)

@@ -37,6 +37,7 @@ vi.mock('@crowd/data-access-layer/src/queryExecutor', () => ({
 }))
 
 vi.mock('@crowd/data-access-layer/src/octolens', () => ({
+  DEFAULT_OCTOLENS_WORKSPACE: 'octolens-global',
   findOrCreateOctolensAnchorIntegration: mocks.findOrCreateOctolensAnchorIntegration,
   reconcileOctolensKeywordMappings: mocks.reconcileOctolensKeywordMappings,
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings:

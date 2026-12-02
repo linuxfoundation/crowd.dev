@@ -193,7 +193,6 @@ describe('octolens keyword mappings', () => {
 
     await upsertOctolensKeywordMapping(qx, data)
     await upsertOctolensKeywordMapping(qx, {
-      workspace: WS,
       ...data,
       keywordId: 8,
       keyword: 'other',
