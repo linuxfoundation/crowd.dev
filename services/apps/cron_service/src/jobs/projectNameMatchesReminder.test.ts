@@ -75,7 +75,7 @@ describe('buildProjectNameMatchesReminder', () => {
     )
 
     expect(reminder?.sections[0].text).toContain(
-      '<https://cdp.example.org/data-quality-assistant#organization|Data Quality Copilot → Companies → Issue type → Project name matches>',
+      '<https://cdp.example.org/data-quality-assistant?issueType=project-matches#organization|Data Quality Copilot → Companies → Issue type → Project name matches>',
     )
   })
 
