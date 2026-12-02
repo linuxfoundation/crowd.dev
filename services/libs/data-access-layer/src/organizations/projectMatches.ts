@@ -8,6 +8,8 @@ export type OrganizationProjectMatchStatus = 'pending' | 'approved' | 'rejected'
 
 export type OrganizationProjectMatchSource = 'segment-created' | 'organization-created' | 'backfill'
 
+export type OrganizationProjectMatchRecommendation = 'block' | 'keep' | 'unsure'
+
 export interface OrganizationProjectMatch {
   id: string
   status: OrganizationProjectMatchStatus
@@ -24,6 +26,24 @@ export interface OrganizationProjectMatch {
   segmentSlug: string
   segmentType: SegmentType
   matchedSegmentName: string
+  recommendation: OrganizationProjectMatchRecommendation | null
+  recommendationReason: string | null
+  recommendationEvidence: Record<string, unknown> | null
+  recommendedAt: string | null
+}
+
+export interface OrganizationProjectMatchToAnalyze {
+  id: string
+  organizationId: string
+  segmentId: string
+  organizationName: string
+  segmentName: string
+}
+
+export interface OrganizationProjectMatchRecommendationInput {
+  recommendation: OrganizationProjectMatchRecommendation
+  reason: string
+  evidence: Record<string, unknown>
 }
 
 export interface OrganizationProjectPair {
@@ -162,7 +182,11 @@ export async function findOrganizationProjectMatches(
         s.name AS "segmentName",
         s.slug AS "segmentSlug",
         s.type AS "segmentType",
-        opm."segmentName" AS "matchedSegmentName"
+        opm."segmentName" AS "matchedSegmentName",
+        opm.recommendation,
+        opm."recommendationReason",
+        opm."recommendationEvidence",
+        opm."recommendedAt"
       ${matches}
       JOIN segments s ON s.id = opm."segmentId"
       LEFT JOIN "organizationsGlobalActivityCount" gac
@@ -185,6 +209,54 @@ export async function findOrganizationProjectMatches(
     offset,
     hasMore: offset + rows.length < count,
   }
+}
+
+export async function findOrganizationProjectMatchesWithoutRecommendation(
+  qx: QueryExecutor,
+  limit: number,
+): Promise<OrganizationProjectMatchToAnalyze[]> {
+  return qx.select(
+    `
+    SELECT
+      opm.id,
+      opm."organizationId",
+      opm."segmentId",
+      opm."organizationName",
+      opm."segmentName"
+    FROM "organizationProjectMatches" opm
+    JOIN organizations o
+      ON o.id = opm."organizationId"
+     AND o."deletedAt" IS NULL
+     AND NOT o."isAffiliationBlocked"
+    WHERE opm.status = 'pending'
+      AND opm."recommendedAt" IS NULL
+    ORDER BY opm."createdAt", opm.id
+    LIMIT $(limit)
+    `,
+    { limit },
+  )
+}
+
+export async function saveOrganizationProjectMatchRecommendation(
+  qx: QueryExecutor,
+  id: string,
+  { recommendation, reason, evidence }: OrganizationProjectMatchRecommendationInput,
+): Promise<boolean> {
+  const updated = await qx.result(
+    `
+    UPDATE "organizationProjectMatches"
+    SET recommendation = $(recommendation),
+        "recommendationReason" = $(reason),
+        "recommendationEvidence" = $(evidence)::jsonb,
+        "recommendedAt" = NOW(),
+        "updatedAt" = NOW()
+    WHERE id = $(id)
+      AND status = 'pending'
+      AND "recommendedAt" IS NULL
+    `,
+    { id, recommendation, reason, evidence: JSON.stringify(evidence) },
+  )
+  return updated > 0
 }
 
 export async function rejectOrganizationProjectMatch(

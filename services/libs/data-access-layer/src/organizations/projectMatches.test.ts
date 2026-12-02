@@ -10,9 +10,11 @@ import { findOrCreateOrganization } from './base'
 import {
   approvePendingOrganizationProjectMatches,
   findOrganizationProjectMatches,
+  findOrganizationProjectMatchesWithoutRecommendation,
   insertOrganizationProjectMatches,
   recordOrganizationProjectMatchesForOrganization,
   rejectOrganizationProjectMatch,
+  saveOrganizationProjectMatchRecommendation,
 } from './projectMatches'
 import { recordOrganizationProjectMatchesForSegment } from './segmentProjectMatches'
 
@@ -599,5 +601,142 @@ describe('findOrganizationProjectMatches', () => {
     })
 
     expect(page.rows).toMatchObject([{ organizationId, status: 'approved' }])
+  })
+})
+
+describe('saveOrganizationProjectMatchRecommendation', () => {
+  const recommendation = {
+    recommendation: 'keep' as const,
+    reason: 'The members have job titles and emails on the company domain.',
+    evidence: { verifiedDomains: ['chaoss.example'], rolesFromCompanyEmail: 12 },
+  }
+
+  test('stores the recommendation, its reason and its evidence on a pending match', async ({
+    qx,
+  }) => {
+    const { group } = await createChaossProject(qx)
+    const organizationId = await createOrganization(qx, 'CHAOSS')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([organizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+    const [match] = await pendingMatches(qx)
+
+    const saved = await saveOrganizationProjectMatchRecommendation(qx, match.id, recommendation)
+
+    expect(saved).toBe(true)
+    const [stored] = await pendingMatches(qx)
+    expect(stored).toMatchObject({
+      status: 'pending',
+      recommendation: 'keep',
+      recommendationReason: recommendation.reason,
+      recommendationEvidence: recommendation.evidence,
+    })
+    expect(stored.recommendedAt).not.toBeNull()
+  })
+
+  test('does not overwrite a recommendation that is already there', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const organizationId = await createOrganization(qx, 'CHAOSS')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([organizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+    const [match] = await pendingMatches(qx)
+    await saveOrganizationProjectMatchRecommendation(qx, match.id, recommendation)
+
+    const savedAgain = await saveOrganizationProjectMatchRecommendation(qx, match.id, {
+      ...recommendation,
+      recommendation: 'block',
+    })
+
+    expect(savedAgain).toBe(false)
+    expect(await pendingMatches(qx)).toMatchObject([{ recommendation: 'keep' }])
+  })
+
+  test('leaves a match that is already decided as it is', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const organizationId = await createOrganization(qx, 'CHAOSS')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([organizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+    const [match] = await pendingMatches(qx)
+    await rejectOrganizationProjectMatch(qx, match.id, null)
+
+    const saved = await saveOrganizationProjectMatchRecommendation(qx, match.id, recommendation)
+
+    expect(saved).toBe(false)
+  })
+})
+
+describe('findOrganizationProjectMatchesWithoutRecommendation', () => {
+  test('returns the pending matches that have no recommendation yet, oldest first', async ({
+    qx,
+  }) => {
+    const { group } = await createChaossProject(qx)
+    const analyzedOrganizationId = await createOrganization(qx, 'CHAOSS')
+    const waitingOrganizationId = await createOrganization(qx, 'chaoss')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([analyzedOrganizationId, waitingOrganizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+    const analyzed = (await pendingMatches(qx)).find(
+      (match) => match.organizationId === analyzedOrganizationId,
+    )
+    await saveOrganizationProjectMatchRecommendation(qx, analyzed?.id ?? '', {
+      recommendation: 'block',
+      reason: 'Same domain as the project.',
+      evidence: {},
+    })
+
+    const toAnalyze = await findOrganizationProjectMatchesWithoutRecommendation(qx, 10)
+
+    expect(toAnalyze).toMatchObject([
+      { organizationId: waitingOrganizationId, segmentId: group.id, segmentName: 'CHAOSS' },
+    ])
+  })
+
+  test('skips decided matches and organizations that are already blocked', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const rejectedOrganizationId = await createOrganization(qx, 'CHAOSS')
+    const blockedOrganizationId = await createOrganization(qx, 'chaoss')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([rejectedOrganizationId, blockedOrganizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+    const rejected = (await pendingMatches(qx)).find(
+      (match) => match.organizationId === rejectedOrganizationId,
+    )
+    await rejectOrganizationProjectMatch(qx, rejected?.id ?? '', null)
+    await qx.result(
+      `UPDATE organizations SET "isAffiliationBlocked" = TRUE WHERE id = $(blockedOrganizationId)`,
+      { blockedOrganizationId },
+    )
+
+    expect(await findOrganizationProjectMatchesWithoutRecommendation(qx, 10)).toEqual([])
+  })
+
+  test('returns no more matches than asked for, starting from the oldest', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const newerOrganizationId = await createOrganization(qx, 'CHAOSS')
+    const olderOrganizationId = await createOrganization(qx, 'chaoss')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([newerOrganizationId, olderOrganizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+    await qx.result(
+      `
+      UPDATE "organizationProjectMatches"
+      SET "createdAt" = NOW() - INTERVAL '1 day'
+      WHERE "organizationId" = $(olderOrganizationId)
+      `,
+      { olderOrganizationId },
+    )
+
+    const toAnalyze = await findOrganizationProjectMatchesWithoutRecommendation(qx, 1)
+
+    expect(toAnalyze).toHaveLength(1)
+    expect(toAnalyze).toMatchObject([{ organizationId: olderOrganizationId }])
   })
 })
