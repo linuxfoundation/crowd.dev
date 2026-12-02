@@ -76,7 +76,8 @@ async def test_every_chunk_carries_the_file_header(service, monkeypatch):
 @pytest.mark.asyncio
 async def test_empty_chunk_is_retried(service, monkeypatch):
     prompts: list[str] = []
-    monkeypatch.setattr(module, "invoke_bedrock", _fake_bedrock(prompts, 1))
+    failures = AffiliationService.MAX_CHUNK_ATTEMPTS - 1
+    monkeypatch.setattr(module, "invoke_bedrock", _fake_bedrock(prompts, failures))
 
     entries, cost = await service.parse_affiliations(CONTENT)
 
@@ -85,14 +86,15 @@ async def test_empty_chunk_is_retried(service, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_chunk_still_empty_after_retry_fails_the_parse(service, monkeypatch):
+async def test_chunk_still_empty_after_all_attempts_marks_the_file_unusable(service, monkeypatch):
     prompts: list[str] = []
-    monkeypatch.setattr(module, "invoke_bedrock", _fake_bedrock(prompts, 2))
+    failures = AffiliationService.MAX_CHUNK_ATTEMPTS
+    monkeypatch.setattr(module, "invoke_bedrock", _fake_bedrock(prompts, failures))
 
     with pytest.raises(AffiliationAnalysisError) as error:
         await service.parse_affiliations(CONTENT)
 
-    assert not error.value.retain_file_hash
+    assert error.value.retain_file_hash
     assert error.value.ai_cost == pytest.approx(COST_PER_CALL * len(prompts))
 
 

@@ -54,6 +54,7 @@ class AffiliationService(BaseService):
 
     MAX_CHUNK_SIZE = 5000
     MAX_CHUNK_HEADER_CHARS = 400
+    MAX_CHUNK_ATTEMPTS = 3
     MAX_CONCURRENT_CHUNKS = 3
     MAX_FILE_SIZE_BYTES = 1_000_000
     FILE_PICKER_PREVIEW_MAX_CHARS = 400
@@ -559,7 +560,7 @@ class AffiliationService(BaseService):
             copied_line = header.lower() if with_header else ""
             cost = 0.0
             async with semaphore:
-                for _ in range(2):
+                for _ in range(self.MAX_CHUNK_ATTEMPTS):
                     result = await invoke_parse(f"{header}\n{chunk}" if with_header else chunk)
                     cost += result.cost
                     rows = result.output.affiliations or []
@@ -587,6 +588,7 @@ class AffiliationService(BaseService):
         empty_chunks = sum(1 for rows, _ in chunk_results if not rows)
         if empty_chunks:
             raise AffiliationAnalysisError(
+                retain_file_hash=True,
                 error_message=(
                     f"{empty_chunks} of {len(chunks)} affiliation file chunks returned no rows"
                 ),
