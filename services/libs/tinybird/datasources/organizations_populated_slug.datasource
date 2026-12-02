@@ -3,10 +3,11 @@ DESCRIPTION >
     organization's slug from the slug registry and a total contributionCount across all segments.
     Only includes organizations that have at least one activity recorded in
     cdp_organization_segment_aggregates_v2_ds (activityCountState > 0).
-    slug is the organization's canonical slug in organizationSlugs (the Postgres slug registry):
-    it is assigned once as base-slug, base-slug--N or the organization id, and changes only when
-    the organization is renamed or unmerged. An organization without a slug yet is left out, and
-    so is one merged into another (its slugs redirect to the survivor).
+    slug comes from organizationSlugs (the Postgres slug registry): the organization's canonical
+    slug, else its newest registry slug while a rename or unmerge is still replicating. It is
+    assigned once as base-slug, base-slug--N or the organization id, and changes only when the
+    organization is renamed or unmerged. An organization with no registry slug yet is left out,
+    and so is one merged into another (its slugs redirect to the survivor).
     Refreshed hourly at :35 by organizations_populate_slug.pipe.
 
 SCHEMA >
