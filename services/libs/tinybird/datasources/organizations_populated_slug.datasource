@@ -1,19 +1,12 @@
 DESCRIPTION >
-    Denormalized organizations datasource: every column from organizations FINAL plus a
-    deterministic globally unique slug derived from displayName and a total contributionCount
-    across all segments.
+    Denormalized organizations datasource: every column from organizations FINAL plus the
+    organization's slug from the slug registry and a total contributionCount across all segments.
     Only includes organizations that have at least one activity recorded in
     cdp_organization_segment_aggregates_v2_ds (activityCountState > 0).
-    Slug rules:
-    - slug = lowerUTF8(displayName) with non-alphanumeric runs collapsed to '-' and
-    leading/trailing dashes trimmed.
-    - If two or more organizations produce the same baseSlug, the one with the highest
-    contributionCount keeps the bare slug; the rest get '--1', '--2', ... suffixes
-    (double-dash) ordered by descending contributionCount, with id ASC as the
-    deterministic tiebreaker. Double-dash prevents collisions with natural slugs that
-    end in a digit or word (e.g. 'dark-1' vs 'dark--1').
-    - If the derived slug would be empty (displayName contains only non-ASCII or special
-    characters), the slug falls back to id.
+    slug is the organization's canonical slug in organizationSlugs (the Postgres slug registry):
+    it is assigned once as base-slug, base-slug--N or the organization id, and changes only when
+    the organization is renamed or unmerged. An organization without a slug yet is left out, and
+    so is one merged into another (its slugs redirect to the survivor).
     Refreshed hourly at :35 by organizations_populate_slug.pipe.
 
 SCHEMA >

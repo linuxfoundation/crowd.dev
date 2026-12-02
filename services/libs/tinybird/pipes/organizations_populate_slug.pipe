@@ -1,7 +1,9 @@
 DESCRIPTION >
-    Populates organizations_populated_slug with one row per organization that has contributions.
-    Carries all columns from organizations FINAL and adds a deterministic globally unique
-    slug and a total contributionCount (sourced from cdp_organization_segment_aggregates_v2_ds).
+    Populates organizations_populated_slug with one row per organization that has contributions
+    and a canonical slug in organizationSlugs (the Postgres slug registry, replicated by Sequin).
+    Carries all columns from organizations FINAL plus that slug and a total contributionCount
+    (sourced from cdp_organization_segment_aggregates_v2_ds). Slugs come from the registry, so
+    they no longer move when contribution counts change.
 
 NODE organizations_slugged_contribution_counts
 DESCRIPTION >
@@ -14,9 +16,21 @@ SQL >
     WHERE organizationId != ''
     GROUP BY organizationId
 
+NODE organizations_slugged_canonical_slugs
+DESCRIPTION >
+    One slug per organization: its canonical slug, the newest one first. organizationSlugs is
+    deduplicated per slug, so while a rename or an unmerge is half replicated an organization can
+    briefly have two canonical rows or none; it then keeps one slug, its old one until the new
+    canonical row arrives.
+
+SQL >
+    SELECT organizationId, argMax(slug, (isCanonical, updatedAt)) AS slug
+    FROM organizationSlugs FINAL
+    GROUP BY organizationId
+
 NODE organizations_slugged_enriched
 DESCRIPTION >
-    Join contribution counts with full org metadata and compute the base slug candidate.
+    Join contribution counts with full org metadata and the registry slug.
 
 SQL >
     SELECT
@@ -35,91 +49,18 @@ SQL >
         org.headline AS headline,
         org.industry AS industry,
         org.founded AS founded,
-        c.contributionCount AS contributionCount,
-        replaceRegexpAll(
-            replaceRegexpAll(lowerUTF8(org.displayName), '[^a-z0-9]+', '-'), '(^-+)|(-+$)', ''
-        ) AS generatedSlug
+        s.slug AS slug,
+        c.contributionCount AS contributionCount
     FROM organizations_slugged_contribution_counts c
     INNER JOIN organizations org FINAL ON org.id = c.organizationId
-
-NODE organizations_slugged_base_slug
-DESCRIPTION >
-    Apply empty-slug fallback: if generatedSlug is empty, use the org id as baseSlug.
-
-SQL >
-    SELECT
-        id,
-        displayName,
-        location,
-        logo,
-        tags,
-        employees,
-        createdAt,
-        updatedAt,
-        isTeamOrganization,
-        isAffiliationBlocked,
-        type,
-        size,
-        headline,
-        industry,
-        founded,
-        contributionCount,
-        if(length(generatedSlug) > 0, generatedSlug, id) AS baseSlug
-    FROM organizations_slugged_enriched
-
-NODE organizations_slugged_ranked
-DESCRIPTION >
-    Assign final globally unique slugs. Orgs with a unique baseSlug keep it as-is.
-    Orgs in a collision group (>=2 share the same baseSlug) all get a '--N' suffix
-    ordered by descending contributionCount (id ASC tiebreaker). Double-dash is used
-    so synthetic suffixes never collide with natural slugs that end in a number or word
-    (e.g. 'dark-1' from 'Dark-1' vs 'dark--1' from 'Dark++' in a collision group).
-
-SQL >
-    SELECT
-        id,
-        displayName,
-        location,
-        logo,
-        tags,
-        employees,
-        createdAt,
-        updatedAt,
-        isTeamOrganization,
-        isAffiliationBlocked,
-        type,
-        size,
-        headline,
-        industry,
-        founded,
-        if(groupSize = 1 OR slugRank = 1, baseSlug, concat(baseSlug, '--', toString(slugRank))) AS slug,
-        contributionCount
-    FROM
-        (
-            SELECT
-                id,
-                displayName,
-                location,
-                logo,
-                tags,
-                employees,
-                createdAt,
-                updatedAt,
-                isTeamOrganization,
-                isAffiliationBlocked,
-                type,
-                size,
-                headline,
-                industry,
-                founded,
-                contributionCount,
-                baseSlug,
-                count() OVER (PARTITION BY baseSlug) AS groupSize,
-                row_number() OVER (
-                    PARTITION BY baseSlug ORDER BY contributionCount DESC, id ASC
-                ) AS slugRank
-            FROM organizations_slugged_base_slug
+    INNER JOIN organizations_slugged_canonical_slugs s ON s.organizationId = org.id
+    -- COPY_MODE replace would swap the whole table for an empty or half-loaded registry's few rows.
+    WHERE
+        throwIf(
+            (SELECT count() FROM organizationSlugs FINAL WHERE isCanonical = 1) < 500000,
+            'organizationSlugs has under 500000 canonical slugs, keeping the previous copy'
         )
+        = 0
 
 TYPE COPY
 TARGET_DATASOURCE organizations_populated_slug
