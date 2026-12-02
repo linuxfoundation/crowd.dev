@@ -20,9 +20,6 @@ const OVERFLOW_NOTE_RESERVE = 20
 export const DEACTIVATIONS_CURSOR_KEY = 'octolens-mapping-health:deactivations-reported-until'
 export const STALE_ALERTED_KEY = 'octolens-mapping-health:stale-alerted'
 
-const BACKFILL_COMMAND =
-  'pnpm --filter @crowd/connectors-worker run script:backfill-octolens-mentions --'
-
 const HOUR_MS = 60 * 60 * 1000
 const MINUTE_MS = 60 * 1000
 
@@ -128,10 +125,9 @@ function buildStaleAlert(health: IOctolensMappingDiscoveryHealth): IOctolensMapp
           'Check the `connectors-octolens-discovery` schedule and the connectors_worker logs: a ' +
             'failed run, an incomplete Octolens snapshot or a run that finds no mappings writes ' +
             'nothing, and so does a workspace missing from `CROWD_OCTOLENS_API_KEYS`.',
-          `Once discovery writes again, recover the skipped mentions with \`${BACKFILL_COMMAND} --from ${health.lastDiscoveredAt.toISOString()}\`, ` +
-            'running it with `--dry-run` first. If it refuses because the date is not earlier ' +
-            'than the current start date, the poll may already have read past some skipped mentions, ' +
-            `so re-fetch the keywords mapped since then with \`${BACKFILL_COMMAND} --keywords KEYWORD_ID,KEYWORD_ID\`.`,
+          'Once discovery writes again, every keyword it maps for the first time, reactivates or ' +
+            'moves gets its history backfilled automatically, so the skipped mentions come back ' +
+            'without a manual step.',
         ].join('\n'),
       },
     ],
@@ -193,9 +189,8 @@ function buildDeactivationAlert(
           'Discovery no longer saw these keywords mapped to the project, so their mentions stop ' +
             'reaching it. A keyword now mapped to another project goes there instead; any other ' +
             'keyword is skipped by the mention poll.',
-          'Nothing is re-fetched automatically: once a skipped keyword is mapped again, re-fetch ' +
-            `its history with \`${BACKFILL_COMMAND} --keywords KEYWORD_ID,KEYWORD_ID\`, running ` +
-            'it with `--dry-run` first.',
+          'Once a skipped keyword is mapped again, discovery queues its history backfill ' +
+            'automatically.',
         ].join('\n'),
       },
       {

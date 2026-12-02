@@ -184,12 +184,8 @@ describe('runOctolensMappingHealthCheck', () => {
     expect(text).toContain('Last write: 2026-10-15 08:00 UTC (4h ago)')
     expect(text).toContain('Active mappings: 20 across 4 projects')
     expect(text).toContain('CROWD_OCTOLENS_API_KEYS')
-    expect(text).toContain('`--dry-run` first')
-    expect(text).toContain(
-      '`pnpm --filter @crowd/connectors-worker run script:backfill-octolens-mentions -- --from 2026-10-15T08:00:00.000Z`',
-    )
-    expect(text).toContain('script:backfill-octolens-mentions -- --keywords KEYWORD_ID,KEYWORD_ID')
-    expect(text).not.toContain('nothing needs recovering')
+    expect(text).toContain('backfilled automatically')
+    expect(text).not.toContain('script:backfill-octolens-mentions')
   })
 
   it('sends the stale alert before the deactivation alert', async () => {
@@ -306,8 +302,8 @@ describe('runOctolensMappingHealthCheck', () => {
     expect(text).toContain(
       '`keyword-3` (3) → `Project Two` (`project-two`), deactivated 2026-10-15 12:00 UTC, project has no Octolens keywords left',
     )
-    expect(text).toContain('Nothing is re-fetched automatically')
-    expect(text).toContain('script:backfill-octolens-mentions -- --keywords KEYWORD_ID,KEYWORD_ID')
+    expect(text).toContain('discovery queues its history backfill automatically')
+    expect(text).not.toContain('script:backfill-octolens-mentions')
     expect(store.get(DEACTIVATIONS_CURSOR_KEY)).toBe(UNTIL)
   })
 
