@@ -11,14 +11,7 @@ import {
   organizationMergeAction,
   organizationUnmergeAction,
 } from '@crowd/audit-logs'
-import {
-  Error400,
-  Error404,
-  Error409,
-  generateOrganizationNameVariants,
-  mergeObjects,
-  normalizeHostname,
-} from '@crowd/common'
+import { Error400, Error404, Error409, mergeObjects, normalizeHostname } from '@crowd/common'
 import {
   markOrganizationsChanged,
   roleExistsInArray,
@@ -51,13 +44,14 @@ import {
   markOrgAttributeDefault,
   moveOrgAttributes,
   recalculateOrgAttributeDefaults,
+  recordOrganizationProjectMatchesForOrganization,
+  restoreAfterUnmerge,
   upsertOrgAttributes,
   upsertOrgIdentities,
 } from '@crowd/data-access-layer/src/organizations'
 import { ORG_DB_ATTRIBUTES } from '@crowd/data-access-layer/src/organizations/attributesConfig'
 import {
   decrementOrganizationMergeSuggestionCounts,
-  findManyLfSegmentsByNames,
   getOrganizationsCommonProjectGroupSegmentIds,
 } from '@crowd/data-access-layer/src/segments'
 import { LoggerBase } from '@crowd/logging'
@@ -405,6 +399,18 @@ export default class OrganizationService extends LoggerBase {
           const mergeAction = payload.mergeActionId
             ? await MergeActionsRepository.findById(payload.mergeActionId, this.options)
             : undefined
+
+          if (
+            mergeAction?.type === MergeActionType.ORG &&
+            mergeAction.primaryId === organizationId
+          ) {
+            await restoreAfterUnmerge(
+              optionsQx(repoOptions),
+              organizationId,
+              mergeAction.secondaryId,
+              secondaryOrganization.id,
+            )
+          }
 
           if (mergeAction) {
             if (mergeAction.unmergeBackup.secondary.memberOrganizations.length > 0) {
@@ -1037,24 +1043,15 @@ export default class OrganizationService extends LoggerBase {
 
         await upsertOrgIdentities(qx, record.id, data.identities)
       } else {
-        if (data.displayName) {
-          // Block organization affiliation if a LF segment (project, subproject, or project group)
-          // has the same name as the organization when creating one.
-          const lfSegments = await findManyLfSegmentsByNames(
-            qx,
-            generateOrganizationNameVariants(data.displayName),
-          )
-          if (lfSegments.length > 0) {
-            this.log.info(
-              { displayName: data.displayName },
-              'Found segment with the same name as the organization, blocking affiliation!',
-            )
+        record = await OrganizationRepository.create(data, txOptions)
 
-            data.isAffiliationBlocked = true
-          }
+        if (record.displayName) {
+          await recordOrganizationProjectMatchesForOrganization(qx, {
+            id: record.id,
+            displayName: record.displayName,
+          })
         }
 
-        record = await OrganizationRepository.create(data, txOptions)
         telemetryTrack(
           'Organization created',
           {

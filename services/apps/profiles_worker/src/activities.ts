@@ -41,6 +41,11 @@ import {
   findMembersInOrganization,
   syncOrganization,
 } from './activities/organization/organizationUpdate'
+import {
+  getOrganizationProjectMatchEvidence,
+  getOrganizationProjectMatchesToAnalyze,
+  recordOrganizationProjectMatchRecommendation,
+} from './activities/organization/projectMatchAnalysis'
 
 export {
   updateMemberAffiliations,
@@ -51,6 +56,9 @@ export {
   getOrganizationForFakeAnalysis,
   markOrganizationAsFake,
   createFakeOrganizationSuggestion,
+  getOrganizationProjectMatchesToAnalyze,
+  getOrganizationProjectMatchEvidence,
+  recordOrganizationProjectMatchRecommendation,
   // Member aggregates
   getSegmentHierarchy,
   calculateProjectMemberAggregates,

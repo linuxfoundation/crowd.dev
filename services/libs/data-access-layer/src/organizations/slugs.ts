@@ -84,6 +84,11 @@ export async function assignCanonicalSlug(
         return existing
       }
 
+      const owned = await promoteOwnSlug(tx, organizationId, baseSlug)
+      if (owned) {
+        return owned
+      }
+
       const slug = await findNextFreeSlug(tx, baseSlug)
       const inserted = await tx.selectOneOrNone(
         `
@@ -104,7 +109,7 @@ export async function assignCanonicalSlug(
   })
 }
 
-// Serializes assignment and unmerge restoration of one organization's canonical slug.
+// Serializes assignment, merge and unmerge restoration of one organization's slugs.
 async function lockOrganizationSlugs(qx: QueryExecutor, organizationId: string): Promise<void> {
   await qx.select(`SELECT pg_advisory_xact_lock(hashtextextended($(lockKey), 0))`, {
     lockKey: `organizationSlugs:${organizationId}`,
@@ -130,30 +135,35 @@ export async function renameCanonicalSlug(
 
     await demoteToAlias(tx, organizationId)
 
-    // Only the organization's own earlier slugs: a merged organization's slugs stay restorable.
-    const owned = await tx.selectOneOrNone(
-      `
-      UPDATE "organizationSlugs"
-      SET "isCanonical" = TRUE, "updatedAt" = now()
-      WHERE slug = (
-        SELECT slug
-        FROM "organizationSlugs"
-        WHERE "organizationId" = $(organizationId)
-          AND "mergedFromOrganizationId" IS NULL
-          AND (slug = $(baseSlug) OR slug ~ $(suffixPattern))
-        ORDER BY slug = $(baseSlug) DESC, length(slug), slug
-        LIMIT 1
-      )
-      RETURNING slug
-      `,
-      { organizationId, baseSlug, suffixPattern: `^${baseSlug}--[0-9]+$` },
-    )
-    if (owned) {
-      return { from: current, to: owned.slug }
-    }
-
     return { from: current, to: await assignCanonicalSlug(tx, organizationId, baseSlug) }
   })
+}
+
+// Only the organization's own earlier slugs: a merged organization's slugs stay restorable.
+async function promoteOwnSlug(
+  qx: QueryExecutor,
+  organizationId: string,
+  baseSlug: string,
+): Promise<string | null> {
+  const owned = await qx.selectOneOrNone(
+    `
+    UPDATE "organizationSlugs"
+    SET "isCanonical" = TRUE, "updatedAt" = now()
+    WHERE slug = (
+      SELECT slug
+      FROM "organizationSlugs"
+      WHERE "organizationId" = $(organizationId)
+        AND "mergedFromOrganizationId" IS NULL
+        AND (slug = $(baseSlug) OR slug ~ $(suffixPattern))
+      ORDER BY slug = $(baseSlug) DESC, length(slug), slug
+      LIMIT 1
+    )
+    RETURNING slug
+    `,
+    { organizationId, baseSlug, suffixPattern: `^${baseSlug}--[0-9]+$` },
+  )
+
+  return owned?.slug ?? null
 }
 
 export async function findOrganizationsWithoutCanonicalSlug(
@@ -222,19 +232,27 @@ export async function repointAliases(
     throw new Error(`Cannot repoint slugs of organization ${fromOrganizationId} to itself!`)
   }
 
-  return qx.result(
-    `
-    UPDATE "organizationSlugs"
-    SET "organizationId" = $(toOrganizationId),
-        "isCanonical" = FALSE,
-        "mergedFromOrganizationId" = $(fromOrganizationId),
-        "canonicalBeforeMerge" = "isCanonical",
-        "updatedAt" = now()
-    WHERE "organizationId" = $(fromOrganizationId)
-    `,
-    { fromOrganizationId, toOrganizationId },
-  )
+  return qx.tx(async (tx) => {
+    await lockOrganizationSlugs(tx, fromOrganizationId)
+
+    return tx.result(
+      `
+      UPDATE "organizationSlugs"
+      SET "organizationId" = $(toOrganizationId),
+          "isCanonical" = FALSE,
+          "mergedFromOrganizationId" = $(fromOrganizationId),
+          "canonicalBeforeMerge" = "isCanonical",
+          "updatedAt" = now()
+      WHERE "organizationId" = $(fromOrganizationId)
+      `,
+      { fromOrganizationId, toOrganizationId },
+    )
+  })
 }
+
+// Tinybird keeps the row with the highest updatedAt, and now() is when the unmerge began: a merge
+// hook that committed while the unmerge waited for the lock must not win.
+const RESTORED_AT = `GREATEST(clock_timestamp(), "updatedAt" + INTERVAL '1 millisecond')`
 
 export async function restoreAfterUnmerge(
   qx: QueryExecutor,
@@ -244,38 +262,59 @@ export async function restoreAfterUnmerge(
 ): Promise<number> {
   return qx.tx(async (tx) => {
     const params = { survivorOrganizationId, oldOrganizationId, restoredOrganizationId }
+    // An unmerge can overlap the merge workflow moving the same slugs: one of them waits.
+    await lockOrganizationSlugs(tx, oldOrganizationId)
     await lockOrganizationSlugs(tx, restoredOrganizationId)
 
     // The assigner may already have given the restored organization a fresh canonical slug.
     await tx.result(
       `
       UPDATE "organizationSlugs"
-      SET "isCanonical" = FALSE, "updatedAt" = now()
+      SET "isCanonical" = FALSE, "updatedAt" = ${RESTORED_AT}
       WHERE "organizationId" = $(restoredOrganizationId)
         AND "isCanonical"
         AND EXISTS (
           SELECT 1
           FROM "organizationSlugs"
-          WHERE "organizationId" = $(survivorOrganizationId)
-            AND "mergedFromOrganizationId" = $(oldOrganizationId)
-            AND "canonicalBeforeMerge"
+          WHERE ("organizationId" = $(survivorOrganizationId)
+              AND "mergedFromOrganizationId" = $(oldOrganizationId)
+              AND "canonicalBeforeMerge")
+             OR ("organizationId" = $(oldOrganizationId) AND "isCanonical")
         )
       `,
       params,
     )
 
-    return tx.result(
+    const fromSurvivor = await tx.result(
       `
       UPDATE "organizationSlugs"
       SET "organizationId" = $(restoredOrganizationId),
           "isCanonical" = "canonicalBeforeMerge",
           "mergedFromOrganizationId" = NULL,
           "canonicalBeforeMerge" = FALSE,
-          "updatedAt" = now()
+          "updatedAt" = ${RESTORED_AT}
       WHERE "organizationId" = $(survivorOrganizationId)
         AND "mergedFromOrganizationId" = $(oldOrganizationId)
       `,
       params,
     )
+
+    // Rows the merge never moved: merges before the hook, or an unmerge before the hook ran.
+    const fromOldId = await tx.result(
+      `
+      UPDATE "organizationSlugs"
+      SET "organizationId" = $(restoredOrganizationId),
+          "isCanonical" = "isCanonical" AND NOT EXISTS (
+            SELECT 1
+            FROM "organizationSlugs"
+            WHERE "organizationId" = $(restoredOrganizationId) AND "isCanonical"
+          ),
+          "updatedAt" = ${RESTORED_AT}
+      WHERE "organizationId" = $(oldOrganizationId)
+      `,
+      params,
+    )
+
+    return fromSurvivor + fromOldId
   })
 }

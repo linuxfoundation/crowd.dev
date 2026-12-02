@@ -2,7 +2,6 @@ import {
   DEFAULT_TENANT_ID,
   INDIVIDUAL_NO_ACCOUNT_ORGANIZATION_NAME,
   UnrepeatableError,
-  generateOrganizationNameVariants,
   generateUUIDv1,
   isPlaceholderEmployerName,
   normalizeHostname,
@@ -22,7 +21,6 @@ import {
 } from '@crowd/types'
 
 import { QueryExecutor } from '../queryExecutor'
-import { findManyLfSegmentsByNames } from '../segments'
 import { QueryOptions, QueryResult, prepareBulkInsert, queryTable, queryTableById } from '../utils'
 import { prepareSelectColumns } from '../utils'
 import {
@@ -36,6 +34,7 @@ import {
   insertOrganizationIdentities,
   upsertOrgIdentities,
 } from './identities'
+import { recordOrganizationProjectMatchesForOrganization } from './projectMatches'
 import {
   IDbOrgAttribute,
   IDbOrganization,
@@ -780,16 +779,6 @@ export async function findOrCreateOrganization(
         founded: data.founded,
       }
 
-      // Block organization affiliation if a segment (project, subproject, or project group)
-      // has the same name as the organization when creating one.
-      const lfSegments = await findManyLfSegmentsByNames(
-        qe,
-        generateOrganizationNameVariants(displayName),
-      )
-      if (lfSegments.length > 0) {
-        payload.isAffiliationBlocked = true
-      }
-
       log.trace({ data, payload }, `Preparing payload to create a new organization!`)
 
       const processed = prepareOrganizationData(payload, source)
@@ -801,6 +790,12 @@ export async function findOrCreateOrganization(
         async () => insertOrganization(qe, processed.organization),
         log,
         'organizationService -> findOrCreateOrganization -> insertOrganization',
+      )
+
+      await logExecutionTimeV2(
+        async () => recordOrganizationProjectMatchesForOrganization(qe, { id, displayName }),
+        log,
+        'organizationService -> findOrCreateOrganization -> recordOrganizationProjectMatches',
       )
 
       await logExecutionTimeV2(
