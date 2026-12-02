@@ -183,7 +183,7 @@ describe('runOctolensMappingHealthCheck', () => {
     const text = alertText(sent[0])
     expect(text).toContain('Last write: 2026-10-15 08:00 UTC (4h ago)')
     expect(text).toContain('Active mappings: 20 across 4 projects')
-    expect(text).toContain('CROWD_OCTOLENS_API_TOKEN')
+    expect(text).toContain('CROWD_OCTOLENS_API_KEYS')
     expect(text).toContain('`--dry-run` first')
     expect(text).toContain(
       '`pnpm --filter @crowd/connectors-worker run script:backfill-octolens-mentions -- --from 2026-10-15T08:00:00.000Z`',

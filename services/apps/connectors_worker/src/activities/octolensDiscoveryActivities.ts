@@ -58,7 +58,7 @@ async function softDeleteEmptyOctolensSubprojects(qx: QueryExecutor): Promise<vo
 
 export async function runOctolensDiscovery(): Promise<OctolensMappingDiscoveryResult> {
   if (!isOctolensCredentialConfigured()) {
-    svc.log.info('octolens discovery skipped: CROWD_OCTOLENS_API_TOKEN is not set')
+    svc.log.info('octolens discovery skipped: CROWD_OCTOLENS_API_KEYS is not set')
     return { complete: false, mappings: 0, deactivated: 0 }
   }
 
@@ -66,7 +66,7 @@ export async function runOctolensDiscovery(): Promise<OctolensMappingDiscoveryRe
 
   // The anchor owns the single mention poll: Octolens's 500 req/hr budget is shared org-wide.
   const anchor = await findOrCreateOctolensAnchorIntegration(qx)
-  const credential = await getCredential(qx, anchor.id)
+  const credential = await getCredential(qx, anchor.id, OCTOLENS_GLOBAL_CHANNEL_ID)
   assertCredentialKind(credential, 'octolens-token')
 
   const channels = await getManifest(PlatformType.OCTOLENS).discover(credential)

@@ -104,7 +104,7 @@ describe('runOctolensDiscovery', () => {
   it('ensures the anchor and its mention poll unit with emitEnabled, so mentions become activities', async () => {
     await runOctolensDiscovery()
 
-    expect(mocks.getCredential).toHaveBeenCalledWith(expect.anything(), 'anchor')
+    expect(mocks.getCredential).toHaveBeenCalledWith(expect.anything(), 'anchor', 'octolens-global')
     expect(mocks.upsertSyncUnits).toHaveBeenCalledWith(expect.anything(), [
       {
         integrationId: 'anchor',

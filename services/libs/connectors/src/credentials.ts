@@ -2,7 +2,13 @@ import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 
 import type { Credential } from './types'
 
-export async function getCredential(qx: QueryExecutor, integrationId: string): Promise<Credential> {
+// channelId picks the credential when one platform holds several provider accounts (an Octolens
+// workspace per sync unit channel); every other platform ignores it.
+export async function getCredential(
+  qx: QueryExecutor,
+  integrationId: string,
+  channelId?: string,
+): Promise<Credential> {
   const integration: { platform: string } | null = await qx.selectOneOrNone(
     `SELECT platform
      FROM integrations
@@ -14,16 +20,16 @@ export async function getCredential(qx: QueryExecutor, integrationId: string): P
     throw new Error(`integration ${integrationId} not found`)
   }
 
-  return getPlatformCredential(integration.platform)
+  return getPlatformCredential(integration.platform, channelId)
 }
 
-export function getPlatformCredential(platform: string): Credential {
+export function getPlatformCredential(platform: string, channelId?: string): Credential {
   switch (platform) {
     case 'github':
     case 'github-nango':
       return githubAppCredential()
     case 'octolens':
-      return octolensTokenCredential()
+      return octolensTokenCredential(channelId)
     case 'credly':
       return credlyOAuthClientCredential()
     case 'sessionize':
@@ -54,18 +60,64 @@ function githubAppCredential(): Credential {
   }
 }
 
-// Lets scheduled Octolens work skip environments that never got a token, instead of failing hourly.
-export function isOctolensCredentialConfigured(): boolean {
-  return Boolean(process.env.CROWD_OCTOLENS_API_TOKEN)
+const OCTOLENS_API_KEYS_ENV = 'CROWD_OCTOLENS_API_KEYS'
+// A workspace name is its mention poll sync unit's channelId, so it must be a stable, plain id.
+const OCTOLENS_WORKSPACE_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
+
+// One API key per Octolens workspace, as an unquoted JSON object of workspace name to key, e.g.
+// {"octolens-global":"...","cncf":"..."}. Errors never include a key, only names.
+function octolensApiKeys(): Record<string, string> {
+  const raw = process.env[OCTOLENS_API_KEYS_ENV]?.trim()
+  if (!raw) {
+    return {}
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    // kubectl create configmap --from-env-file keeps quotes around a value as part of it.
+    const quoted = /^['"]/.test(raw) ? ': write the JSON unquoted' : ''
+    throw new Error(
+      `${OCTOLENS_API_KEYS_ENV} must be a JSON object of workspace name to API key${quoted}`,
+    )
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${OCTOLENS_API_KEYS_ENV} must be a JSON object of workspace name to API key`)
+  }
+
+  for (const [workspace, key] of Object.entries(parsed)) {
+    if (!OCTOLENS_WORKSPACE_NAME.test(workspace)) {
+      throw new Error(
+        `${OCTOLENS_API_KEYS_ENV}: invalid workspace name "${workspace}" (lowercase letters, digits and dashes)`,
+      )
+    }
+    if (typeof key !== 'string' || key.trim().length === 0) {
+      throw new Error(`${OCTOLENS_API_KEYS_ENV}: workspace "${workspace}" has no API key`)
+    }
+  }
+  return parsed as Record<string, string>
 }
 
-// Octolens is one shared org-wide bearer token, not per-integration like GitHub's app
-// installations — every octolens integration resolves to the same env-provided token.
-function octolensTokenCredential(): Credential {
-  const token = process.env.CROWD_OCTOLENS_API_TOKEN
+// Every configured Octolens workspace; adding one is adding its key, with no code change.
+export function listOctolensWorkspaces(): string[] {
+  return Object.keys(octolensApiKeys()).sort()
+}
 
+// Lets scheduled Octolens work skip environments that never got a key, instead of failing hourly.
+export function isOctolensCredentialConfigured(): boolean {
+  return listOctolensWorkspaces().length > 0
+}
+
+// An Octolens API key reads one workspace, so the key follows the sync unit's channel (the
+// workspace), not the integration: one anchor integration polls every workspace.
+function octolensTokenCredential(workspace: string | undefined): Credential {
+  if (!workspace) {
+    throw new Error('octolens credentials need the workspace (the sync unit channel)')
+  }
+  const token = octolensApiKeys()[workspace]
   if (!token) {
-    throw new Error('missing CROWD_OCTOLENS_API_TOKEN environment variable')
+    throw new Error(`no ${OCTOLENS_API_KEYS_ENV} entry for octolens workspace "${workspace}"`)
   }
 
   return {

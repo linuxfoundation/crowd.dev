@@ -127,7 +127,7 @@ function buildStaleAlert(health: IOctolensMappingDiscoveryHealth): IOctolensMapp
             'Octolens are not picked up, and the mention poll skips mentions of new keywords.',
           'Check the `connectors-octolens-discovery` schedule and the connectors_worker logs: a ' +
             'failed run, an incomplete Octolens snapshot or a run that finds no mappings writes ' +
-            'nothing, and so does a missing `CROWD_OCTOLENS_API_TOKEN`.',
+            'nothing, and so does a workspace missing from `CROWD_OCTOLENS_API_KEYS`.',
           `Once discovery writes again, recover the skipped mentions with \`${BACKFILL_COMMAND} --from ${health.lastDiscoveredAt.toISOString()}\`, ` +
             'running it with `--dry-run` first. If it refuses because the date is not earlier ' +
             'than the current start date, the poll may already have read past some skipped mentions, ' +

@@ -190,7 +190,7 @@ export async function executeSync(unitId: string): Promise<void> {
 
     let resolvedCredential =
       manifest.preparePool || manifest.mintToken
-        ? await getCredential(qx, unit.integrationId)
+        ? await getCredential(qx, unit.integrationId, unit.channelId)
         : null
     const pool = createTokenPool(svc.redis, unit.platform, {
       probeBudget: manifest.probeBudget,
@@ -241,7 +241,7 @@ export async function executeSync(unitId: string): Promise<void> {
       log,
       getCredential: async () => {
         if (!resolvedCredential) {
-          resolvedCredential = await getCredential(qx, unit.integrationId)
+          resolvedCredential = await getCredential(qx, unit.integrationId, unit.channelId)
         }
         return resolvedCredential
       },
