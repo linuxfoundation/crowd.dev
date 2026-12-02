@@ -10,7 +10,7 @@ import {
 } from '../../organization/projectMatchAnalysis'
 import { OrganizationProjectMatchPreviewInput } from '../../types/organization'
 
-const { getOrganizationProjectMatchEvidence } = proxyActivities<typeof activities>({
+const { getOrganizationProjectMatchEvidenceFromReplica } = proxyActivities<typeof activities>({
   startToCloseTimeout: '5 minutes',
   retry: { maximumAttempts: 3 },
 })
@@ -25,7 +25,7 @@ const DO_NOT_SAVE_PROMPT_HISTORY = false
 export async function previewOrganizationProjectMatchAnalysis(
   pair: OrganizationProjectMatchPreviewInput,
 ): Promise<OrganizationProjectMatchRecommendationInput | null> {
-  const evidence = await getOrganizationProjectMatchEvidence(pair)
+  const evidence = await getOrganizationProjectMatchEvidenceFromReplica(pair)
 
   if (!evidence) {
     return null

@@ -1,6 +1,7 @@
 import commandLineArgs from 'command-line-args'
 
 import { DB_CONFIG, TEMPORAL_CONFIG } from '@/conf'
+import { toCsvLine, topmostSegment } from '@/services/organizationProjectMatchPreview'
 import { DEFAULT_TENANT_ID, generateOrganizationNameVariants } from '@crowd/common'
 import { OrganizationField, findOrgById, pgpQx } from '@crowd/data-access-layer'
 import { getDbConnection } from '@crowd/data-access-layer/src/database'
@@ -8,15 +9,9 @@ import type { OrganizationProjectMatchRecommendationInput } from '@crowd/data-ac
 import { findManyLfSegmentsByNames } from '@crowd/data-access-layer/src/segments'
 import { getServiceLogger } from '@crowd/logging'
 import { getTemporalClient } from '@crowd/temporal'
-import { SegmentData, SegmentType, TemporalWorkflowId } from '@crowd/types'
+import { SegmentData, TemporalWorkflowId } from '@crowd/types'
 
 const log = getServiceLogger()
-
-const TOPMOST_FIRST: SegmentType[] = [
-  SegmentType.PROJECT_GROUP,
-  SegmentType.PROJECT,
-  SegmentType.SUB_PROJECT,
-]
 
 const WORKFLOW_EXECUTION_TIMEOUT = '5 minutes'
 
@@ -47,22 +42,6 @@ const options = [
 const parameters = commandLineArgs(options, {
   argv: process.argv.slice(2).filter((argument) => argument !== '--'),
 })
-
-function topmostSegment(segments: SegmentData[]): SegmentData | undefined {
-  return [...segments].sort(
-    (first, second) => TOPMOST_FIRST.indexOf(first.type) - TOPMOST_FIRST.indexOf(second.type),
-  )[0]
-}
-
-function toCsvCell(value: string): string {
-  const text = value.replace(/\s+/g, ' ').trim()
-  const safeInASpreadsheet = /^[=+\-@]/.test(text) ? `'${text}` : text
-  return `"${safeInASpreadsheet.replace(/"/g, '""')}"`
-}
-
-function toCsvLine(values: string[]): string {
-  return values.map(toCsvCell).join(',')
-}
 
 setImmediate(async () => {
   const organizationIds = [
@@ -109,7 +88,7 @@ setImmediate(async () => {
         continue
       }
 
-      organizationName = organization.displayName
+      organizationName = organization.displayName ?? ''
 
       segment = topmostSegment(
         await findManyLfSegmentsByNames(qx, generateOrganizationNameVariants(organizationName)),
@@ -177,6 +156,8 @@ setImmediate(async () => {
     }
   }
 
-  process.stdout.write(`\n----- CSV START -----\n${lines.join('\n')}\n----- CSV END -----\n`)
-  process.exit(0)
+  // Exit only once the output is flushed: through a pipe an immediate exit can cut the CSV short.
+  process.stdout.write(`\n----- CSV START -----\n${lines.join('\n')}\n----- CSV END -----\n`, () =>
+    process.exit(0),
+  )
 })
