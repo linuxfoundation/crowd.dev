@@ -139,6 +139,11 @@ export async function findOrganizationProjectMatches(
      AND o."deletedAt" IS NULL
   `
 
+  const listedMatches = `
+    WHERE opm.status = $(status)
+      AND NOT (opm.status = 'pending' AND o."isAffiliationBlocked")
+  `
+
   const [rows, countRow] = await Promise.all([
     qx.select(
       `
@@ -162,13 +167,13 @@ export async function findOrganizationProjectMatches(
       JOIN segments s ON s.id = opm."segmentId"
       LEFT JOIN "organizationsGlobalActivityCount" gac
         ON gac."organizationId" = opm."organizationId"
-      WHERE opm.status = $(status)
+      ${listedMatches}
       ORDER BY "activityCount" DESC, opm.id
       LIMIT $(limit) OFFSET $(offset)
       `,
       params,
     ),
-    qx.selectOne(`SELECT COUNT(*) ${matches} WHERE opm.status = $(status)`, params),
+    qx.selectOne(`SELECT COUNT(*) ${matches} ${listedMatches}`, params),
   ])
 
   const count = parseInt(countRow.count, 10)

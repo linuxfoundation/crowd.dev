@@ -559,4 +559,45 @@ describe('findOrganizationProjectMatches', () => {
     expect(secondPage).toMatchObject({ count: 3, hasMore: false })
     expect(secondPage.rows).toHaveLength(1)
   })
+
+  test('leaves out a pending match of an organization blocked some other way', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const blockedOrganizationId = await createOrganization(qx, 'CHAOSS')
+    const waitingOrganizationId = await createOrganization(qx, 'chaoss')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([blockedOrganizationId, waitingOrganizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+    await qx.result(
+      `UPDATE organizations SET "isAffiliationBlocked" = TRUE WHERE id = $(blockedOrganizationId)`,
+      { blockedOrganizationId },
+    )
+
+    const page = await findOrganizationProjectMatches(qx, { limit: 10, offset: 0 })
+
+    expect(page.count).toBe(1)
+    expect(page.rows).toMatchObject([{ organizationId: waitingOrganizationId }])
+  })
+
+  test('still lists the approved match of a blocked organization', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const organizationId = await createOrganization(qx, 'CHAOSS')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([organizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+    await approvePendingOrganizationProjectMatches(qx, organizationId, null)
+    await qx.result(
+      `UPDATE organizations SET "isAffiliationBlocked" = TRUE WHERE id = $(organizationId)`,
+      { organizationId },
+    )
+
+    const page = await findOrganizationProjectMatches(qx, {
+      status: 'approved',
+      limit: 10,
+      offset: 0,
+    })
+
+    expect(page.rows).toMatchObject([{ organizationId, status: 'approved' }])
+  })
 })

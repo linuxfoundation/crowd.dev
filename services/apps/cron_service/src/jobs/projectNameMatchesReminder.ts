@@ -3,7 +3,7 @@ import { SlackMessageSection, escapeSlackText } from '@crowd/slack'
 
 export const MAX_LISTED_MATCHES = 10
 
-const REVIEW_PATH = '/data-quality-assistant#organization'
+const REVIEW_PATH = '/data-quality-assistant?issueType=project-matches#organization'
 const WHERE_TO_REVIEW = 'Data Quality Copilot → Companies → Issue type → Project name matches'
 
 export interface IProjectNameMatchesReminder {
