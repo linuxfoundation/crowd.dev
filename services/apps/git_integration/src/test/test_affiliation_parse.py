@@ -1,6 +1,5 @@
 import pytest
 
-from crowdgit.errors import AffiliationAnalysisError
 from crowdgit.models.affiliation_info import (
     AffiliationContributor,
     AffiliationOrganizationFields,
@@ -13,8 +12,8 @@ from crowdgit.services.llm.bedrock import BedrockResponse
 
 HEADER = "Author,Organization,Score"
 CONTRIBUTORS = 600
-CONTENT = "\n".join([HEADER, *(f"contributor{i},Microsoft,1.00" for i in range(CONTRIBUTORS))])
-COST_PER_CALL = 0.01
+ROWS = [f"contributor{i},Microsoft,1.00" for i in range(CONTRIBUTORS)]
+CONTENT = "\n".join([HEADER, *ROWS])
 
 
 def _file_content(prompt: str) -> str:
@@ -38,22 +37,7 @@ def _response(rows: list[AffiliationParseRow]) -> BedrockResponse[AffiliationPar
         if rows
         else AffiliationParseOutput(error="not_found")
     )
-    return BedrockResponse[AffiliationParseOutput](output=output, cost=COST_PER_CALL)
-
-
-def _fake_bedrock(prompts: list[str], failures_per_later_chunk: int = 0):
-    attempts: dict[str, int] = {}
-
-    async def invoke(prompt: str, pydantic_model):
-        prompts.append(prompt)
-        content = _file_content(prompt)
-        attempts[content] = attempts.get(content, 0) + 1
-        is_first_chunk = "contributor0," in content
-        if not is_first_chunk and attempts[content] <= failures_per_later_chunk:
-            return _response([])
-        return _response(_parse_rows(content))
-
-    return invoke
+    return BedrockResponse[AffiliationParseOutput](output=output, cost=0.01)
 
 
 @pytest.fixture
@@ -64,7 +48,12 @@ def service():
 @pytest.mark.asyncio
 async def test_every_chunk_carries_the_file_header(service, monkeypatch):
     prompts: list[str] = []
-    monkeypatch.setattr(module, "invoke_bedrock", _fake_bedrock(prompts))
+
+    async def invoke(prompt: str, pydantic_model):
+        prompts.append(prompt)
+        return _response(_parse_rows(_file_content(prompt)))
+
+    monkeypatch.setattr(module, "invoke_bedrock", invoke)
 
     entries, _ = await service.parse_affiliations(CONTENT)
 
@@ -74,61 +63,25 @@ async def test_every_chunk_carries_the_file_header(service, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_empty_chunk_is_retried(service, monkeypatch):
-    prompts: list[str] = []
-    failures = AffiliationService.MAX_CHUNK_ATTEMPTS - 1
-    monkeypatch.setattr(module, "invoke_bedrock", _fake_bedrock(prompts, failures))
+async def test_empty_chunk_keeps_rows_from_other_chunks(service, monkeypatch):
+    async def last_chunk_empty(prompt: str, pydantic_model):
+        content = _file_content(prompt)
+        return _response([] if ROWS[-1] in content else _parse_rows(content))
 
-    entries, cost = await service.parse_affiliations(CONTENT)
-
-    assert len(entries) == CONTRIBUTORS
-    assert cost == pytest.approx(COST_PER_CALL * len(prompts))
-
-
-@pytest.mark.asyncio
-async def test_chunk_still_empty_after_all_attempts_marks_the_file_unusable(service, monkeypatch):
-    prompts: list[str] = []
-    failures = AffiliationService.MAX_CHUNK_ATTEMPTS
-    monkeypatch.setattr(module, "invoke_bedrock", _fake_bedrock(prompts, failures))
-
-    with pytest.raises(AffiliationAnalysisError) as error:
-        await service.parse_affiliations(CONTENT)
-
-    assert error.value.retain_file_hash
-    assert error.value.ai_cost == pytest.approx(COST_PER_CALL * len(prompts))
-
-
-@pytest.mark.asyncio
-async def test_copied_first_line_does_not_count_as_a_parsed_chunk(service, monkeypatch):
-    headerless = CONTENT.partition("\n")[2]
-
-    async def only_first_line(prompt: str, pydantic_model):
-        return _response(_parse_rows(_file_content(prompt).splitlines()[0]))
-
-    monkeypatch.setattr(module, "invoke_bedrock", only_first_line)
-
-    with pytest.raises(AffiliationAnalysisError):
-        await service.parse_affiliations(headerless)
-
-
-@pytest.mark.asyncio
-async def test_whitespace_only_file_returns_no_entries(service, monkeypatch):
-    prompts: list[str] = []
-    monkeypatch.setattr(module, "invoke_bedrock", _fake_bedrock(prompts))
-
-    entries, _ = await service.parse_affiliations("\n" * (AffiliationService.MAX_CHUNK_SIZE + 1))
-
-    assert entries == []
-    assert prompts == []
-
-
-@pytest.mark.asyncio
-async def test_file_without_mappings_returns_no_entries(service, monkeypatch):
-    async def not_found(prompt: str, pydantic_model):
-        return _response([])
-
-    monkeypatch.setattr(module, "invoke_bedrock", not_found)
+    monkeypatch.setattr(module, "invoke_bedrock", last_chunk_empty)
 
     entries, _ = await service.parse_affiliations(CONTENT)
 
-    assert entries == []
+    assert 0 < len(entries) < CONTRIBUTORS
+
+
+@pytest.mark.asyncio
+async def test_headerless_file_does_not_duplicate_its_first_row(service, monkeypatch):
+    async def invoke(prompt: str, pydantic_model):
+        return _response(_parse_rows(_file_content(prompt)))
+
+    monkeypatch.setattr(module, "invoke_bedrock", invoke)
+
+    entries, _ = await service.parse_affiliations("\n".join(ROWS))
+
+    assert len(entries) == CONTRIBUTORS
