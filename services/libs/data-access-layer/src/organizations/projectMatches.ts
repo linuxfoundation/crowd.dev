@@ -2,7 +2,7 @@ import { generateOrganizationNameVariants } from '@crowd/common'
 import { PageData, SegmentType } from '@crowd/types'
 
 import { QueryExecutor } from '../queryExecutor'
-import { findManyOrganizationsByNames } from './base'
+import { findManyLfSegmentsByNames } from '../segments'
 
 export type OrganizationProjectMatchStatus = 'pending' | 'approved' | 'rejected'
 
@@ -104,21 +104,21 @@ export async function insertOrganizationProjectMatches(
   )
 }
 
-export async function recordOrganizationProjectMatchesForSegment(
+export async function recordOrganizationProjectMatchesForOrganization(
   qx: QueryExecutor,
-  segment: { id: string; name: string },
+  organization: { id: string; displayName: string },
 ): Promise<number> {
-  const organizations = await findManyOrganizationsByNames(
+  const segments = await findManyLfSegmentsByNames(
     qx,
-    generateOrganizationNameVariants(segment.name),
+    generateOrganizationNameVariants(organization.displayName),
   )
 
   return insertOrganizationProjectMatches(qx, {
-    pairs: organizations.map((organization) => ({
+    pairs: segments.map((segment) => ({
       organizationId: organization.id,
       segmentId: segment.id,
     })),
-    detectedBy: 'segment-created',
+    detectedBy: 'organization-created',
   })
 }
 
