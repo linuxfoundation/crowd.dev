@@ -3,7 +3,11 @@ import { IntegrationState, PlatformType } from '@crowd/types'
 
 import { QueryExecutor } from '../queryExecutor'
 
+// The Octolens workspace a mapping was discovered in: its mention poll sync unit's channelId.
+export const DEFAULT_OCTOLENS_WORKSPACE = 'octolens-global'
+
 export interface IUpsertOctolensKeywordMapping {
+  workspace: string
   integrationId: string
   segmentId: string
   keywordId: number
@@ -18,9 +22,9 @@ export async function upsertOctolensKeywordMapping(
   await qx.result(
     `
       INSERT INTO integration."octolensKeywordMappings" AS m
-        ("integrationId", "segmentId", "keywordId", keyword, "lastSeenAt")
-      VALUES ($(integrationId), $(segmentId), $(keywordId), $(keyword), now())
-      ON CONFLICT ("integrationId", "keywordId") DO UPDATE
+        (workspace, "integrationId", "segmentId", "keywordId", keyword, "lastSeenAt")
+      VALUES ($(workspace), $(integrationId), $(segmentId), $(keywordId), $(keyword), now())
+      ON CONFLICT (workspace, "integrationId", "keywordId") DO UPDATE
       SET "segmentId" = EXCLUDED."segmentId",
           keyword = EXCLUDED.keyword,
           "deactivatedAt" = NULL,
@@ -44,6 +48,7 @@ export interface IFoundOctolensIntegration {
 }
 
 export interface IActiveOctolensKeywordMapping {
+  workspace: string
   keywordId: number
   keyword: string
   integrationId: string
@@ -148,28 +153,33 @@ export async function findOrCreateOctolensAnchorIntegration(
   return findOrCreateOctolensIntegration(qx, null)
 }
 
+// Without a workspace, every workspace's mappings; keyword ids are only unique within one workspace.
 export async function listActiveOctolensKeywordMappings(
   qx: QueryExecutor,
+  workspace?: string,
 ): Promise<IActiveOctolensKeywordMapping[]> {
   return qx.select(
     `
-      SELECT m."keywordId", m.keyword, m."integrationId", m."segmentId"
+      SELECT m.workspace, m."keywordId", m.keyword, m."integrationId", m."segmentId"
       FROM integration."octolensKeywordMappings" m
       JOIN public.integrations i ON i.id = m."integrationId"
       WHERE m."deactivatedAt" IS NULL
+        AND ($(workspace)::text IS NULL OR m.workspace = $(workspace))
         AND i.platform = $(platform)
         AND i."deletedAt" IS NULL
         AND i."segmentId" IS NOT NULL
         AND ${OWNS_NO_ACTIVE_SYNC_UNITS}
-      ORDER BY m."keywordId", m."integrationId"
+      ORDER BY m.workspace, m."keywordId", m."integrationId"
     `,
-    { platform: PlatformType.OCTOLENS },
+    { platform: PlatformType.OCTOLENS, workspace: workspace ?? null },
   )
 }
 
-// An empty set deactivates nothing: a run that saw no mappings must never wipe them all.
+// An empty set deactivates nothing: a run that saw no mappings must never wipe them all. Only
+// the given workspace's mappings are touched, so one workspace's run never drops another's.
 export async function deactivateOctolensKeywordMappingsNotSeenAcross(
   qx: QueryExecutor,
+  workspace: string,
   seen: IOctolensKeywordMappingRef[],
 ): Promise<number> {
   if (seen.length === 0) {
@@ -187,6 +197,7 @@ export async function deactivateOctolensKeywordMappingsNotSeenAcross(
         AND i."segmentId" IS NOT NULL
         AND ${OWNS_NO_ACTIVE_SYNC_UNITS}
         AND m."deactivatedAt" IS NULL
+        AND m.workspace = $(workspace)
         AND NOT EXISTS (
           SELECT 1
           FROM unnest($(integrationIds)::uuid[], $(keywordIds)::int[]) AS s("integrationId", "keywordId")
@@ -195,14 +206,16 @@ export async function deactivateOctolensKeywordMappingsNotSeenAcross(
     `,
     {
       platform: PlatformType.OCTOLENS,
+      workspace,
       integrationIds: seen.map((s) => s.integrationId),
       keywordIds: seen.map((s) => s.keywordId),
     },
   )
 }
 
-// Run only after the same discovery run's mapping upserts and deactivation, and never
-// concurrently with another discovery run, or it deletes integrations that are still mapped.
+// Run once per discovery run, after every workspace's reconcile, and never concurrently with
+// another discovery run, or it deletes integrations that are still mapped. Running it between
+// workspaces would drop a project whose keywords just moved to a workspace not reconciled yet.
 export async function softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(
   qx: QueryExecutor,
 ): Promise<string[]> {
@@ -240,13 +253,14 @@ export interface IOctolensReconcileOutcome {
   deactivated: number
   created: string[]
   restored: string[]
-  softDeleted: string[]
 }
 
-// One transaction, so a poll never sees a moving keyword active under two subprojects, and the
-// soft-delete (last) never drops an integration this run just mapped.
+// One transaction per workspace, so a poll never sees a moving keyword active under two
+// subprojects. Leaves empty subproject integrations alone: the caller soft-deletes them once,
+// after every workspace (softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings).
 export async function reconcileOctolensKeywordMappings(
   qx: QueryExecutor,
+  workspace: string,
   mappings: IOctolensKeywordMappingInput[],
 ): Promise<IOctolensReconcileOutcome> {
   return qx.tx(async (tx) => {
@@ -263,14 +277,13 @@ export async function reconcileOctolensKeywordMappings(
         integrationId = integration.id
         integrationBySegment.set(mapping.segmentId, integrationId)
       }
-      await upsertOctolensKeywordMapping(tx, { integrationId, ...mapping })
+      await upsertOctolensKeywordMapping(tx, { workspace, integrationId, ...mapping })
       seen.push({ integrationId, keywordId: mapping.keywordId })
     }
 
-    const deactivated = await deactivateOctolensKeywordMappingsNotSeenAcross(tx, seen)
-    const softDeleted = await softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(tx)
+    const deactivated = await deactivateOctolensKeywordMappingsNotSeenAcross(tx, workspace, seen)
 
-    return { deactivated, created, restored, softDeleted }
+    return { deactivated, created, restored }
   })
 }
 
