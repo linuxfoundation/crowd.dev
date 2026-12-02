@@ -20,6 +20,9 @@ export interface OctolensMappingDiscoveryResult {
   complete: boolean
   mappings: number
   deactivated: number
+  // Insights webhook slugs of enabled notifications, and how many of them got a CDP mapping.
+  webhookSlugs?: number
+  mappedSlugs?: number
 }
 
 export async function runMappingDiscovery(
@@ -38,6 +41,7 @@ export async function runMappingDiscovery(
   let mappedFeeds = 0
   let skippedFeeds = 0
   const slugsByKeyword = new Map<number, Set<string>>()
+  const webhookSlugs = new Set<string>()
 
   for (const notification of notifications) {
     const slugs = (notification.destinations ?? [])
@@ -50,6 +54,7 @@ export async function runMappingDiscovery(
       pausedNotifications += 1
       continue
     }
+    slugs.forEach((slug) => webhookSlugs.add(slug))
 
     const feed = feeds.get(notification.feedId)
     if (!feed) {
@@ -82,6 +87,7 @@ export async function runMappingDiscovery(
   }
 
   const segmentBySlug = new Map<string, string | null>()
+  const mappedSlugs = new Set<string>()
   const mappings: OctolensKeywordMappingInput[] = []
   for (const [keywordId, slugs] of slugsByKeyword) {
     if (slugs.size > 1) {
@@ -115,7 +121,25 @@ export async function runMappingDiscovery(
     }
 
     mappings.push({ keywordId, keyword: keyword.keyword, segmentId })
+    mappedSlugs.add(slug)
   }
+
+  // Coverage: Insights receives this workspace's webhooks for every slug here, but CDP only
+  // ingests mentions of the mapped ones.
+  const unresolvedSlugs = [...segmentBySlug]
+    .filter(([, segmentId]) => !segmentId)
+    .map(([slug]) => slug)
+    .sort()
+  const unmappedSlugs = [...webhookSlugs].filter((slug) => !mappedSlugs.has(slug)).sort()
+  ctx.log.info(
+    {
+      webhookSlugs: webhookSlugs.size,
+      mappedSlugs: webhookSlugs.size - unmappedSlugs.length,
+      unmappedSlugs,
+      unresolvedSlugs,
+    },
+    'octolens discovery coverage: insights webhook slugs without a cdp mapping',
+  )
 
   const unreachedKeywords = [...keywords.values()]
     .filter((keyword) => !slugsByKeyword.has(keyword.id))
@@ -149,5 +173,11 @@ export async function runMappingDiscovery(
     },
     'octolens mapping discovery complete',
   )
-  return { complete, mappings: mappings.length, deactivated }
+  return {
+    complete,
+    mappings: mappings.length,
+    deactivated,
+    webhookSlugs: webhookSlugs.size,
+    mappedSlugs: webhookSlugs.size - unmappedSlugs.length,
+  }
 }
