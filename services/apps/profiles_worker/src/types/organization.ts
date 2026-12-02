@@ -22,6 +22,7 @@ export interface OrganizationProjectMatchAnalysisInput {
   matchId: string
   organizationId: string
   segmentId: string
+  matchedSegmentName: string
 }
 
 export interface AnalyzeOrganizationProjectMatchesInput {

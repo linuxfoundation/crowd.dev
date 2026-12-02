@@ -88,6 +88,27 @@ describe('findOrganizationProjectMatchEvidence', () => {
     })
   })
 
+  test('keeps the name that raised the match next to the level it is stored on', async ({ qx }) => {
+    const { group } = await createHashgraphProject(qx)
+    const organizationId = await createOrganization(qx, 'Hashgraph')
+
+    const stored = await findOrganizationProjectMatchEvidence(qx, {
+      organizationId,
+      segmentId: group.id,
+      matchedSegmentName: 'Hashgraph',
+    })
+    const sameLevel = await findOrganizationProjectMatchEvidence(qx, {
+      organizationId,
+      segmentId: group.id,
+    })
+
+    expect(stored?.project).toMatchObject({
+      name: 'Hashgraph Foundation',
+      matchedName: 'Hashgraph',
+    })
+    expect(sameLevel?.project.matchedName).toBe('Hashgraph Foundation')
+  })
+
   test('lists the verified primary domains, lowercased and without duplicates', async ({ qx }) => {
     const { project } = await createHashgraphProject(qx)
     const organizationId = await createOrganization(qx, 'Hashgraph')

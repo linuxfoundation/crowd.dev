@@ -31,6 +31,7 @@ export async function analyzeOrganizationProjectMatches(
             matchId: match.id,
             organizationId: match.organizationId,
             segmentId: match.segmentId,
+            matchedSegmentName: match.segmentName,
           },
         ],
       })

@@ -26,6 +26,7 @@ export type OrganizationProjectMatchEvidence = {
   }
   project: {
     name: string
+    matchedName: string
     level: SegmentType
     foundation: string | null
     hasPccId: boolean
@@ -72,7 +73,11 @@ function countRolesBySource(rows: RoleCountRow[]): Record<string, number> {
 // titles only, never a member's name, email or identifier.
 export async function findOrganizationProjectMatchEvidence(
   qx: QueryExecutor,
-  { organizationId, segmentId }: { organizationId: string; segmentId: string },
+  {
+    organizationId,
+    segmentId,
+    matchedSegmentName,
+  }: { organizationId: string; segmentId: string; matchedSegmentName?: string },
 ): Promise<OrganizationProjectMatchEvidence | null> {
   const [organization, project, domains, roleCounts, commonTitles] = await Promise.all([
     qx.selectOneOrNone(
@@ -174,6 +179,6 @@ export async function findOrganizationProjectMatchEvidence(
       commonTitles: commonTitles.map(({ title, roles }) => ({ title, roles: Number(roles) })),
       activities: Number(organization.activities),
     },
-    project,
+    project: { ...project, matchedName: matchedSegmentName?.trim() || project.name },
   }
 }
