@@ -3,15 +3,17 @@ import {
   getCredential,
   getManifest,
   isOctolensCredentialConfigured,
+  listOctolensWorkspaces,
 } from '@crowd/connectors'
 import { resolveOctolensProjectSegmentId } from '@crowd/connectors/src/connectors/octolens/deps'
-import { OCTOLENS_GLOBAL_CHANNEL_ID } from '@crowd/connectors/src/connectors/octolens/discover'
 import { runMappingDiscovery } from '@crowd/connectors/src/connectors/octolens/mappingDiscovery'
 import type {
   OctolensKeywordMappingInput,
   OctolensMappingDiscoveryResult,
 } from '@crowd/connectors/src/connectors/octolens/mappingDiscovery'
 import {
+  pauseSyncUnitsOutsideChannels,
+  resumePausedSyncUnitsInChannels,
   reviveDeadLetteredSyncUnits,
   upsertSyncUnits,
 } from '@crowd/data-access-layer/src/connectors'
@@ -22,11 +24,21 @@ import {
 } from '@crowd/data-access-layer/src/octolens'
 import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
+import { getChildLogger } from '@crowd/logging'
 import { PlatformType } from '@crowd/types'
 
 import { svc } from '../main'
 
 const MENTION_POLL_SYNC_NAME = 'mentionPoll'
+
+export interface IOctolensWorkspaceDiscoveryResult extends OctolensMappingDiscoveryResult {
+  workspace: string
+  error?: string
+}
+
+export interface IOctolensDiscoveryRunResult {
+  workspaces: IOctolensWorkspaceDiscoveryResult[]
+}
 
 async function reconcileOctolensMappings(
   qx: QueryExecutor,
@@ -56,25 +68,22 @@ async function softDeleteEmptyOctolensSubprojects(qx: QueryExecutor): Promise<vo
   }
 }
 
-export async function runOctolensDiscovery(): Promise<OctolensMappingDiscoveryResult> {
-  if (!isOctolensCredentialConfigured()) {
-    svc.log.info('octolens discovery skipped: CROWD_OCTOLENS_API_KEYS is not set')
-    return { complete: false, mappings: 0, deactivated: 0 }
-  }
-
-  const qx = dbStoreQx(svc.postgres.writer)
-
-  // The anchor owns the single mention poll: Octolens's 500 req/hr budget is shared org-wide.
-  const anchor = await findOrCreateOctolensAnchorIntegration(qx)
-  const credential = await getCredential(qx, anchor.id, OCTOLENS_GLOBAL_CHANNEL_ID)
+// One mentionPoll unit per configured workspace; a workspace whose key was removed is paused
+// (keeping its watermark) and resumes when its key comes back.
+async function ensureWorkspaceSyncUnits(
+  qx: QueryExecutor,
+  anchorId: string,
+  workspaces: string[],
+): Promise<void> {
+  const credential = await getCredential(qx, anchorId, workspaces[0])
   assertCredentialKind(credential, 'octolens-token')
-
   const channels = await getManifest(PlatformType.OCTOLENS).discover(credential)
+
   // emitEnabled is insert-only and must be true: false is shadow mode, which writes no activities.
   const syncUnitsInserted = await upsertSyncUnits(
     qx,
     channels.map((channel) => ({
-      integrationId: anchor.id,
+      integrationId: anchorId,
       platform: PlatformType.OCTOLENS,
       channelId: channel.channelId,
       channelName: channel.channelName,
@@ -82,34 +91,113 @@ export async function runOctolensDiscovery(): Promise<OctolensMappingDiscoveryRe
       emitEnabled: true,
     })),
   )
-  svc.log.info(
-    { anchorIntegrationId: anchor.id, anchorCreated: anchor.created, syncUnitsInserted },
-    'octolens discovery: ensured the mention poll sync unit (emitEnabled on insert)',
+  const channelIds = channels.map((channel) => channel.channelId)
+  const resumed = await resumePausedSyncUnitsInChannels(
+    qx,
+    anchorId,
+    MENTION_POLL_SYNC_NAME,
+    channelIds,
+  )
+  const paused = await pauseSyncUnitsOutsideChannels(
+    qx,
+    anchorId,
+    MENTION_POLL_SYNC_NAME,
+    channelIds,
   )
 
-  let reconciled = false
+  svc.log.info(
+    { anchorIntegrationId: anchorId, workspaces, syncUnitsInserted, resumed, paused },
+    'octolens discovery: ensured one mention poll sync unit per workspace (emitEnabled on insert)',
+  )
+  if (paused.length > 0) {
+    svc.log.warn(
+      { workspaces: paused },
+      'octolens discovery: paused the mention poll of workspaces no longer in CROWD_OCTOLENS_API_KEYS',
+    )
+  }
+}
+
+async function discoverWorkspace(
+  qx: QueryExecutor,
+  anchorId: string,
+  workspace: string,
+  onReconciled: () => void,
+): Promise<IOctolensWorkspaceDiscoveryResult> {
+  const credential = await getCredential(qx, anchorId, workspace)
+  assertCredentialKind(credential, 'octolens-token')
+
   const result = await runMappingDiscovery({
     token: credential.data.token,
-    log: svc.log,
+    log: getChildLogger('octolensDiscovery', svc.log, { workspace }),
     resolveProjectSegmentId: (slug) => resolveOctolensProjectSegmentId(qx, slug),
     reconcileMappings: async (mappings) => {
-      const deactivated = await reconcileOctolensMappings(qx, OCTOLENS_GLOBAL_CHANNEL_ID, mappings)
-      reconciled = true
+      const deactivated = await reconcileOctolensMappings(qx, workspace, mappings)
+      onReconciled()
       return deactivated
     },
   })
-  if (reconciled) {
-    await softDeleteEmptyOctolensSubprojects(qx)
-  }
 
-  // Discovery's own Octolens calls just succeeded with this token, so an auth dead-letter is stale.
-  const revived = await reviveDeadLetteredSyncUnits(qx, anchor.id, MENTION_POLL_SYNC_NAME)
+  // Discovery's own Octolens calls just succeeded with this key, so an auth dead-letter is stale.
+  const revived = await reviveDeadLetteredSyncUnits(qx, anchorId, MENTION_POLL_SYNC_NAME, workspace)
   if (revived > 0) {
     svc.log.info(
-      { anchorIntegrationId: anchor.id },
+      { anchorIntegrationId: anchorId, workspace },
       'octolens discovery: revived the dead-lettered mention poll sync unit',
     )
   }
 
-  return result
+  return { workspace, ...result }
+}
+
+// Each workspace is discovered with its own key and reconciled on its own: one failing (bad key,
+// Octolens down, incomplete snapshot) leaves every other workspace's mappings as they are.
+export async function runOctolensDiscovery(): Promise<IOctolensDiscoveryRunResult> {
+  if (!isOctolensCredentialConfigured()) {
+    svc.log.info('octolens discovery skipped: CROWD_OCTOLENS_API_KEYS is not set')
+    return { workspaces: [] }
+  }
+
+  const qx = dbStoreQx(svc.postgres.writer)
+  const workspaces = listOctolensWorkspaces()
+
+  // The anchor owns every workspace's mention poll; subproject integrations own none.
+  const anchor = await findOrCreateOctolensAnchorIntegration(qx)
+  if (anchor.created) {
+    svc.log.info({ anchorIntegrationId: anchor.id }, 'octolens discovery: created the anchor')
+  }
+  await ensureWorkspaceSyncUnits(qx, anchor.id, workspaces)
+
+  let reconciled = false
+  const results: IOctolensWorkspaceDiscoveryResult[] = []
+  const failures: unknown[] = []
+  for (const workspace of workspaces) {
+    try {
+      results.push(
+        await discoverWorkspace(qx, anchor.id, workspace, () => {
+          reconciled = true
+        }),
+      )
+    } catch (err) {
+      failures.push(err)
+      svc.log.error({ err, workspace }, 'octolens discovery: workspace failed, skipping it')
+      results.push({
+        workspace,
+        complete: false,
+        mappings: 0,
+        deactivated: 0,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+
+  if (reconciled) {
+    await softDeleteEmptyOctolensSubprojects(qx)
+  }
+
+  // Nothing worked at all: fail the run so Temporal shows it, as a single-workspace run always did.
+  if (failures.length === workspaces.length) {
+    throw failures[0]
+  }
+
+  return { workspaces: results }
 }

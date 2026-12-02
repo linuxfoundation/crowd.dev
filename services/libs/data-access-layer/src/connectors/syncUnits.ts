@@ -313,10 +313,12 @@ export async function recordRunTimeout(
   )
 }
 
+// channelId narrows it to one unit, for integrations whose channels hold different credentials.
 export async function reviveDeadLetteredSyncUnits(
   qx: QueryExecutor,
   integrationId: string,
   syncName: string,
+  channelId?: string,
 ): Promise<number> {
   return qx.result(
     `UPDATE integration.sync_units
@@ -329,10 +331,52 @@ export async function reviveDeadLetteredSyncUnits(
          "updatedAt" = now()
      WHERE "integrationId" = $(integrationId)
        AND "syncName" = $(syncName)
+       AND ($(channelId)::text IS NULL OR "channelId" = $(channelId))
        AND status = 'dead_letter'
        AND "lastErrorClass" = 'provider.auth'`,
-    { integrationId, syncName },
+    { integrationId, syncName, channelId: channelId ?? null },
   )
+}
+
+// Pauses an integration's active units of one sync whose channel is no longer configured (an
+// Octolens workspace whose key was removed), keeping their watermark for a later re-add.
+export async function pauseSyncUnitsOutsideChannels(
+  qx: QueryExecutor,
+  integrationId: string,
+  syncName: string,
+  channelIds: string[],
+): Promise<string[]> {
+  const rows: { channelId: string }[] = await qx.select(
+    `UPDATE integration.sync_units
+     SET status = 'paused', "updatedAt" = now()
+     WHERE "integrationId" = $(integrationId)
+       AND "syncName" = $(syncName)
+       AND status = 'active'
+       AND "channelId" <> ALL($(channelIds)::text[])
+     RETURNING "channelId"`,
+    { integrationId, syncName, channelIds },
+  )
+  return rows.map((r) => r.channelId)
+}
+
+// Reactivates paused units whose channel is configured again, to run right away.
+export async function resumePausedSyncUnitsInChannels(
+  qx: QueryExecutor,
+  integrationId: string,
+  syncName: string,
+  channelIds: string[],
+): Promise<string[]> {
+  const rows: { channelId: string }[] = await qx.select(
+    `UPDATE integration.sync_units
+     SET status = 'active', "nextRunAt" = now(), "lockedAt" = NULL, "updatedAt" = now()
+     WHERE "integrationId" = $(integrationId)
+       AND "syncName" = $(syncName)
+       AND status = 'paused'
+       AND "channelId" = ANY($(channelIds)::text[])
+     RETURNING "channelId"`,
+    { integrationId, syncName, channelIds },
+  )
+  return rows.map((r) => r.channelId)
 }
 
 export async function getUnitById(qx: QueryExecutor, id: string): Promise<ISyncUnit | null> {
