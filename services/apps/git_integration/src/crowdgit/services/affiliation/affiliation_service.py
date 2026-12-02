@@ -548,24 +548,35 @@ class AffiliationService(BaseService):
 
         first_line = content.partition("\n")[0].strip()
         header = first_line if len(first_line) <= self.MAX_CHUNK_HEADER_CHARS else ""
-        chunk_inputs = [
-            chunks[0],
-            *(f"{header}\n{chunk}" if header else chunk for chunk in chunks[1:]),
-        ]
 
         semaphore = asyncio.Semaphore(self.MAX_CONCURRENT_CHUNKS)
 
-        async def parse_chunk(chunk: str) -> tuple[list[AffiliationParseRow], float]:
+        async def parse_chunk(
+            chunk: str, with_header: bool
+        ) -> tuple[list[AffiliationParseRow], float]:
+            # In a headerless file the copied first line is itself a mapping, so rows from
+            # it alone must not count as this chunk being parsed.
+            copied_line = header.lower() if with_header else ""
             cost = 0.0
             async with semaphore:
                 for _ in range(2):
-                    result = await invoke_parse(chunk)
+                    result = await invoke_parse(f"{header}\n{chunk}" if with_header else chunk)
                     cost += result.cost
-                    if result.output.affiliations:
-                        return result.output.affiliations, cost
+                    rows = result.output.affiliations or []
+                    if any(
+                        (row.contributor.github or row.contributor.email or "").lower()
+                        not in copied_line
+                        for row in rows
+                    ):
+                        return rows, cost
             return [], cost
 
-        chunk_results = await asyncio.gather(*[parse_chunk(chunk) for chunk in chunk_inputs])
+        chunk_results = await asyncio.gather(
+            *[
+                parse_chunk(chunk, with_header=bool(header) and index > 0)
+                for index, chunk in enumerate(chunks)
+            ]
+        )
 
         parse_rows = [row for rows, _ in chunk_results for row in rows]
         total_cost = sum(cost for _, cost in chunk_results)
@@ -579,6 +590,7 @@ class AffiliationService(BaseService):
                 error_message=(
                     f"{empty_chunks} of {len(chunks)} affiliation file chunks returned no rows"
                 ),
+                ai_cost=total_cost,
             )
 
         grouped = self.group_parse_rows(parse_rows)
@@ -1123,6 +1135,7 @@ class AffiliationService(BaseService):
             self.logger.info(e.error_message)
 
         except AffiliationAnalysisError as e:
+            ai_cost += e.ai_cost
             await upsert_repo_affiliation_registry(
                 RepoAffiliationRegistry(
                     repo_id=repository.id,

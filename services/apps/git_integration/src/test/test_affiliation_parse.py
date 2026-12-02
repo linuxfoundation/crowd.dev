@@ -93,6 +93,31 @@ async def test_chunk_still_empty_after_retry_fails_the_parse(service, monkeypatc
         await service.parse_affiliations(CONTENT)
 
     assert not error.value.retain_file_hash
+    assert error.value.ai_cost == pytest.approx(COST_PER_CALL * len(prompts))
+
+
+@pytest.mark.asyncio
+async def test_copied_first_line_does_not_count_as_a_parsed_chunk(service, monkeypatch):
+    headerless = CONTENT.partition("\n")[2]
+
+    async def only_first_line(prompt: str, pydantic_model):
+        return _response(_parse_rows(_file_content(prompt).splitlines()[0]))
+
+    monkeypatch.setattr(module, "invoke_bedrock", only_first_line)
+
+    with pytest.raises(AffiliationAnalysisError):
+        await service.parse_affiliations(headerless)
+
+
+@pytest.mark.asyncio
+async def test_whitespace_only_file_returns_no_entries(service, monkeypatch):
+    prompts: list[str] = []
+    monkeypatch.setattr(module, "invoke_bedrock", _fake_bedrock(prompts))
+
+    entries, _ = await service.parse_affiliations("\n" * (AffiliationService.MAX_CHUNK_SIZE + 1))
+
+    assert entries == []
+    assert prompts == []
 
 
 @pytest.mark.asyncio
