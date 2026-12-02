@@ -6,7 +6,6 @@ export interface IOrganizationSlug {
   isCanonical: boolean
 }
 
-// Must stay identical to organizations_populate_slug.pipe, or existing Insights URLs change.
 export function toBaseSlug(displayName: string | null | undefined, organizationId: string): string {
   const slug = (displayName ?? '')
     .toLowerCase()
