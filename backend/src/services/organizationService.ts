@@ -45,6 +45,7 @@ import {
   moveOrgAttributes,
   recalculateOrgAttributeDefaults,
   recordOrganizationProjectMatchesForOrganization,
+  restoreAfterUnmerge,
   upsertOrgAttributes,
   upsertOrgIdentities,
 } from '@crowd/data-access-layer/src/organizations'
@@ -398,6 +399,18 @@ export default class OrganizationService extends LoggerBase {
           const mergeAction = payload.mergeActionId
             ? await MergeActionsRepository.findById(payload.mergeActionId, this.options)
             : undefined
+
+          if (
+            mergeAction?.type === MergeActionType.ORG &&
+            mergeAction.primaryId === organizationId
+          ) {
+            await restoreAfterUnmerge(
+              optionsQx(repoOptions),
+              organizationId,
+              mergeAction.secondaryId,
+              secondaryOrganization.id,
+            )
+          }
 
           if (mergeAction) {
             if (mergeAction.unmergeBackup.secondary.memberOrganizations.length > 0) {
