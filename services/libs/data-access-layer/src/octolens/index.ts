@@ -292,6 +292,8 @@ const MENTION_POLL_SYNC_NAME = 'mentionPoll'
 export interface IOctolensMentionPollUnit {
   id: string
   integrationId: string
+  // The Octolens workspace the unit polls.
+  channelId: string
   status: string
   lockedAt: Date | null
   watermark: Record<string, unknown> | null
@@ -315,7 +317,7 @@ export async function listOctolensMentionPollUnits(
 ): Promise<IOctolensMentionPollUnit[]> {
   return qx.select(
     `
-      SELECT su.id, su."integrationId", su.status, su."lockedAt", su.watermark
+      SELECT su.id, su."integrationId", su."channelId", su.status, su."lockedAt", su.watermark
       FROM integration.sync_units su
       JOIN public.integrations i ON i.id = su."integrationId"
       WHERE su.platform = $(platform)

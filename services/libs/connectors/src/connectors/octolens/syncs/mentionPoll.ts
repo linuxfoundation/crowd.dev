@@ -1,3 +1,4 @@
+import { listOctolensWorkspaces } from '../../../credentials'
 import { assertCredentialKind } from '../../../types'
 import type { SyncContext, SyncOutcome } from '../../../types'
 import type { OctolensDeps, OctolensKeywordTarget } from '../deps'
@@ -7,9 +8,15 @@ import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention } from '../mentionsClient'
 
 // Worst case per run is 20 + 8 = 28 pages, 336/hour at the 5-minute cadence before retries, against
-// Octolens's shared 500/hour budget; a regular cycle longer than 20 pages resumes next cadence.
+// Octolens's 500/hour budget; a regular cycle longer than the cap resumes next cadence. Whether
+// that budget is per key or per account is unconfirmed, so it is treated as shared: each
+// workspace's unit gets an equal share of the caps (discovery adds 3 requests/hour per workspace).
 const MAX_POLL_PAGES_PER_RUN = 20
 const MAX_BACKFILL_PAGES_PER_RUN = 8
+
+function sharedPageCap(totalPages: number): number {
+  return Math.max(1, Math.floor(totalPages / Math.max(1, listOctolensWorkspaces().length)))
+}
 
 interface KeywordBackfill {
   keywordId: number
@@ -157,8 +164,11 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     await commit({ startDate, cursor: null, pendingMaxTimestamp: null })
   }
 
+  const maxPollPages = sharedPageCap(MAX_POLL_PAGES_PER_RUN)
+  const maxBackfillPages = sharedPageCap(MAX_BACKFILL_PAGES_PER_RUN)
+
   let polled = false
-  while (pagesFetched < MAX_POLL_PAGES_PER_RUN && ctx.hasRunBudget()) {
+  while (pagesFetched < maxPollPages && ctx.hasRunBudget()) {
     const page = await fetchMentionsPage(token, { startDate, cursor })
     pagesFetched += 1
 
@@ -188,7 +198,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     })
   }
 
-  if (!polled && pagesFetched >= MAX_POLL_PAGES_PER_RUN) {
+  if (!polled && pagesFetched >= maxPollPages) {
     ctx.log.info(
       { pagesFetched },
       'octolens mention poll paused at the page cap until next cadence',
@@ -203,7 +213,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
   // Re-fetched mentions dedupe downstream by sourceId.
   const drained = { startDate: maxTimestampSeen, cursor: null, pendingMaxTimestamp: null }
   let backfillPages = 0
-  while (backfill.length > 0 && backfillPages < MAX_BACKFILL_PAGES_PER_RUN && ctx.hasRunBudget()) {
+  while (backfill.length > 0 && backfillPages < maxBackfillPages && ctx.hasRunBudget()) {
     const item = backfill[0]
     const page = await fetchMentionsPage(token, {
       keywordIds: [item.keywordId],

@@ -5,9 +5,10 @@ const MAX_REWIND_YEARS = 1
 const ISO_DATE =
   /^(\d{4})-(\d{2})-(\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/
 
-export type OctolensBackfillArgs =
+export type OctolensBackfillArgs = (
   | { mode: 'keywords'; keywordIds: number[]; dryRun: boolean }
   | { mode: 'from'; startDate: string; dryRun: boolean }
+) & { workspace?: string }
 
 export type OctolensBackfillPlan =
   | {
@@ -29,7 +30,8 @@ export interface IOctolensBackfillState {
 }
 
 export const OCTOLENS_BACKFILL_USAGE = [
-  'Usage: backfill-octolens-mentions (--keywords <id,id,...> | --from <ISO date>) [--dry-run]',
+  'Usage: backfill-octolens-mentions (--keywords <id,id,...> | --from <ISO date>) [--workspace <name>] [--dry-run]',
+  '  --workspace picks the Octolens workspace (its CROWD_OCTOLENS_API_KEYS name); required when there are several.',
   '  --from takes YYYY-MM-DD (UTC midnight) or an ISO timestamp with a zone, at most 1 year back.',
   '  Exit codes: 0 done or nothing to do, 1 invalid input or state, 2 a poll run is in progress (retry).',
 ].join('\n')
@@ -46,7 +48,7 @@ export function parseOctolensBackfillArgs(argv: string[], now: Date): OctolensBa
       dryRun = true
       continue
     }
-    if (arg !== '--keywords' && arg !== '--from') {
+    if (arg !== '--keywords' && arg !== '--from' && arg !== '--workspace') {
       throw new Error(`unknown argument "${arg}"`)
     }
     if (values.has(arg)) throw new Error(`${arg} given more than once`)
@@ -62,10 +64,36 @@ export function parseOctolensBackfillArgs(argv: string[], now: Date): OctolensBa
     throw new Error('pass exactly one of --keywords or --from')
   }
 
+  const workspace = values.get('--workspace')
+  const scope = workspace === undefined ? {} : { workspace }
   if (keywords !== undefined) {
-    return { mode: 'keywords', keywordIds: parseKeywordIds(keywords), dryRun }
+    return { mode: 'keywords', keywordIds: parseKeywordIds(keywords), dryRun, ...scope }
   }
-  return { mode: 'from', startDate: parseStartDate(from as string, now), dryRun }
+  return { mode: 'from', startDate: parseStartDate(from as string, now), dryRun, ...scope }
+}
+
+// Keyword ids and watermarks are per Octolens workspace, so a backfill targets one workspace's
+// unit: the named one, or the only one there is.
+export function selectOctolensMentionPollUnit(
+  units: IOctolensMentionPollUnit[],
+  workspace: string | undefined,
+): IOctolensMentionPollUnit {
+  const workspaces = units.map((u) => u.channelId).sort()
+  if (workspace === undefined) {
+    if (units.length === 1) return units[0]
+    throw new Error(
+      units.length === 0
+        ? 'expected exactly one octolens mentionPoll sync unit, found 0'
+        : `several octolens workspaces, pass --workspace (one of: ${workspaces.join(', ')})`,
+    )
+  }
+  const matching = units.filter((u) => u.channelId === workspace)
+  if (matching.length !== 1) {
+    throw new Error(
+      `expected one octolens mentionPoll sync unit for workspace "${workspace}", found ${matching.length} (workspaces: ${workspaces.join(', ') || 'none'})`,
+    )
+  }
+  return matching[0]
 }
 
 // Repeats collapse to one entry so the plan and its log list each keyword once.

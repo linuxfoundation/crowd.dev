@@ -798,6 +798,21 @@ describe('runMentionPoll page cap', () => {
     })
   })
 
+  it('splits the page caps evenly across configured workspaces', async () => {
+    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', '{"octolens-global":"a","cncf":"b","lfai":"c"}')
+    try {
+      for (let i = 1; i <= 25; i++) {
+        mockedFetchMentionsPage.mockResolvedValueOnce(page([mention()], `cursor-${i}`))
+      }
+      const { ctx } = makeCtx({ watermark: { startDate: START } })
+
+      expect(await runMentionPoll(ctx)).toEqual({ complete: false, resumeAtCadence: true })
+      expect(mockedFetchMentionsPage).toHaveBeenCalledTimes(6)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('finishes a cycle that drains exactly on the 20th page', async () => {
     for (let i = 1; i < 20; i++) {
       mockedFetchMentionsPage.mockResolvedValueOnce(page([], `cursor-${i}`))
