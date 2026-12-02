@@ -13,7 +13,8 @@ import { svc } from '../../main'
 export async function getOrganizationProjectMatchesToAnalyze(
   limit: number,
 ): Promise<OrganizationProjectMatchToAnalyze[]> {
-  const qx = pgpQx(svc.postgres.reader.connection())
+  // The writer, not a replica: a match recommended a moment ago must not be picked again.
+  const qx = pgpQx(svc.postgres.writer.connection())
 
   return findOrganizationProjectMatchesWithoutRecommendation(qx, limit)
 }

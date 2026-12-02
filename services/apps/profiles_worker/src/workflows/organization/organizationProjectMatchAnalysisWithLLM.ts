@@ -1,5 +1,6 @@
 import { isCancellation, proxyActivities } from '@temporalio/workflow'
 
+import type { OrganizationProjectMatchEvidence } from '@crowd/data-access-layer/src/organizations'
 import { LlmQueryType } from '@crowd/types'
 
 import * as activities from '../../activities'
@@ -23,15 +24,25 @@ const { getLLMResult } = proxyActivities<typeof activities>({
 
 export async function organizationProjectMatchAnalysisWithLLM(
   match: OrganizationProjectMatchAnalysisInput,
-): Promise<void> {
-  const evidence = await getOrganizationProjectMatchEvidence(match)
+): Promise<boolean> {
+  let evidence: OrganizationProjectMatchEvidence | null
+  try {
+    evidence = await getOrganizationProjectMatchEvidence(match)
+  } catch (error) {
+    if (isCancellation(error)) {
+      throw error
+    }
+    return recordOrganizationProjectMatchRecommendation(
+      match.matchId,
+      unsureProjectMatchRecommendation('The evidence could not be gathered.', null),
+    )
+  }
 
   if (!evidence) {
-    await recordOrganizationProjectMatchRecommendation(
+    return recordOrganizationProjectMatchRecommendation(
       match.matchId,
       unsureProjectMatchRecommendation('The organization or the project no longer exists.', null),
     )
-    return
   }
 
   let answer: string | undefined
@@ -42,7 +53,7 @@ export async function organizationProjectMatchAnalysisWithLLM(
       match.organizationId,
     )
     if (!llm) {
-      return
+      return false
     }
     answer = llm.answer
   } catch (error) {
@@ -51,14 +62,13 @@ export async function organizationProjectMatchAnalysisWithLLM(
     }
     // An analysis that keeps failing must still leave a recommendation, or the match stays first
     // in the queue and holds every later one back.
-    await recordOrganizationProjectMatchRecommendation(
+    return recordOrganizationProjectMatchRecommendation(
       match.matchId,
       unsureProjectMatchRecommendation('The analysis failed.', evidence),
     )
-    return
   }
 
-  await recordOrganizationProjectMatchRecommendation(
+  return recordOrganizationProjectMatchRecommendation(
     match.matchId,
     toProjectMatchRecommendation(answer, evidence),
   )
