@@ -213,9 +213,8 @@ export async function deactivateOctolensKeywordMappingsNotSeenAcross(
   )
 }
 
-// Run once per discovery run, after every workspace's reconcile, and never concurrently with
-// another discovery run, or it deletes integrations that are still mapped. Running it between
-// workspaces would drop a project whose keywords just moved to a workspace not reconciled yet.
+// Run once per discovery run, after every workspace reconciled, never concurrently with another run:
+// otherwise it drops subproject integrations that are still mapped (possibly in another workspace).
 export async function softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(
   qx: QueryExecutor,
 ): Promise<string[]> {
@@ -255,9 +254,8 @@ export interface IOctolensReconcileOutcome {
   restored: string[]
 }
 
-// One transaction per workspace, so a poll never sees a moving keyword active under two
-// subprojects. Leaves empty subproject integrations alone: the caller soft-deletes them once,
-// after every workspace (softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings).
+// One transaction per workspace, so a poll never sees a moving keyword active under two subprojects.
+// Empty subproject integrations are left for the caller to soft-delete once, after every workspace.
 export async function reconcileOctolensKeywordMappings(
   qx: QueryExecutor,
   workspace: string,
