@@ -32,6 +32,7 @@
     "script:fix-members-activities-after-unaffilation": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/fix-members-activities-after-unaffilation.ts",
     "script:process-bot-members": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/process-bot-members.ts",
     "script:recalculate-placeholder-employer-affiliations": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/recalculate-placeholder-employer-affiliations.ts",
+    "script:import-sonic-affiliations": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/import-sonic-affiliations.ts",
     "script:merge-llm-approved-members": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/merge-llm-approved-members.ts",
     "script:link-github-noreply-members": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/link-github-noreply-members.ts",
     "script:process-fake-organizations": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/process-fake-organizations.ts",
