@@ -3,6 +3,8 @@ import { OrganizationIdentityType, SegmentType } from '@crowd/types'
 import { QueryExecutor } from '../queryExecutor'
 
 const MAX_COMMON_TITLES = 5
+const MAX_VERIFIED_DOMAINS = 20
+const UNKNOWN_SOURCE = 'unknown'
 const MAX_TITLE_LENGTH = 80
 const MAX_DESCRIPTION_LENGTH = 1000
 
@@ -103,8 +105,13 @@ export async function findOrganizationProjectMatchEvidence(
           AND oi.type = $(primaryDomain)
           AND oi.verified
         ORDER BY domain
+        LIMIT $(limit)
         `,
-      { organizationId, primaryDomain: OrganizationIdentityType.PRIMARY_DOMAIN },
+      {
+        organizationId,
+        primaryDomain: OrganizationIdentityType.PRIMARY_DOMAIN,
+        limit: MAX_VERIFIED_DOMAINS,
+      },
     ) as Promise<{ domain: string }[]>,
     qx.select(
       `
@@ -154,9 +161,10 @@ export async function findOrganizationProjectMatchEvidence(
       verifiedDomains: domains.map(({ domain }) => domain),
       people: Number(totals?.people ?? 0),
       roles: Number(totals?.roles ?? 0),
-      rolesBySource: Object.fromEntries(
-        bySource.map(({ source, roles }) => [source ?? 'unknown', Number(roles)]),
-      ),
+      rolesBySource: bySource.reduce<Record<string, number>>((counts, { source, roles }) => {
+        const key = source ?? UNKNOWN_SOURCE
+        return { ...counts, [key]: (counts[key] ?? 0) + Number(roles) }
+      }, {}),
       commonTitles: commonTitles.map(({ title, roles }) => ({ title, roles: Number(roles) })),
       activities: Number(organization.activities),
     },

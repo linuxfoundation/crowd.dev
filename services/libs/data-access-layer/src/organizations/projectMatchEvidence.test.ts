@@ -46,7 +46,7 @@ async function createOrganization(qx: QueryExecutor, displayName: string): Promi
 async function addRoles(
   qx: QueryExecutor,
   organizationId: string,
-  roles: { title?: string; source?: string }[],
+  roles: { title?: string; source?: string | null }[],
 ) {
   const members = await createMembers(qx, withMemberDefaults(roles.map(() => ({}))))
   await createMemberOrganizations(
@@ -55,9 +55,10 @@ async function addRoles(
       memberId: members[index].id,
       organizationId,
       title: role.title ?? null,
-      source: role.source ?? OrganizationSource.UI,
+      source: role.source === undefined ? OrganizationSource.UI : role.source,
     })),
   )
+  return members.map((member) => member.id)
 }
 
 describe('findOrganizationProjectMatchEvidence', () => {
@@ -161,6 +162,82 @@ describe('findOrganizationProjectMatchEvidence', () => {
       { title: 'senior software engineer', roles: 2 },
       { title: 'staff software engineer', roles: 1 },
     ])
+  })
+
+  test('adds roles without a source to the ones whose source is called unknown', async ({ qx }) => {
+    const { project } = await createHashgraphProject(qx)
+    const organizationId = await createOrganization(qx, 'Hashgraph')
+    await addRoles(qx, organizationId, [{ source: null }, { source: null }, { source: 'unknown' }])
+
+    const evidence = await findOrganizationProjectMatchEvidence(qx, {
+      organizationId,
+      segmentId: project.id,
+    })
+
+    expect(evidence?.organization).toMatchObject({ roles: 3, rolesBySource: { unknown: 3 } })
+  })
+
+  test('leaves deleted roles out of every count', async ({ qx }) => {
+    const { project } = await createHashgraphProject(qx)
+    const organizationId = await createOrganization(qx, 'Hashgraph')
+    const [, deletedMemberId] = await addRoles(qx, organizationId, [
+      { title: 'Engineer' },
+      { title: 'Former Engineer' },
+    ])
+    await qx.result(
+      `
+      UPDATE "memberOrganizations"
+      SET "deletedAt" = NOW()
+      WHERE "organizationId" = $(organizationId) AND "memberId" = $(deletedMemberId)
+      `,
+      { organizationId, deletedMemberId },
+    )
+
+    const evidence = await findOrganizationProjectMatchEvidence(qx, {
+      organizationId,
+      segmentId: project.id,
+    })
+
+    expect(evidence?.organization).toMatchObject({
+      people: 1,
+      roles: 1,
+      commonTitles: [{ title: 'Engineer', roles: 1 }],
+    })
+  })
+
+  test('caps long text and treats blank text as missing', async ({ qx }) => {
+    const { project } = await createHashgraphProject(qx)
+    const organizationId = await createOrganization(qx, 'Hashgraph')
+    await qx.result(
+      `
+      UPDATE organizations
+      SET description = $(description), headline = '   '
+      WHERE id = $(organizationId)
+      `,
+      { organizationId, description: 'a'.repeat(1200) },
+    )
+    await addRoles(qx, organizationId, [{ title: 'b'.repeat(120) }])
+
+    const evidence = await findOrganizationProjectMatchEvidence(qx, {
+      organizationId,
+      segmentId: project.id,
+    })
+
+    expect(evidence?.organization.description).toHaveLength(1000)
+    expect(evidence?.organization.headline).toBeNull()
+    expect(evidence?.organization.commonTitles[0].title).toHaveLength(80)
+  })
+
+  test('returns nothing for a deleted organization', async ({ qx }) => {
+    const { project } = await createHashgraphProject(qx)
+    const organizationId = await createOrganization(qx, 'Hashgraph')
+    await qx.result(`UPDATE organizations SET "deletedAt" = NOW() WHERE id = $(organizationId)`, {
+      organizationId,
+    })
+
+    expect(
+      await findOrganizationProjectMatchEvidence(qx, { organizationId, segmentId: project.id }),
+    ).toBeNull()
   })
 
   test('reports an organization nobody works for', async ({ qx }) => {
