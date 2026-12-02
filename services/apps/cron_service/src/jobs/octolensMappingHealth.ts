@@ -1,6 +1,7 @@
 import type {
   IDeactivatedOctolensKeywordMapping,
   IOctolensMappingDiscoveryHealth,
+  IOctolensWorkspaceDiscoveryHealth,
 } from '@crowd/data-access-layer/src/octolens/health'
 import { Logger } from '@crowd/logging'
 import { SlackMessageSection, SlackPersona, escapeSlackText } from '@crowd/slack'
@@ -22,6 +23,10 @@ export const STALE_ALERTED_KEY = 'octolens-mapping-health:stale-alerted'
 
 const BACKFILL_COMMAND =
   'pnpm --filter @crowd/connectors-worker run script:backfill-octolens-mentions --'
+
+export function staleAlertedKey(workspace: string): string {
+  return `${STALE_ALERTED_KEY}:${workspace}`
+}
 
 const HOUR_MS = 60 * 60 * 1000
 const MINUTE_MS = 60 * 1000
@@ -46,7 +51,7 @@ export interface IOctolensMappingHealthDeps {
 
 export interface IOctolensMappingHealthResult {
   activeMappings: number
-  staleAlerted: boolean
+  staleAlerted: string[]
   deactivationsReported: number
   failures: number
 }
@@ -55,8 +60,8 @@ function hoursSince(from: Date, now: Date): number {
   return (now.getTime() - from.getTime()) / HOUR_MS
 }
 
-function isStale(health: IOctolensMappingDiscoveryHealth): boolean {
-  return hoursSince(health.lastDiscoveredAt, health.checkedAt) > STALE_AFTER_HOURS
+function isStale(workspace: IOctolensWorkspaceDiscoveryHealth, checkedAt: Date): boolean {
+  return hoursSince(workspace.lastDiscoveredAt, checkedAt) > STALE_AFTER_HOURS
 }
 
 export function isDeactivationBurst(deactivated: number, activeMappings: number): boolean {
@@ -112,26 +117,30 @@ export function formatName(name: string): string {
   return `\`${escapeSlackText(short.replace(/`/g, 'ˋ'))}\``
 }
 
-function buildStaleAlert(health: IOctolensMappingDiscoveryHealth): IOctolensMappingHealthAlert {
+function buildStaleAlert(
+  health: IOctolensWorkspaceDiscoveryHealth,
+  checkedAt: Date,
+): IOctolensMappingHealthAlert {
   return {
     persona: SlackPersona.WARNING_PROPAGATOR,
-    title: 'Octolens mapping discovery looks stale',
+    title: `Octolens mapping discovery looks stale for workspace ${health.workspace}`,
     sections: [
       {
         title: '',
         text: [
-          `Keyword-to-project mapping discovery has not written any mappings in over ${STALE_AFTER_HOURS} hours.`,
-          `Last write: ${formatUtc(health.lastDiscoveredAt)} (${Math.floor(hoursSince(health.lastDiscoveredAt, health.checkedAt))}h ago)`,
+          `Keyword-to-project mapping discovery has not written any mappings of Octolens workspace ${formatName(health.workspace)} in over ${STALE_AFTER_HOURS} hours.`,
+          `Last write: ${formatUtc(health.lastDiscoveredAt)} (${Math.floor(hoursSince(health.lastDiscoveredAt, checkedAt))}h ago)`,
           `Active mappings: ${health.activeMappings} across ${health.integrations} projects`,
           'Existing mappings keep routing mentions, but keywords added, moved or removed in ' +
             'Octolens are not picked up, and the mention poll skips mentions of new keywords.',
           'Check the `connectors-octolens-discovery` schedule and the connectors_worker logs: a ' +
             'failed run, an incomplete Octolens snapshot or a run that finds no mappings writes ' +
-            'nothing, and so does a workspace missing from `CROWD_OCTOLENS_API_KEYS`.',
-          `Once discovery writes again, recover the skipped mentions with \`${BACKFILL_COMMAND} --from ${health.lastDiscoveredAt.toISOString()}\`, ` +
+            'nothing for that workspace, and so does a rejected key or a workspace missing from ' +
+            '`CROWD_OCTOLENS_API_KEYS`. Other workspaces keep running.',
+          `Once discovery writes again, recover the skipped mentions with \`${BACKFILL_COMMAND} --workspace ${health.workspace} --from ${health.lastDiscoveredAt.toISOString()}\`, ` +
             'running it with `--dry-run` first. If it refuses because the date is not earlier ' +
             'than the current start date, the poll may already have read past some skipped mentions, ' +
-            `so re-fetch the keywords mapped since then with \`${BACKFILL_COMMAND} --keywords KEYWORD_ID,KEYWORD_ID\`.`,
+            `so re-fetch the keywords mapped since then with \`${BACKFILL_COMMAND} --workspace ${health.workspace} --keywords KEYWORD_ID,KEYWORD_ID\`.`,
         ].join('\n'),
       },
     ],
@@ -157,7 +166,7 @@ export function capLines(lines: string[], maxLines: number, maxChars: number): s
 
 function formatDeactivation(row: IDeactivatedOctolensKeywordMapping): string {
   return (
-    `• ${formatName(row.keyword)} (${row.keywordId}) → ` +
+    `• ${formatName(row.workspace)} · ${formatName(row.keyword)} (${row.keywordId}) → ` +
     `${formatName(row.segmentName)} (${formatName(row.segmentSlug)}), ` +
     `deactivated ${formatUtc(row.deactivatedAt)}` +
     (row.integrationDeleted ? ', project has no Octolens keywords left' : '') +
@@ -194,7 +203,7 @@ function buildDeactivationAlert(
             'reaching it. A keyword now mapped to another project goes there instead; any other ' +
             'keyword is skipped by the mention poll.',
           'Nothing is re-fetched automatically: once a skipped keyword is mapped again, re-fetch ' +
-            `its history with \`${BACKFILL_COMMAND} --keywords KEYWORD_ID,KEYWORD_ID\`, running ` +
+            `its history with \`${BACKFILL_COMMAND} --workspace WORKSPACE --keywords KEYWORD_ID,KEYWORD_ID\` (the workspace each line names), running ` +
             'it with `--dry-run` first.',
         ].join('\n'),
       },
@@ -244,26 +253,33 @@ async function reportDeactivations(
   await deps.setKey(DEACTIVATIONS_CURSOR_KEY, until.toISOString())
 }
 
+// One alert per workspace episode: a workspace whose key or snapshot breaks goes stale on its own.
 async function reportStaleness(
   deps: IOctolensMappingHealthDeps,
   health: IOctolensMappingDiscoveryHealth,
   result: IOctolensMappingHealthResult,
 ): Promise<void> {
-  if (!isStale(health)) {
-    return
-  }
-  const episode = health.lastDiscoveredAt.toISOString()
-  if ((await deps.getKey(STALE_ALERTED_KEY)) === episode) {
-    return
-  }
+  for (const workspace of health.workspaces) {
+    if (!isStale(workspace, health.checkedAt)) {
+      continue
+    }
+    const key = staleAlertedKey(workspace.workspace)
+    const episode = workspace.lastDiscoveredAt.toISOString()
+    if ((await deps.getKey(key)) === episode) {
+      continue
+    }
 
-  if (!(await deps.sendAlert(buildStaleAlert(health)))) {
-    result.failures++
-    deps.log.warn({ lastDiscoveredAt: episode }, 'octolens stale alert failed to send')
-    return
+    if (!(await deps.sendAlert(buildStaleAlert(workspace, health.checkedAt)))) {
+      result.failures++
+      deps.log.warn(
+        { workspace: workspace.workspace, lastDiscoveredAt: episode },
+        'octolens stale alert failed to send',
+      )
+      continue
+    }
+    await deps.setKey(key, episode, STALE_REMINDER_HOURS * 60 * 60)
+    result.staleAlerted.push(workspace.workspace)
   }
-  await deps.setKey(STALE_ALERTED_KEY, episode, STALE_REMINDER_HOURS * 60 * 60)
-  result.staleAlerted = true
 }
 
 async function runIsolated(
@@ -288,7 +304,7 @@ export async function runOctolensMappingHealthCheck(
   const health = await deps.getHealth()
   const result: IOctolensMappingHealthResult = {
     activeMappings: health?.activeMappings ?? 0,
-    staleAlerted: false,
+    staleAlerted: [],
     deactivationsReported: 0,
     failures: 0,
   }

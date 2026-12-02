@@ -9,26 +9,37 @@ const OCTOLENS_SUBPROJECT_INTEGRATION = `
   AND ${OWNS_NO_ACTIVE_SYNC_UNITS}
 `
 
+export interface IOctolensWorkspaceDiscoveryHealth {
+  workspace: string
+  activeMappings: number
+  integrations: number
+  lastDiscoveredAt: Date
+}
+
 export interface IOctolensMappingDiscoveryHealth {
   activeMappings: number
   integrations: number
   lastDiscoveredAt: Date
   checkedAt: Date
+  // Each workspace is discovered with its own key, so one can go stale while others are fine.
+  workspaces: IOctolensWorkspaceDiscoveryHealth[]
 }
 
-// Discovery stamps every mapping it keeps in one transaction, so the newest lastSeenAt is its last
-// complete run.
+// Discovery stamps every mapping it keeps in one transaction per workspace, so a workspace's
+// newest lastSeenAt is its last complete run.
 export async function getOctolensMappingDiscoveryHealth(
   qx: QueryExecutor,
 ): Promise<IOctolensMappingDiscoveryHealth | null> {
-  const row: {
+  const rows: {
+    workspace: string
     activeMappings: number
     integrations: number
-    lastDiscoveredAt: string | null
+    lastDiscoveredAt: string
     checkedAt: string
-  } = await qx.selectOne(
+  }[] = await qx.select(
     `
       SELECT
+        m.workspace,
         count(*)::int AS "activeMappings",
         count(DISTINCT m."integrationId")::int AS "integrations",
         max(m."lastSeenAt") AS "lastDiscoveredAt",
@@ -38,17 +49,38 @@ export async function getOctolensMappingDiscoveryHealth(
       WHERE m."deactivatedAt" IS NULL
         AND i."deletedAt" IS NULL
         AND ${OCTOLENS_SUBPROJECT_INTEGRATION}
+      GROUP BY m.workspace
+      ORDER BY m.workspace
     `,
     { platform: PlatformType.OCTOLENS },
   )
-  if (row.lastDiscoveredAt === null) {
+  if (rows.length === 0) {
     return null
   }
-  return {
+
+  const integrations: { integrations: number } = await qx.selectOne(
+    `
+      SELECT count(DISTINCT m."integrationId")::int AS "integrations"
+      FROM integration."octolensKeywordMappings" m
+      JOIN public.integrations i ON i.id = m."integrationId"
+      WHERE m."deactivatedAt" IS NULL
+        AND i."deletedAt" IS NULL
+        AND ${OCTOLENS_SUBPROJECT_INTEGRATION}
+    `,
+    { platform: PlatformType.OCTOLENS },
+  )
+  const workspaces = rows.map((row) => ({
+    workspace: row.workspace,
     activeMappings: row.activeMappings,
     integrations: row.integrations,
     lastDiscoveredAt: new Date(row.lastDiscoveredAt),
-    checkedAt: new Date(row.checkedAt),
+  }))
+  return {
+    activeMappings: workspaces.reduce((sum, w) => sum + w.activeMappings, 0),
+    integrations: integrations.integrations,
+    lastDiscoveredAt: new Date(Math.max(...workspaces.map((w) => w.lastDiscoveredAt.getTime()))),
+    checkedAt: new Date(rows[0].checkedAt),
+    workspaces,
   }
 }
 
