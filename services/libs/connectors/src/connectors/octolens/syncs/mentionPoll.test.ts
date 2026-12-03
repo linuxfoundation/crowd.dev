@@ -836,6 +836,36 @@ describe('runMentionPoll page cap', () => {
     }
   })
 
+  it('runs at most once per slot while workspaces take turns', async () => {
+    const keys = Object.fromEntries(
+      Array.from({ length: 21 }, (_, i) => [`ws-${String(i).padStart(2, '0')}`, 'k']),
+    )
+    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', JSON.stringify(keys))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(10 * 60 * 1000 + 1000))
+    try {
+      mockedFetchMentionsPage.mockResolvedValueOnce(page([], null))
+      const first = makeCtx({ watermark: { startDate: START } })
+      first.ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
+      expect(await runMentionPoll(first.ctx)).toEqual({ complete: true })
+      const committed = first.watermarks[first.watermarks.length - 1]
+      expect(committed).toMatchObject({ slot: 2 })
+
+      vi.setSystemTime(new Date(10 * 60 * 1000 + 200_000))
+      const second = makeCtx({ watermark: committed })
+      second.ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
+      expect(await runMentionPoll(second.ctx)).toEqual({
+        complete: false,
+        skipped: true,
+        nextRunAt: new Date(20 * 60 * 1000),
+      })
+      expect(mockedFetchMentionsPage).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('finishes a cycle that drains exactly on the 20th page', async () => {
     for (let i = 1; i < 20; i++) {
       mockedFetchMentionsPage.mockResolvedValueOnce(page([], `cursor-${i}`))
@@ -865,6 +895,7 @@ describe('octolensPageBudget', () => {
     expect(octolensPageBudget(['octolens-global'], 'octolens-global', 0)).toEqual({
       poll: 20,
       backfill: 8,
+      rotating: false,
     })
   })
 

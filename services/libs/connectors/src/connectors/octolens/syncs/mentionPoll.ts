@@ -20,6 +20,8 @@ const SLOT_MS = 5 * 60 * 1000
 export interface OctolensPageBudget {
   poll: number
   backfill: number
+  // Workspaces take turns by slot, so a unit may run at most once in its slot.
+  rotating: boolean
 }
 
 function pagesPerSlot(workspaceCount: number): number {
@@ -55,7 +57,7 @@ export function octolensPageBudget(
     1,
     Math.floor((share * MAX_BACKFILL_PAGES_PER_RUN) / MAX_PAGES_PER_SLOT),
   )
-  return { poll: share - backfill, backfill }
+  return { poll: share - backfill, backfill, rotating: groups > 1 }
 }
 
 export function nextOwnSlotStart(workspaces: string[], workspace: string, now: number): Date {
@@ -77,6 +79,8 @@ interface OctolensWatermark {
   pendingMaxTimestamp: string | null
   // Filled only by the manual backfill script; each keyword's whole history is re-fetched.
   backfill: KeywordBackfill[]
+  // The 5-minute slot the unit last ran in while workspaces take turns.
+  slot: number | null
 }
 
 function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
@@ -94,15 +98,19 @@ function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
           )
           .map(({ keywordId, cursor }) => ({ keywordId, cursor }))
       : [],
+    slot: Number.isInteger(raw?.slot) ? (raw?.slot as number) : null,
   }
 }
 
 export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<SyncOutcome> {
   const now = Date.now()
+  const slot = Math.floor(now / SLOT_MS)
   const workspaces = listOctolensWorkspaces()
   const budget = octolensPageBudget(workspaces, ctx.channel.channelId, now)
-  if (!budget) {
-    ctx.log.debug('octolens mention poll skipped: another workspace group has this slot')
+  const watermark = readWatermark(ctx.watermark)
+  // Cadence jitter can bring a quick run back within the same slot, which would spend it twice.
+  if (!budget || (budget.rotating && watermark.slot === slot)) {
+    ctx.log.debug("octolens mention poll skipped: not this workspace group's slot, or already run")
     return {
       complete: false,
       skipped: true,
@@ -114,7 +122,6 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
   assertCredentialKind(credential, 'octolens-token')
   const { token } = credential.data
 
-  const watermark = readWatermark(ctx.watermark)
   const backfill: KeywordBackfill[] = []
   for (const item of watermark.backfill) {
     if (await ctx.deps.resolveKeywordTarget(item.keywordId)) {
@@ -136,7 +143,11 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     ctx.commitWatermark({
       ...poll,
       backfill: backfill.map((item) => ({ ...item })),
+      ...(budget.rotating ? { slot } : {}),
     })
+  if (budget.rotating) {
+    await commit(watermark)
+  }
 
   const emitMentions = async (
     mentions: OctolensMention[],
