@@ -40,6 +40,23 @@
           </template>
           · {{ projectMatchSourceLabel(match.detectedBy) }}
         </p>
+        <div v-if="match.recommendation" class="flex flex-col gap-1 pt-1">
+          <div class="flex items-start gap-2">
+            <lf-badge
+              :type="projectMatchRecommendationBadge(match.recommendation)"
+              size="small"
+              class="!font-semibold shrink-0"
+            >
+              {{ projectMatchRecommendationLabel(match.recommendation) }}
+            </lf-badge>
+            <p v-if="match.recommendationReason" class="text-small text-gray-900 min-w-0 break-words">
+              {{ match.recommendationReason }}
+            </p>
+          </div>
+          <p v-if="evidenceFacts.length > 0" class="text-tiny text-gray-500 break-words">
+            {{ evidenceFacts.join(' · ') }}
+          </p>
+        </div>
       </div>
     </div>
     <slot name="action" />
@@ -54,7 +71,14 @@ import {
   projectMatchParentName,
   projectMatchSourceLabel,
 } from '@/modules/data-quality/config/project-match-labels';
+import {
+  projectMatchAnalyzedOn,
+  projectMatchEvidenceFacts,
+  projectMatchRecommendationBadge,
+  projectMatchRecommendationLabel,
+} from '@/modules/data-quality/config/project-match-recommendation';
 import LfAvatar from '@/ui-kit/avatar/Avatar.vue';
+import LfBadge from '@/ui-kit/badge/Badge.vue';
 import LfIcon from '@/ui-kit/icon/Icon.vue';
 import { formatNumberToCompact } from '@/utils/number';
 
@@ -68,6 +92,10 @@ const props = defineProps<{
 
 const parentName = computed(() => projectMatchParentName(props.match));
 const levelLabel = computed(() => projectMatchLevelLabel(props.match.segmentType).toLowerCase());
+const evidenceFacts = computed(() => [
+  ...projectMatchEvidenceFacts(props.match.recommendationEvidence),
+  ...[projectMatchAnalyzedOn(props.match.recommendedAt)].filter((fact): fact is string => !!fact),
+]);
 const description = computed(() => {
   const project = parentName.value
     ? `Same name as ${props.match.matchedSegmentName}, recorded on the LF ${levelLabel.value} ${parentName.value}`
