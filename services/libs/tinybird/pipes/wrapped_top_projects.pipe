@@ -5,6 +5,7 @@ DESCRIPTION >
     `growth` ranks by contribution growth vs 2025 among projects with at least 1000 contributions in 2025.
     - `limit`: Optional integer, defaults to 5.
     Response: `name`, `slug`, `logoUrl`, `value`, `previousValue`, ordered by `value` descending.
+    `previousValue` is the 2025 figure for the same measure, and NULL for `newContributors` (no 2025 equivalent is stored).
 
 NODE wrapped_top_projects_result
 SQL >
@@ -18,8 +19,9 @@ SQL >
         {% elif metric == 'growth' %} activityCount / prevActivityCount - 1
         {% else %} toFloat64(activityCount)
         {% end %} AS value,
-        {% if metric == 'contributors' %} toFloat64(prevContributorCount)
-        {% else %} toFloat64(prevActivityCount)
+        {% if metric == 'contributors' %} toNullable(toFloat64(prevContributorCount))
+        {% elif metric == 'newContributors' %} CAST(NULL AS Nullable(Float64))
+        {% else %} toNullable(toFloat64(prevActivityCount))
         {% end %} AS previousValue
     FROM wrapped_yearly_ds
     WHERE

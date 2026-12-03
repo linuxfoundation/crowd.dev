@@ -89,7 +89,7 @@ SQL >
 
 NODE wrapped_yearly_prs_merged
 DESCRIPTION >
-    Pull requests merged in 2026 per project
+    Pull requests merged in 2026 per project, from enabled repositories only (same filter as pull_requests_filtered)
 
 SQL >
     SELECT segmentId, uniq(id) AS prMergedCount
@@ -98,6 +98,7 @@ SQL >
         mergedAt >= '2026-01-01'
         AND mergedAt < '2027-01-01'
         AND segmentId IN (SELECT segmentId FROM wrapped_yearly_projects)
+        AND channel IN (SELECT channel FROM repos_to_channels)
     GROUP BY segmentId
 
 NODE wrapped_yearly_project_rows
