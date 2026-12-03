@@ -1,4 +1,7 @@
-import type { OrganizationProjectMatch } from '@crowd/data-access-layer/src/organizations'
+import type {
+  OrganizationProjectMatch,
+  PendingOrganizationProjectMatchCounts,
+} from '@crowd/data-access-layer/src/organizations'
 import { SlackMessageSection, escapeSlackText } from '@crowd/slack'
 
 export const MAX_LISTED_MATCHES = 10
@@ -13,7 +16,44 @@ export interface IProjectNameMatchesReminder {
 
 export interface IPendingProjectNameMatches {
   count: number
-  rows: Pick<OrganizationProjectMatch, 'displayName' | 'matchedSegmentName' | 'activityCount'>[]
+  rows: Pick<
+    OrganizationProjectMatch,
+    'displayName' | 'matchedSegmentName' | 'activityCount' | 'recommendation'
+  >[]
+  recommendations: PendingOrganizationProjectMatchCounts
+}
+
+const NOT_ANALYZED = 'not analyzed yet'
+
+const RECOMMENDATION_LABELS: Record<
+  NonNullable<OrganizationProjectMatch['recommendation']>,
+  string
+> = {
+  block: 'AI suggests: block affiliations',
+  keep: 'AI suggests: keep affiliations',
+  unsure: 'AI is unsure',
+}
+
+function recommendationLines(recommendations: PendingOrganizationProjectMatchCounts): string[] {
+  const lines = [
+    {
+      count: recommendations.block,
+      text: `• *Block affiliations* suggested: ${recommendations.block}. Nothing is blocked until someone confirms.`,
+    },
+    {
+      count: recommendations.keep,
+      text: `• *Keep affiliations* suggested: ${recommendations.keep}.`,
+    },
+    {
+      count: recommendations.unsure,
+      text: `• AI is unsure: ${recommendations.unsure}. Affiliations stay until someone decides.`,
+    },
+    {
+      count: recommendations.notAnalyzed,
+      text: `• Not analyzed yet: ${recommendations.notAnalyzed}.`,
+    },
+  ]
+  return lines.filter((line) => line.count > 0).map((line) => line.text)
 }
 
 function reviewLocation(frontendUrl?: string): string {
@@ -26,7 +66,10 @@ function matchLine(row: IPendingProjectNameMatches['rows'][number]): string {
   const project = escapeSlackText(row.matchedSegmentName)
   const activities =
     Number(row.activityCount) === 1 ? '1 activity' : `${row.activityCount} activities`
-  return `• *${company}* has the name of the LF project *${project}* (${activities})`
+  const recommendation = row.recommendation
+    ? RECOMMENDATION_LABELS[row.recommendation]
+    : NOT_ANALYZED
+  return `• *${company}* has the name of the LF project *${project}* (${activities}) · ${recommendation}`
 }
 
 export function buildProjectNameMatchesReminder(
@@ -40,6 +83,7 @@ export function buildProjectNameMatchesReminder(
   const listed = pending.rows.slice(0, MAX_LISTED_MATCHES)
   const notListed = pending.count - listed.length
   const lines = listed.map(matchLine)
+  const suggestions = recommendationLines(pending.recommendations)
   if (notListed > 0) {
     lines.push(`… and ${notListed} more`)
   }
@@ -60,6 +104,9 @@ export function buildProjectNameMatchesReminder(
           `Review them in ${reviewLocation(frontendUrl)}.`,
         ].join('\n'),
       },
+      ...(suggestions.length > 0
+        ? [{ title: 'What the AI suggests', text: suggestions.join('\n') }]
+        : []),
       ...(listed.length > 0 ? [{ title: 'Most active first', text: lines.join('\n') }] : []),
     ],
   }
