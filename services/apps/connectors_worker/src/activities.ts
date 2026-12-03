@@ -29,7 +29,11 @@ import {
   planGithubLifecycle,
   softDeleteIntegrationRepositories,
 } from './activities/githubLifecycleActivities'
-import { runOctolensDiscovery } from './activities/octolensDiscoveryActivities'
+import {
+  discoverOctolensWorkspace,
+  finishOctolensDiscovery,
+  prepareOctolensDiscovery,
+} from './activities/octolensDiscoveryActivities'
 import {
   reportSessionizeEventMatchingFailure,
   runSessionizeEventMatching,
@@ -61,7 +65,9 @@ export {
   planGithubLifecycle,
   recordSyncRunTimeout,
   reportSessionizeEventMatchingFailure,
-  runOctolensDiscovery,
+  discoverOctolensWorkspace,
+  finishOctolensDiscovery,
+  prepareOctolensDiscovery,
   runSessionizeEventMatching,
   softDeleteIntegrationRepositories,
   startRun,

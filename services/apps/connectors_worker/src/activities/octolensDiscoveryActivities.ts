@@ -34,11 +34,13 @@ const MENTION_POLL_SYNC_NAME = 'mentionPoll'
 
 export interface IOctolensWorkspaceDiscoveryResult extends OctolensMappingDiscoveryResult {
   workspace: string
-  error?: string
+  // Whether this workspace's mappings were written, so the run's soft-delete has something to do.
+  reconciled: boolean
 }
 
-export interface IOctolensDiscoveryRunResult {
-  workspaces: IOctolensWorkspaceDiscoveryResult[]
+export interface IOctolensDiscoveryPlan {
+  anchorId: string | null
+  workspaces: string[]
 }
 
 async function reconcileOctolensMappings(
@@ -133,12 +135,13 @@ async function pauseAllMentionPolls(qx: QueryExecutor): Promise<void> {
   }
 }
 
-async function discoverWorkspace(
-  qx: QueryExecutor,
+// One activity per workspace, so one hanging or failing workspace never holds up the others.
+export async function discoverOctolensWorkspace(
   anchorId: string,
   workspace: string,
-  onReconciled: () => void,
 ): Promise<IOctolensWorkspaceDiscoveryResult> {
+  const qx = dbStoreQx(svc.postgres.writer)
+  let reconciled = false
   const credential = await getCredential(qx, anchorId, workspace)
   assertCredentialKind(credential, 'octolens-token')
 
@@ -148,7 +151,7 @@ async function discoverWorkspace(
     resolveProjectSegmentId: (slug) => resolveOctolensProjectSegmentId(qx, slug),
     reconcileMappings: async (mappings) => {
       const deactivated = await reconcileOctolensMappings(qx, workspace, mappings)
-      onReconciled()
+      reconciled = true
       return deactivated
     },
   })
@@ -162,17 +165,15 @@ async function discoverWorkspace(
     )
   }
 
-  return { workspace, ...result }
+  return { workspace, ...result, reconciled }
 }
 
-// Each workspace is discovered with its own key and reconciled on its own: one failing (bad key,
-// Octolens down, incomplete snapshot) leaves every other workspace's mappings as they are.
-export async function runOctolensDiscovery(): Promise<IOctolensDiscoveryRunResult> {
+export async function prepareOctolensDiscovery(): Promise<IOctolensDiscoveryPlan> {
   const qx = dbStoreQx(svc.postgres.writer)
   if (!isOctolensCredentialConfigured()) {
     await pauseAllMentionPolls(qx)
     svc.log.info('octolens discovery skipped: CROWD_OCTOLENS_API_KEYS is not set')
-    return { workspaces: [] }
+    return { anchorId: null, workspaces: [] }
   }
 
   const workspaces = listOctolensWorkspaces()
@@ -181,38 +182,9 @@ export async function runOctolensDiscovery(): Promise<IOctolensDiscoveryRunResul
     svc.log.info({ anchorIntegrationId: anchor.id }, 'octolens discovery: created the anchor')
   }
   await ensureWorkspaceSyncUnits(qx, anchor.id, workspaces)
+  return { anchorId: anchor.id, workspaces }
+}
 
-  let reconciled = false
-  const results: IOctolensWorkspaceDiscoveryResult[] = []
-  const failures: unknown[] = []
-  for (const workspace of workspaces) {
-    try {
-      results.push(
-        await discoverWorkspace(qx, anchor.id, workspace, () => {
-          reconciled = true
-        }),
-      )
-    } catch (err) {
-      failures.push(err)
-      svc.log.error({ err, workspace }, 'octolens discovery: workspace failed, skipping it')
-      results.push({
-        workspace,
-        complete: false,
-        mappings: 0,
-        deactivated: 0,
-        error: err instanceof Error ? err.message : String(err),
-      })
-    }
-  }
-
-  if (reconciled) {
-    await softDeleteEmptyOctolensSubprojects(qx)
-  }
-
-  // Nothing worked at all: fail the run so Temporal shows it, as a single-workspace run always did.
-  if (failures.length === workspaces.length) {
-    throw failures[0]
-  }
-
-  return { workspaces: results }
+export async function finishOctolensDiscovery(): Promise<void> {
+  await softDeleteEmptyOctolensSubprojects(dbStoreQx(svc.postgres.writer))
 }
