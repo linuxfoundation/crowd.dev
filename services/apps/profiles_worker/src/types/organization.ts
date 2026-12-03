@@ -17,3 +17,14 @@ export interface FakeOrganizationAnalysisInput {
 }
 
 export type FakeOrganizationVerdict = 'fake' | 'genuine' | 'unsure'
+
+export interface OrganizationProjectMatchAnalysisInput {
+  matchId: string
+  organizationId: string
+  segmentId: string
+  matchedSegmentName: string
+}
+
+export interface AnalyzeOrganizationProjectMatchesInput {
+  limit?: number
+}

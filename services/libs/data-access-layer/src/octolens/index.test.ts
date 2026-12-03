@@ -5,6 +5,7 @@ import type { QueryExecutor } from '@crowd/database'
 import { withQx } from '@crowd/test-kit/db'
 
 import {
+  DEFAULT_OCTOLENS_WORKSPACE,
   deactivateOctolensKeywordMappingsNotSeenAcross,
   findOrCreateOctolensAnchorIntegration,
   findOrCreateOctolensSubprojectIntegration,
@@ -15,6 +16,8 @@ import {
 } from './index'
 
 const test = withQx(base)
+
+const WS = DEFAULT_OCTOLENS_WORKSPACE
 
 async function createIntegration(qx: QueryExecutor): Promise<string> {
   const id = generateUUIDv1()
@@ -105,6 +108,7 @@ describe('octolens keyword mappings', () => {
     const segmentId = await createSegment(qx)
 
     await upsertOctolensKeywordMapping(qx, {
+      workspace: WS,
       integrationId,
       segmentId,
       keywordId: 101,
@@ -129,6 +133,7 @@ describe('octolens keyword mappings', () => {
     const otherSegmentId = await createSegment(qx)
 
     await upsertOctolensKeywordMapping(qx, {
+      workspace: WS,
       integrationId,
       segmentId,
       keywordId: 5,
@@ -144,6 +149,7 @@ describe('octolens keyword mappings', () => {
     )
 
     await upsertOctolensKeywordMapping(qx, {
+      workspace: WS,
       integrationId,
       segmentId: otherSegmentId,
       keywordId: 5,
@@ -161,7 +167,7 @@ describe('octolens keyword mappings', () => {
   }) => {
     const integrationId = await createIntegration(qx)
     const segmentId = await createSegment(qx)
-    const data = { integrationId, segmentId, keywordId: 6, keyword: 'same' }
+    const data = { workspace: WS, integrationId, segmentId, keywordId: 6, keyword: 'same' }
 
     await upsertOctolensKeywordMapping(qx, data)
     await qx.result(
@@ -183,10 +189,14 @@ describe('octolens keyword mappings', () => {
   test('upsertOctolensKeywordMapping reactivates a deactivated mapping', async ({ qx }) => {
     const integrationId = await createIntegration(qx)
     const segmentId = await createSegment(qx)
-    const data = { integrationId, segmentId, keywordId: 7, keyword: 'back' }
+    const data = { workspace: WS, integrationId, segmentId, keywordId: 7, keyword: 'back' }
 
     await upsertOctolensKeywordMapping(qx, data)
-    await upsertOctolensKeywordMapping(qx, { ...data, keywordId: 8, keyword: 'other' })
+    await upsertOctolensKeywordMapping(qx, {
+      ...data,
+      keywordId: 8,
+      keyword: 'other',
+    })
     await deactivateMapping(qx, integrationId, 7)
     expect(await findActiveMapping(qx, integrationId, 7)).toBeNull()
 
@@ -381,6 +391,7 @@ describe('octolens subproject integrations', () => {
 
     const upsert = (integrationId: string, segmentId: string, keywordId: number) =>
       upsertOctolensKeywordMapping(qx, {
+        workspace: WS,
         integrationId,
         segmentId,
         keywordId,
@@ -409,9 +420,27 @@ describe('octolens subproject integrations', () => {
     expect(result).toHaveLength(3)
     expect(result).toEqual(
       expect.arrayContaining([
-        { keywordId: 1, keyword: 'kw-1', integrationId: integrationA, segmentId: segmentA },
-        { keywordId: 1, keyword: 'kw-1', integrationId: integrationB, segmentId: segmentB },
-        { keywordId: 2, keyword: 'kw-2', integrationId: integrationA, segmentId: segmentA },
+        {
+          workspace: WS,
+          keywordId: 1,
+          keyword: 'kw-1',
+          integrationId: integrationA,
+          segmentId: segmentA,
+        },
+        {
+          workspace: WS,
+          keywordId: 1,
+          keyword: 'kw-1',
+          integrationId: integrationB,
+          segmentId: segmentB,
+        },
+        {
+          workspace: WS,
+          keywordId: 2,
+          keyword: 'kw-2',
+          integrationId: integrationA,
+          segmentId: segmentA,
+        },
       ]),
     )
   })
@@ -437,6 +466,7 @@ describe('octolens subproject integrations', () => {
       [anchor, segmentA, 7],
     ] as const) {
       await upsertOctolensKeywordMapping(qx, {
+        workspace: WS,
         integrationId,
         segmentId,
         keywordId,
@@ -444,7 +474,7 @@ describe('octolens subproject integrations', () => {
       })
     }
 
-    const deactivated = await deactivateOctolensKeywordMappingsNotSeenAcross(qx, [
+    const deactivated = await deactivateOctolensKeywordMappingsNotSeenAcross(qx, WS, [
       { integrationId: integrationA, keywordId: 1 },
       { integrationId: integrationB, keywordId: 2 },
     ])
@@ -462,9 +492,15 @@ describe('octolens subproject integrations', () => {
   }) => {
     const segmentId = await createSegment(qx)
     const integrationId = await createPlatformIntegration(qx, { segmentId })
-    await upsertOctolensKeywordMapping(qx, { integrationId, segmentId, keywordId: 1, keyword: 'k' })
+    await upsertOctolensKeywordMapping(qx, {
+      workspace: WS,
+      integrationId,
+      segmentId,
+      keywordId: 1,
+      keyword: 'k',
+    })
 
-    expect(await deactivateOctolensKeywordMappingsNotSeenAcross(qx, [])).toBe(0)
+    expect(await deactivateOctolensKeywordMappingsNotSeenAcross(qx, WS, [])).toBe(0)
     expect(await findActiveMapping(qx, integrationId, 1)).not.toBeNull()
   })
 
@@ -478,18 +514,20 @@ describe('octolens subproject integrations', () => {
     const anchor = await createPlatformIntegration(qx, { segmentId: null })
     const github = await createPlatformIntegration(qx, { segmentId: segmentB, platform: 'github' })
     await upsertOctolensKeywordMapping(qx, {
+      workspace: WS,
       integrationId: withMappings,
       segmentId: segmentA,
       keywordId: 1,
       keyword: 'live',
     })
     await upsertOctolensKeywordMapping(qx, {
+      workspace: WS,
       integrationId: empty,
       segmentId: segmentB,
       keywordId: 2,
       keyword: 'gone',
     })
-    await deactivateOctolensKeywordMappingsNotSeenAcross(qx, [
+    await deactivateOctolensKeywordMappingsNotSeenAcross(qx, WS, [
       { integrationId: withMappings, keywordId: 1 },
     ])
 
@@ -550,6 +588,7 @@ describe('octolens subproject integrations', () => {
 
     for (const keywordId of [1, 2]) {
       await upsertOctolensKeywordMapping(qx, {
+        workspace: WS,
         integrationId: owner,
         segmentId,
         keywordId,
@@ -560,7 +599,7 @@ describe('octolens subproject integrations', () => {
     const other = await createPlatformIntegration(qx, { segmentId: await createSegment(qx) })
 
     const listed = await listActiveOctolensKeywordMappings(qx)
-    await deactivateOctolensKeywordMappingsNotSeenAcross(qx, [
+    await deactivateOctolensKeywordMappingsNotSeenAcross(qx, WS, [
       { integrationId: other, keywordId: 1 },
     ])
 
@@ -589,7 +628,7 @@ describe('reconcileOctolensKeywordMappings', () => {
     const ebpf = await createSegment(qx)
     const valkey = await createSegment(qx)
 
-    const outcome = await reconcileOctolensKeywordMappings(qx, [
+    const outcome = await reconcileOctolensKeywordMappings(qx, WS, [
       { keywordId: 1, keyword: 'ebpf', segmentId: ebpf },
       { keywordId: 2, keyword: 'cilium', segmentId: ebpf },
       { keywordId: 3, keyword: 'valkey', segmentId: valkey },
@@ -598,7 +637,7 @@ describe('reconcileOctolensKeywordMappings', () => {
     const ebpfIntegration = await liveIntegrationFor(qx, ebpf)
     const valkeyIntegration = await liveIntegrationFor(qx, valkey)
     expect(outcome.created.sort()).toEqual([ebpfIntegration, valkeyIntegration].sort())
-    expect(outcome).toMatchObject({ deactivated: 0, restored: [], softDeleted: [] })
+    expect(outcome).toMatchObject({ deactivated: 0, restored: [] })
     expect(await findActiveMapping(qx, ebpfIntegration as string, 2)).toMatchObject({
       segmentId: ebpf,
       keyword: 'cilium',
@@ -606,25 +645,26 @@ describe('reconcileOctolensKeywordMappings', () => {
     expect(await findActiveMapping(qx, valkeyIntegration as string, 3)).not.toBeNull()
   })
 
-  test('moves a keyword to its new subproject and soft-deletes the emptied integration', async ({
+  test('moves a keyword to its new subproject; the caller soft-deletes the emptied integration', async ({
     qx,
   }) => {
     const from = await createSegment(qx)
     const to = await createSegment(qx)
-    await reconcileOctolensKeywordMappings(qx, [{ keywordId: 1, keyword: 'ebpf', segmentId: from }])
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 1, keyword: 'ebpf', segmentId: from },
+    ])
     const fromIntegration = (await liveIntegrationFor(qx, from)) as string
 
-    const outcome = await reconcileOctolensKeywordMappings(qx, [
+    const outcome = await reconcileOctolensKeywordMappings(qx, WS, [
       { keywordId: 1, keyword: 'ebpf', segmentId: to },
     ])
 
     const toIntegration = (await liveIntegrationFor(qx, to)) as string
-    expect(outcome).toEqual({
-      deactivated: 1,
-      created: [toIntegration],
-      restored: [],
-      softDeleted: [fromIntegration],
-    })
+    expect(outcome).toEqual({ deactivated: 1, created: [toIntegration], restored: [] })
+    expect(await liveIntegrationFor(qx, from)).toBe(fromIntegration)
+    expect(await softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(qx)).toContain(
+      fromIntegration,
+    )
     expect(await findActiveMapping(qx, fromIntegration, 1)).toBeNull()
     expect(await findActiveMapping(qx, toIntegration, 1)).not.toBeNull()
     expect(await listActiveOctolensKeywordMappings(qx)).toContainEqual(
@@ -637,16 +677,17 @@ describe('reconcileOctolensKeywordMappings', () => {
   }) => {
     const segment = await createSegment(qx)
     const other = await createSegment(qx)
-    await reconcileOctolensKeywordMappings(qx, [
+    await reconcileOctolensKeywordMappings(qx, WS, [
       { keywordId: 1, keyword: 'ebpf', segmentId: segment },
     ])
     const original = (await liveIntegrationFor(qx, segment)) as string
-    await reconcileOctolensKeywordMappings(qx, [
+    await reconcileOctolensKeywordMappings(qx, WS, [
       { keywordId: 2, keyword: 'other', segmentId: other },
     ])
+    await softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(qx)
     expect(await liveIntegrationFor(qx, segment)).toBeNull()
 
-    const outcome = await reconcileOctolensKeywordMappings(qx, [
+    const outcome = await reconcileOctolensKeywordMappings(qx, WS, [
       { keywordId: 1, keyword: 'ebpf', segmentId: segment },
       { keywordId: 2, keyword: 'other', segmentId: other },
     ])
@@ -658,12 +699,14 @@ describe('reconcileOctolensKeywordMappings', () => {
 
   test('rolls back every write when a mapping fails partway through', async ({ qx }) => {
     const kept = await createSegment(qx)
-    await reconcileOctolensKeywordMappings(qx, [{ keywordId: 1, keyword: 'keep', segmentId: kept }])
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 1, keyword: 'keep', segmentId: kept },
+    ])
     const keptIntegration = (await liveIntegrationFor(qx, kept)) as string
     const added = await createSegment(qx)
 
     await expect(
-      reconcileOctolensKeywordMappings(qx, [
+      reconcileOctolensKeywordMappings(qx, WS, [
         { keywordId: 2, keyword: 'new', segmentId: added },
         { keywordId: 3, keyword: null as unknown as string, segmentId: added },
       ]),
@@ -672,5 +715,71 @@ describe('reconcileOctolensKeywordMappings', () => {
     expect(await liveIntegrationFor(qx, added)).toBeNull()
     expect(await findActiveMapping(qx, keptIntegration, 1)).not.toBeNull()
     expect(await liveIntegrationFor(qx, kept)).toBe(keptIntegration)
+  })
+
+  test("one workspace's reconcile never deactivates another workspace's mappings", async ({
+    qx,
+  }) => {
+    const lfProject = await createSegment(qx)
+    const cncfProject = await createSegment(qx)
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 1, keyword: 'lf', segmentId: lfProject },
+    ])
+
+    const outcome = await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 2, keyword: 'cncf', segmentId: cncfProject },
+    ])
+
+    expect(outcome.deactivated).toBe(0)
+    const lfIntegration = (await liveIntegrationFor(qx, lfProject)) as string
+    expect(await findActiveMapping(qx, lfIntegration, 1)).not.toBeNull()
+    expect(await listActiveOctolensKeywordMappings(qx, 'cncf')).toEqual([
+      expect.objectContaining({ workspace: 'cncf', keywordId: 2, segmentId: cncfProject }),
+    ])
+  })
+
+  test('the same keyword id maps independently in two workspaces', async ({ qx }) => {
+    const project = await createSegment(qx)
+    const other = await createSegment(qx)
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 7, keyword: 'lf-seven', segmentId: project },
+    ])
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 7, keyword: 'cncf-seven', segmentId: other },
+    ])
+
+    const mine = (await listActiveOctolensKeywordMappings(qx)).filter((m) => m.keywordId === 7)
+    expect(mine).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ workspace: WS, keyword: 'lf-seven', segmentId: project }),
+        expect.objectContaining({ workspace: 'cncf', keyword: 'cncf-seven', segmentId: other }),
+      ]),
+    )
+
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 8, keyword: 'cncf-eight', segmentId: other },
+    ])
+    const projectIntegration = (await liveIntegrationFor(qx, project)) as string
+    expect(await findActiveMapping(qx, projectIntegration, 7)).not.toBeNull()
+  })
+
+  test('a project mapped in another workspace survives the soft-delete', async ({ qx }) => {
+    const project = await createSegment(qx)
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 1, keyword: 'lf', segmentId: project },
+    ])
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 2, keyword: 'cncf', segmentId: project },
+    ])
+    const integration = (await liveIntegrationFor(qx, project)) as string
+
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 3, keyword: 'elsewhere', segmentId: await createSegment(qx) },
+    ])
+
+    expect(await softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(qx)).not.toContain(
+      integration,
+    )
+    expect(await liveIntegrationFor(qx, project)).toBe(integration)
   })
 })

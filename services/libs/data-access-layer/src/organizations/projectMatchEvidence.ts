@@ -26,6 +26,7 @@ export type OrganizationProjectMatchEvidence = {
   }
   project: {
     name: string
+    matchedName: string
     level: SegmentType
     foundation: string | null
     hasPccId: boolean
@@ -59,11 +60,24 @@ interface ProjectRow {
   description: string | null
 }
 
+function countRolesBySource(rows: RoleCountRow[]): Record<string, number> {
+  const counts = new Map<string, number>()
+  for (const { source, roles } of rows) {
+    const key = source ?? UNKNOWN_SOURCE
+    counts.set(key, (counts.get(key) ?? 0) + Number(roles))
+  }
+  return Object.fromEntries(counts)
+}
+
 // The evidence is stored on the match and returned by the review list: counts, domains and job
 // titles only, never a member's name, email or identifier.
 export async function findOrganizationProjectMatchEvidence(
   qx: QueryExecutor,
-  { organizationId, segmentId }: { organizationId: string; segmentId: string },
+  {
+    organizationId,
+    segmentId,
+    matchedSegmentName,
+  }: { organizationId: string; segmentId: string; matchedSegmentName?: string },
 ): Promise<OrganizationProjectMatchEvidence | null> {
   const [organization, project, domains, roleCounts, commonTitles] = await Promise.all([
     qx.selectOneOrNone(
@@ -161,13 +175,10 @@ export async function findOrganizationProjectMatchEvidence(
       verifiedDomains: domains.map(({ domain }) => domain),
       people: Number(totals?.people ?? 0),
       roles: Number(totals?.roles ?? 0),
-      rolesBySource: bySource.reduce<Record<string, number>>((counts, { source, roles }) => {
-        const key = source ?? UNKNOWN_SOURCE
-        return { ...counts, [key]: (counts[key] ?? 0) + Number(roles) }
-      }, {}),
+      rolesBySource: countRolesBySource(bySource),
       commonTitles: commonTitles.map(({ title, roles }) => ({ title, roles: Number(roles) })),
       activities: Number(organization.activities),
     },
-    project,
+    project: { ...project, matchedName: matchedSegmentName?.trim() || project.name },
   }
 }

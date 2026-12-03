@@ -129,7 +129,12 @@ export async function validateUnit(input: {
       repoSegment?.segmentId ?? resolveRunSegmentId(unit.integrationId, integration, manifest)
     const http = await createPlatformHttp(qx, unit.platform, unit.integrationId, log)
     const tinybird = new TinybirdClient()
-    const deps = manifest.createDeps?.({ qx, integrationId: unit.integrationId, segmentId })
+    const deps = manifest.createDeps?.({
+      qx,
+      integrationId: unit.integrationId,
+      segmentId,
+      channelId: unit.channelId,
+    })
 
     let written = 0
     const failures: IUnitValidationFailure[] = []

@@ -93,6 +93,9 @@ export interface DepsFactoryInput {
   qx: QueryExecutor
   integrationId: string
   segmentId: string | null
+  // The sync unit's channel: connectors with one unit per provider account (Octolens workspaces)
+  // scope their per-run lookups to it.
+  channelId: string
 }
 
 export type DepsFactory<TDeps> = (input: DepsFactoryInput) => TDeps

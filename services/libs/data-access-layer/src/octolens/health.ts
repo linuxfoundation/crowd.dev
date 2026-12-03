@@ -53,6 +53,7 @@ export async function getOctolensMappingDiscoveryHealth(
 }
 
 export interface IDeactivatedOctolensKeywordMapping {
+  workspace: string
   integrationId: string
   keywordId: number
   keyword: string
@@ -76,6 +77,7 @@ export async function listOctolensKeywordMappingsDeactivatedBetween(
   })[] = await qx.select(
     `
       SELECT
+        m.workspace,
         m."integrationId",
         m."keywordId",
         m.keyword,
@@ -93,7 +95,8 @@ export async function listOctolensKeywordMappingsDeactivatedBetween(
         FROM integration."octolensKeywordMappings" a
         JOIN public.integrations ai ON ai.id = a."integrationId"
         JOIN public.segments ms ON ms.id = a."segmentId"
-        WHERE a."keywordId" = m."keywordId"
+        WHERE a.workspace = m.workspace
+          AND a."keywordId" = m."keywordId"
           AND a."deactivatedAt" IS NULL
           AND ai."deletedAt" IS NULL
           AND ai.platform = $(platform)
@@ -109,7 +112,7 @@ export async function listOctolensKeywordMappingsDeactivatedBetween(
       WHERE m."deactivatedAt" > $(since)
         AND m."deactivatedAt" <= $(until)
         AND ${OCTOLENS_SUBPROJECT_INTEGRATION}
-      ORDER BY m."deactivatedAt", s.name, m.keyword, m."keywordId"
+      ORDER BY m."deactivatedAt", m.workspace, s.name, m.keyword, m."keywordId"
     `,
     { platform: PlatformType.OCTOLENS, since, until },
   )
