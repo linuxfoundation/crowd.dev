@@ -19,6 +19,7 @@ import {
 } from '@crowd/data-access-layer/src/connectors'
 import {
   findOrCreateOctolensAnchorIntegration,
+  listOctolensMentionPollUnits,
   reconcileOctolensKeywordMappings,
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
 } from '@crowd/data-access-layer/src/octolens'
@@ -117,6 +118,21 @@ async function ensureWorkspaceSyncUnits(
   }
 }
 
+// With no key left, every existing poll would fail on each run; pausing keeps their watermarks.
+// Looks units up instead of the anchor, so an environment that never had Octolens gets no anchor.
+async function pauseAllMentionPolls(qx: QueryExecutor): Promise<void> {
+  const anchorIds = new Set((await listOctolensMentionPollUnits(qx)).map((u) => u.integrationId))
+  for (const anchorId of anchorIds) {
+    const paused = await pauseSyncUnitsOutsideChannels(qx, anchorId, MENTION_POLL_SYNC_NAME, [])
+    if (paused.length > 0) {
+      svc.log.warn(
+        { workspaces: paused },
+        'octolens discovery: paused every mention poll, CROWD_OCTOLENS_API_KEYS has no workspace',
+      )
+    }
+  }
+}
+
 async function discoverWorkspace(
   qx: QueryExecutor,
   anchorId: string,
@@ -126,7 +142,6 @@ async function discoverWorkspace(
   const credential = await getCredential(qx, anchorId, workspace)
   assertCredentialKind(credential, 'octolens-token')
 
-  let reconciled = false
   const result = await runMappingDiscovery({
     token: credential.data.token,
     log: getChildLogger('octolensDiscovery', svc.log, { workspace }),
@@ -137,9 +152,6 @@ async function discoverWorkspace(
       return deactivated
     },
   })
-  if (reconciled) {
-    await softDeleteEmptyOctolensSubprojects(qx)
-  }
 
   // Discovery's own Octolens calls just succeeded with this key, so an auth dead-letter is stale.
   const revived = await reviveDeadLetteredSyncUnits(qx, anchorId, MENTION_POLL_SYNC_NAME, workspace)
@@ -156,15 +168,14 @@ async function discoverWorkspace(
 // Each workspace is discovered with its own key and reconciled on its own: one failing (bad key,
 // Octolens down, incomplete snapshot) leaves every other workspace's mappings as they are.
 export async function runOctolensDiscovery(): Promise<IOctolensDiscoveryRunResult> {
+  const qx = dbStoreQx(svc.postgres.writer)
   if (!isOctolensCredentialConfigured()) {
+    await pauseAllMentionPolls(qx)
     svc.log.info('octolens discovery skipped: CROWD_OCTOLENS_API_KEYS is not set')
     return { workspaces: [] }
   }
 
-  const qx = dbStoreQx(svc.postgres.writer)
   const workspaces = listOctolensWorkspaces()
-
-  // The anchor owns every workspace's mention poll; subproject integrations own none.
   const anchor = await findOrCreateOctolensAnchorIntegration(qx)
   if (anchor.created) {
     svc.log.info({ anchorIntegrationId: anchor.id }, 'octolens discovery: created the anchor')

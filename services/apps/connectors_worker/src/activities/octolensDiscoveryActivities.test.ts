@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   findOrCreateOctolensAnchorIntegration: vi.fn(),
   reconcileOctolensKeywordMappings: vi.fn(),
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings: vi.fn(),
+  listOctolensMentionPollUnits: vi.fn(),
   upsertSyncUnits: vi.fn(),
   reviveDeadLetteredSyncUnits: vi.fn(),
   pauseSyncUnitsOutsideChannels: vi.fn(),
@@ -42,6 +43,7 @@ vi.mock('@crowd/data-access-layer/src/octolens', () => ({
   reconcileOctolensKeywordMappings: mocks.reconcileOctolensKeywordMappings,
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings:
     mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
+  listOctolensMentionPollUnits: mocks.listOctolensMentionPollUnits,
 }))
 
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
@@ -202,12 +204,14 @@ describe('runOctolensDiscovery', () => {
     ).not.toHaveBeenCalled()
   })
 
-  it('does nothing at all when no Octolens key is configured', async () => {
+  it('creates nothing when no Octolens key is configured', async () => {
     mocks.isOctolensCredentialConfigured.mockReturnValue(false)
+    mocks.listOctolensMentionPollUnits.mockResolvedValue([])
 
     const result = await runOctolensDiscovery()
 
     expect(result).toEqual({ workspaces: [] })
+    expect(mocks.pauseSyncUnitsOutsideChannels).not.toHaveBeenCalled()
     expect(mocks.findOrCreateOctolensAnchorIntegration).not.toHaveBeenCalled()
     expect(mocks.upsertSyncUnits).not.toHaveBeenCalled()
     expect(mocks.runMappingDiscovery).not.toHaveBeenCalled()
@@ -222,5 +226,25 @@ describe('runOctolensDiscovery', () => {
     expect(
       mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
     ).not.toHaveBeenCalled()
+  })
+
+  it('pauses every existing mention poll when the last key is removed', async () => {
+    mocks.isOctolensCredentialConfigured.mockReturnValue(false)
+    mocks.listOctolensMentionPollUnits.mockResolvedValue([
+      { id: 'unit-lf', integrationId: 'anchor', channelId: 'octolens-global' },
+      { id: 'unit-cncf', integrationId: 'anchor', channelId: 'cncf' },
+    ])
+
+    await runOctolensDiscovery()
+
+    expect(mocks.pauseSyncUnitsOutsideChannels).toHaveBeenCalledTimes(1)
+    expect(mocks.pauseSyncUnitsOutsideChannels).toHaveBeenCalledWith(
+      expect.anything(),
+      'anchor',
+      'mentionPoll',
+      [],
+    )
+    expect(mocks.findOrCreateOctolensAnchorIntegration).not.toHaveBeenCalled()
+    expect(mocks.runMappingDiscovery).not.toHaveBeenCalled()
   })
 })

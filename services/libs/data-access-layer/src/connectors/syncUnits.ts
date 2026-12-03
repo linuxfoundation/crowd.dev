@@ -359,7 +359,6 @@ export async function pauseSyncUnitsOutsideChannels(
   return rows.map((r) => r.channelId)
 }
 
-// Reactivates paused units whose channel is configured again, to run right away.
 export async function resumePausedSyncUnitsInChannels(
   qx: QueryExecutor,
   integrationId: string,
