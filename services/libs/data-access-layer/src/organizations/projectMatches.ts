@@ -32,6 +32,11 @@ export interface OrganizationProjectMatch {
   recommendedAt: string | null
 }
 
+export type PendingOrganizationProjectMatchCounts = Record<
+  OrganizationProjectMatchRecommendation | 'notAnalyzed',
+  number
+>
+
 export interface OrganizationProjectMatchToAnalyze {
   id: string
   organizationId: string
@@ -209,6 +214,35 @@ export async function findOrganizationProjectMatches(
     offset,
     hasMore: offset + rows.length < count,
   }
+}
+
+export async function countPendingOrganizationProjectMatchesByRecommendation(
+  qx: QueryExecutor,
+): Promise<PendingOrganizationProjectMatchCounts> {
+  const rows: { recommendation: OrganizationProjectMatchRecommendation | null; count: string }[] =
+    await qx.select(
+      `
+      SELECT opm.recommendation, COUNT(*) AS count
+      FROM "organizationProjectMatches" opm
+      JOIN organizations o
+        ON o.id = opm."organizationId"
+       AND o."deletedAt" IS NULL
+       AND NOT o."isAffiliationBlocked"
+      WHERE opm.status = 'pending'
+      GROUP BY opm.recommendation
+      `,
+    )
+
+  const counts: PendingOrganizationProjectMatchCounts = {
+    block: 0,
+    keep: 0,
+    unsure: 0,
+    notAnalyzed: 0,
+  }
+  for (const row of rows) {
+    counts[row.recommendation ?? 'notAnalyzed'] = parseInt(row.count, 10)
+  }
+  return counts
 }
 
 export async function findOrganizationProjectMatchesWithoutRecommendation(
