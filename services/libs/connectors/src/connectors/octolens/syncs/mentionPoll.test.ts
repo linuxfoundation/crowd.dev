@@ -866,6 +866,27 @@ describe('runMentionPoll page cap', () => {
     }
   })
 
+  it('keeps the turn of a fresh rotating poll cancelled before its first fetch', async () => {
+    const keys = Object.fromEntries(
+      Array.from({ length: 21 }, (_, i) => [`ws-${String(i).padStart(2, '0')}`, 'k']),
+    )
+    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', JSON.stringify(keys))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(10 * 60 * 1000 + 1000))
+    try {
+      const { ctx, watermarks } = makeCtx({ watermark: null, hasRunBudget: () => false })
+      ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
+
+      await runMentionPoll(ctx)
+
+      expect(watermarks).toHaveLength(1)
+      expect(watermarks[0]).not.toHaveProperty('slot')
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('commits nothing for a rotating poll cancelled before its first fetch', async () => {
     const keys = Object.fromEntries(
       Array.from({ length: 21 }, (_, i) => [`ws-${String(i).padStart(2, '0')}`, 'k']),

@@ -139,11 +139,15 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
   // sync_run_summary's requestCount always reads 0 for octolens — logged separately below.
   let pagesFetched = 0
 
-  const commit = (poll: Pick<OctolensWatermark, 'startDate' | 'cursor' | 'pendingMaxTimestamp'>) =>
+  // The slot is only recorded with fetched progress, so a run that fetched nothing keeps its turn.
+  const commit = (
+    poll: Pick<OctolensWatermark, 'startDate' | 'cursor' | 'pendingMaxTimestamp'>,
+    usedSlot = true,
+  ) =>
     ctx.commitWatermark({
       ...poll,
       backfill: backfill.map((item) => ({ ...item })),
-      ...(budget.rotating ? { slot } : {}),
+      ...(budget.rotating && usedSlot ? { slot } : {}),
     })
 
   const emitMentions = async (
@@ -227,7 +231,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
 
   // Saved before any fetch, so a failed first run retries the same window instead of a later "now".
   if (!watermark.startDate) {
-    await commit({ startDate, cursor: null, pendingMaxTimestamp: null })
+    await commit({ startDate, cursor: null, pendingMaxTimestamp: null }, false)
   }
 
   const maxPollPages = budget.poll
