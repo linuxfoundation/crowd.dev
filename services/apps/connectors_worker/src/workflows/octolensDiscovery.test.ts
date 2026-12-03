@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   prepareOctolensDiscovery: vi.fn(),
   discoverOctolensWorkspace: vi.fn(),
   finishOctolensDiscovery: vi.fn(),
+  runOctolensDiscovery: vi.fn(),
+  patched: vi.fn(),
   log: { info: vi.fn(), warn: vi.fn() },
 }))
 
@@ -14,7 +16,9 @@ vi.mock('@temporalio/workflow', () => ({
     prepareOctolensDiscovery: mocks.prepareOctolensDiscovery,
     discoverOctolensWorkspace: mocks.discoverOctolensWorkspace,
     finishOctolensDiscovery: mocks.finishOctolensDiscovery,
+    runOctolensDiscovery: mocks.runOctolensDiscovery,
   }),
+  patched: mocks.patched,
   log: mocks.log,
   ApplicationFailure: {
     create: ({ message }: { message: string }) => new Error(message),
@@ -32,6 +36,7 @@ const ok = (workspace: string, reconciled = true) => ({
 describe('octolensDiscovery workflow', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.patched.mockReturnValue(true)
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-03T00:10:00Z'))
     mocks.prepareOctolensDiscovery.mockResolvedValue({
@@ -39,6 +44,15 @@ describe('octolensDiscovery workflow', () => {
       workspaces: ['cncf', 'lfai', 'octolens-global'],
     })
     mocks.discoverOctolensWorkspace.mockImplementation(async (_a: string, w: string) => ok(w))
+  })
+
+  it('replays the single legacy activity for runs started before the patch', async () => {
+    mocks.patched.mockReturnValue(false)
+
+    await octolensDiscovery()
+
+    expect(mocks.runOctolensDiscovery).toHaveBeenCalledTimes(1)
+    expect(mocks.prepareOctolensDiscovery).not.toHaveBeenCalled()
   })
 
   it('does nothing past prepare when no workspace is configured', async () => {
