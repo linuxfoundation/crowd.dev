@@ -400,22 +400,6 @@ export default class OrganizationService extends LoggerBase {
             ? await MergeActionsRepository.findById(payload.mergeActionId, this.options)
             : undefined
 
-          if (
-            mergeAction?.type === MergeActionType.ORG &&
-            mergeAction.primaryId === organizationId
-          ) {
-            await restoreAfterUnmerge(
-              optionsQx(repoOptions),
-              organizationId,
-              mergeAction.secondaryId,
-              secondaryOrganization.id,
-              {
-                survivor: payload.primary.displayName,
-                restored: secondaryOrganization.displayName,
-              },
-            )
-          }
-
           if (mergeAction) {
             if (mergeAction.unmergeBackup.secondary.memberOrganizations.length > 0) {
               for (const role of mergeAction.unmergeBackup.secondary.memberOrganizations) {
@@ -465,6 +449,20 @@ export default class OrganizationService extends LoggerBase {
             false,
             false,
           )
+
+          // After the update: it can still change the survivor's name, which the slug restore reads.
+          if (
+            mergeAction?.type === MergeActionType.ORG &&
+            mergeAction.primaryId === organizationId
+          ) {
+            await restoreAfterUnmerge(
+              optionsQx(repoOptions),
+              organizationId,
+              mergeAction.secondaryId,
+              secondaryOrganization.id,
+              mergeAction.createdAt,
+            )
+          }
 
           let primaryColumns = {}
           let secondaryColumns = {}
