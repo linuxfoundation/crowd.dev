@@ -233,6 +233,20 @@ describe('executeSync outcome scheduling', () => {
     expect(mocks.requestedRunAt).not.toHaveBeenCalled()
   })
 
+  it('only reschedules a skipped run, keeping its failure count and last error', async () => {
+    runReturning({ complete: false, skipped: true, nextRunAt: REQUESTED_NEXT_RUN_AT })
+
+    await executeSync(UNIT.id)
+
+    expect(mocks.requestedRunAt).toHaveBeenCalledWith(REQUESTED_NEXT_RUN_AT)
+    expect(mocks.rescheduleUnit).toHaveBeenCalledWith({}, UNIT.id, BOUNDED_REQUESTED_RUN_AT)
+    expect(mocks.recordRunSuccess).not.toHaveBeenCalled()
+    expect(mocks.log.info).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'skipped', nextRunAt: BOUNDED_REQUESTED_RUN_AT }),
+      'sync run summary',
+    )
+  })
+
   it('stops the unit when a complete outcome says the sync is finished', async () => {
     runReturning({ complete: true, finished: true, nextRunAt: REQUESTED_NEXT_RUN_AT })
 

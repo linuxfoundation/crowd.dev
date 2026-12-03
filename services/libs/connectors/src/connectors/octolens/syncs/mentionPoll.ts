@@ -21,6 +21,12 @@ export interface OctolensPageBudget {
 
 // Splits the slot's pages across workspaces; with more workspaces than the slot can give a poll and
 // a backfill page each, they take turns by slot, so the total never grows with the workspace count.
+export function nextOwnSlotStart(workspaces: string[], workspace: string, now: number): Date {
+  let slot = Math.floor(now / SLOT_MS) + 1
+  while (!octolensPageBudget(workspaces, workspace, slot * SLOT_MS)) slot++
+  return new Date(slot * SLOT_MS)
+}
+
 export function octolensPageBudget(
   workspaces: string[],
   workspace: string,
@@ -75,10 +81,16 @@ function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
 }
 
 export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<SyncOutcome> {
-  const budget = octolensPageBudget(listOctolensWorkspaces(), ctx.channel.channelId, Date.now())
+  const now = Date.now()
+  const workspaces = listOctolensWorkspaces()
+  const budget = octolensPageBudget(workspaces, ctx.channel.channelId, now)
   if (!budget) {
     ctx.log.debug('octolens mention poll skipped: another workspace group has this slot')
-    return { complete: true }
+    return {
+      complete: false,
+      skipped: true,
+      nextRunAt: nextOwnSlotStart(workspaces, ctx.channel.channelId, now),
+    }
   }
 
   const credential = await ctx.getCredential()

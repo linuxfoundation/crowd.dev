@@ -7,7 +7,7 @@ import type { Credential, SyncContext } from '../../../types'
 import type { OctolensDeps } from '../deps'
 import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention, OctolensMentionsPage } from '../mentionsClient'
-import { octolensPageBudget, runMentionPoll } from './mentionPoll'
+import { nextOwnSlotStart, octolensPageBudget, runMentionPoll } from './mentionPoll'
 
 vi.mock('../mentionsClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../mentionsClient')>()
@@ -813,6 +813,29 @@ describe('runMentionPoll page cap', () => {
     }
   })
 
+  it('skips without fetching when another workspace group has the slot', async () => {
+    const keys = Object.fromEntries(
+      Array.from({ length: 21 }, (_, i) => [`ws-${String(i).padStart(2, '0')}`, 'k']),
+    )
+    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', JSON.stringify(keys))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(5 * 60 * 1000 + 1000))
+    try {
+      const { ctx } = makeCtx({ watermark: { startDate: START } })
+      ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
+
+      expect(await runMentionPoll(ctx)).toEqual({
+        complete: false,
+        skipped: true,
+        nextRunAt: new Date(10 * 60 * 1000),
+      })
+      expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('finishes a cycle that drains exactly on the 20th page', async () => {
     for (let i = 1; i < 20; i++) {
       mockedFetchMentionsPage.mockResolvedValueOnce(page([], `cursor-${i}`))
@@ -859,6 +882,15 @@ describe('octolensPageBudget', () => {
       expect(served.size).toBe(count)
     },
   )
+
+  it('points a skipped workspace at the start of its next own slot', () => {
+    const workspaces = names(21)
+    const skipped = workspaces.find((w) => !octolensPageBudget(workspaces, w, 0)) as string
+    const next = nextOwnSlotStart(workspaces, skipped, 10_000)
+
+    expect(next.getTime()).toBe(SLOT)
+    expect(octolensPageBudget(workspaces, skipped, next.getTime())).not.toBeNull()
+  })
 
   it('gives every running workspace at least one poll and one backfill page', () => {
     const workspaces = names(21)

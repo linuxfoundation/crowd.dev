@@ -76,6 +76,9 @@ export interface SyncOutcome {
   // Both only meaningful with complete: true.
   nextRunAt?: Date
   finished?: boolean
+  // The sync did no work (not its turn): the unit is only rescheduled, at nextRunAt or its cadence,
+  // so its failure count and last error stay as they were.
+  skipped?: boolean
 }
 
 export interface SyncDefinition<TDeps = undefined> {
