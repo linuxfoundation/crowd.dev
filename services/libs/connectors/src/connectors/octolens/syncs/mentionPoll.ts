@@ -7,10 +7,8 @@ import type { OctolensActivity } from '../mapper'
 import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention } from '../mentionsClient'
 
-// Worst case per run is 20 + 8 = 28 pages, 336/hour at the 5-minute cadence before retries, against
-// Octolens's 500/hour budget; a regular cycle longer than the cap resumes next cadence. Whether
-// that budget is per key or per account is unconfirmed, so it is treated as shared: each
-// workspace's unit gets an equal share of the caps (discovery adds 3 requests/hour per workspace).
+// 28 pages/run = 336/hour against Octolens's 500/hour, which may be per account, not per key: each
+// workspace's unit gets an equal share; a cycle longer than its cap resumes next cadence.
 const MAX_POLL_PAGES_PER_RUN = 20
 const MAX_BACKFILL_PAGES_PER_RUN = 8
 
