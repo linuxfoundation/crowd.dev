@@ -866,6 +866,30 @@ describe('runMentionPoll page cap', () => {
     }
   })
 
+  it('commits nothing for a rotating poll cancelled before its first fetch', async () => {
+    const keys = Object.fromEntries(
+      Array.from({ length: 21 }, (_, i) => [`ws-${String(i).padStart(2, '0')}`, 'k']),
+    )
+    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', JSON.stringify(keys))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(10 * 60 * 1000 + 1000))
+    try {
+      const { ctx, watermarks } = makeCtx({
+        watermark: { startDate: START },
+        hasRunBudget: () => false,
+      })
+      ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
+
+      await runMentionPoll(ctx)
+
+      expect(watermarks).toEqual([])
+      expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('finishes a cycle that drains exactly on the 20th page', async () => {
     for (let i = 1; i < 20; i++) {
       mockedFetchMentionsPage.mockResolvedValueOnce(page([], `cursor-${i}`))

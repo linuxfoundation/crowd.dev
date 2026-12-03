@@ -145,9 +145,6 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
       backfill: backfill.map((item) => ({ ...item })),
       ...(budget.rotating ? { slot } : {}),
     })
-  if (budget.rotating) {
-    await commit(watermark)
-  }
 
   const emitMentions = async (
     mentions: OctolensMention[],
