@@ -96,7 +96,10 @@ describe('toProjectMatchRecommendation', () => {
     ['unsure', 'unsure'],
     [' Company ', 'keep'],
   ])('turns the verdict "%s" into the recommendation "%s"', (verdict, recommendation) => {
-    const answer = JSON.stringify({ reason: 'Board and community roles.', verdict })
+    const answer = JSON.stringify({
+      reason: 'Board and community roles.',
+      verdict,
+    })
 
     expect(toProjectMatchRecommendation(answer, communityEvidence)).toEqual({
       recommendation,
@@ -106,13 +109,68 @@ describe('toProjectMatchRecommendation', () => {
   })
 
   it('does not propose a block when many roles come from a company email', () => {
-    const answer = JSON.stringify({ reason: 'Same name as the foundation.', verdict: 'project' })
+    const answer = JSON.stringify({
+      reason: 'Same name as the foundation.',
+      verdict: 'project',
+    })
 
     const recommendation = toProjectMatchRecommendation(answer, evidence)
 
     expect(recommendation.recommendation).toBe('unsure')
     expect(recommendation.reason).toContain('89 of 140 roles come from a company email')
     expect(recommendation.reason).toContain('Same name as the foundation.')
+  })
+
+  it.each([
+    [0, '0 people'],
+    [1, '1 person'],
+    [4, '4 people'],
+  ])('does not propose a block for a record with %i people', (people, count) => {
+    const thinEvidence = {
+      ...communityEvidence,
+      organization: {
+        ...communityEvidence.organization,
+        people,
+        roles: people,
+        rolesBySource: { ui: people },
+      },
+    }
+    const answer = JSON.stringify({
+      reason: 'Board roles, no company domain.',
+      verdict: 'project',
+    })
+
+    const recommendation = toProjectMatchRecommendation(answer, thinEvidence)
+
+    expect(recommendation.recommendation).toBe('unsure')
+    expect(recommendation.reason).toContain(`the record has ${count}, too few`)
+    expect(recommendation.reason).toContain('Board roles, no company domain.')
+  })
+
+  it('proposes a block from five people up', () => {
+    const fivePeople = {
+      ...communityEvidence,
+      organization: { ...communityEvidence.organization, people: 5, roles: 5 },
+    }
+    const answer = JSON.stringify({
+      reason: 'Board roles, no company domain.',
+      verdict: 'project',
+    })
+
+    expect(toProjectMatchRecommendation(answer, fivePeople).recommendation).toBe('block')
+  })
+
+  it('still proposes to keep a small company', () => {
+    const smallCompany = {
+      ...communityEvidence,
+      organization: { ...communityEvidence.organization, people: 1, roles: 1 },
+    }
+    const answer = JSON.stringify({
+      reason: 'A Salesforce lead on a business domain.',
+      verdict: 'company',
+    })
+
+    expect(toProjectMatchRecommendation(answer, smallCompany).recommendation).toBe('keep')
   })
 
   it('still proposes to keep a company whose roles come from its email', () => {
@@ -170,7 +228,10 @@ describe('toProjectMatchRecommendation', () => {
   })
 
   it('cuts a very long reason', () => {
-    const answer = JSON.stringify({ reason: 'a'.repeat(2000), verdict: 'company' })
+    const answer = JSON.stringify({
+      reason: 'a'.repeat(2000),
+      verdict: 'company',
+    })
 
     expect(toProjectMatchRecommendation(answer, evidence).reason).toHaveLength(600)
   })
