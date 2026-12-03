@@ -580,6 +580,26 @@ describe('pauseSyncUnitsOutsideChannels / resumePausedSyncUnitsInChannels', () =
     ).toEqual(['cncf'])
     expect(await statusOf(qx, cncf)).toBe('active')
   })
+
+  test('resuming keeps the lock of a run still in flight', async ({ qx }) => {
+    const integrationId = await createIntegration(qx)
+    const unit = await createSyncUnit(qx, integrationId, {
+      channelId: 'cncf',
+      channelName: 'cncf',
+      syncName: 'mentionPoll',
+      status: 'paused',
+      lockedAt: '2026-12-03T09:00:00Z',
+    })
+
+    await resumePausedSyncUnitsInChannels(qx, integrationId, 'mentionPoll', ['cncf'])
+
+    const row = await qx.selectOne(
+      `SELECT status, "lockedAt" FROM integration.sync_units WHERE id = $(unit)`,
+      { unit },
+    )
+    expect(row.status).toBe('active')
+    expect(new Date(row.lockedAt).toISOString()).toBe('2026-12-03T09:00:00.000Z')
+  })
 })
 
 async function setClaimState(

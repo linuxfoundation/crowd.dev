@@ -359,6 +359,7 @@ export async function pauseSyncUnitsOutsideChannels(
   return rows.map((r) => r.channelId)
 }
 
+// Keeps lockedAt: a run started before the pause may still hold the watermark it will write back.
 export async function resumePausedSyncUnitsInChannels(
   qx: QueryExecutor,
   integrationId: string,
@@ -367,7 +368,7 @@ export async function resumePausedSyncUnitsInChannels(
 ): Promise<string[]> {
   const rows: { channelId: string }[] = await qx.select(
     `UPDATE integration.sync_units
-     SET status = 'active', "nextRunAt" = now(), "lockedAt" = NULL, "updatedAt" = now()
+     SET status = 'active', "nextRunAt" = now(), "updatedAt" = now()
      WHERE "integrationId" = $(integrationId)
        AND "syncName" = $(syncName)
        AND status = 'paused'
