@@ -88,9 +88,9 @@ class MergeActionsRepository {
                 where (identities ->> 'username' = :secondaryMemberIdentityValue or (identities ->> 'type' = :secondaryMemberIdentityType and identities ->> 'value' = :secondaryMemberIdentityValue))
                   and identities ->> 'platform' = :secondaryMemberIdentityPlatform
             )
-        -- An unmerge leaves the old merge action as merged, so after a re-merge both match; the newest
-        -- merge is the one in effect, and a failed one only counts when nothing merged.
-        order by (ma.state = 'merged') desc, ma."createdAt" desc;
+        -- Several merge actions can hold the identity; the latest merge (updatedAt, refreshed when a pair
+        -- is merged again) is in effect, and a failed one only counts when nothing merged.
+        order by (ma.state = 'merged') desc, ma."updatedAt" desc;
         `,
         {
           replacements: {
@@ -146,9 +146,9 @@ class MergeActionsRepository {
                 where (identities ->> 'name' = :secondaryOrgIdentityValue or (identities ->> 'type' = :secondaryOrgIdentityType and identities ->> 'value' = :secondaryOrgIdentityValue))
                   and identities ->> 'platform' = :secondaryOrgIdentityPlatform
             )
-        -- An unmerge leaves the old merge action as merged, so after a re-merge both match; the newest
-        -- merge is the one in effect, and a failed one only counts when nothing merged.
-        order by (ma.state = 'merged') desc, ma."createdAt" desc;
+        -- Several merge actions can hold the identity; the latest merge (updatedAt, refreshed when a pair
+        -- is merged again) is in effect, and a failed one only counts when nothing merged.
+        order by (ma.state = 'merged') desc, ma."updatedAt" desc;
         `,
         {
           replacements: {

@@ -194,9 +194,9 @@ export async function findMergeBackup(
                OR (identities ->> 'type' = $(type) AND identities ->> 'value' = $(value)))
           AND identities ->> 'platform' = $(platform)
       )
-    -- An unmerge leaves the old merge action as merged, so after a re-merge both match; the newest
-    -- merge is the one in effect, and a failed one only counts when nothing merged.
-    ORDER BY (ma.state = 'merged') DESC, ma."createdAt" DESC
+    -- Several merge actions can hold the identity; the latest merge (updatedAt, refreshed when a pair
+    -- is merged again) is in effect, and a failed one only counts when nothing merged.
+    ORDER BY (ma.state = 'merged') DESC, ma."updatedAt" DESC
     `,
     {
       primaryId,
