@@ -4,7 +4,7 @@ import type * as activities from '../activities/octolensDiscoveryActivities'
 import type { IOctolensWorkspaceDiscoveryResult } from '../activities/octolensDiscoveryActivities'
 
 // One retry only: a failed run (Octolens down, rate limited) is simply retried by the next hourly
-// run, and every request here counts against the shared Octolens budget.
+// run, and every request here counts against that workspace key's 500/hour budget.
 const activity = proxyActivities<typeof activities>({
   startToCloseTimeout: '5 minutes',
   retry: { maximumAttempts: 2, backoffCoefficient: 2 },

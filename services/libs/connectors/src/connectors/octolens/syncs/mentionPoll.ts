@@ -1,4 +1,3 @@
-import { listOctolensWorkspaces } from '../../../credentials'
 import { assertCredentialKind } from '../../../types'
 import type { SyncContext, SyncOutcome } from '../../../types'
 import type { OctolensDeps, OctolensKeywordTarget } from '../deps'
@@ -7,64 +6,10 @@ import type { OctolensActivity } from '../mapper'
 import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention } from '../mentionsClient'
 
-// Octolens's 500/hour may be per account, not per key. Discovery spends 3/hour per workspace and
-// polling gets the rest (minus retry headroom), at most 28 pages per 5-minute slot.
-const HOURLY_REQUEST_BUDGET = 450
-const DISCOVERY_REQUESTS_PER_WORKSPACE = 3
-const SLOTS_PER_HOUR = 12
-const MAX_PAGES_PER_SLOT = 28
+// Worst case per run is 20 + 8 = 28 pages, 336/hour at the 5-minute cadence before retries, against
+// each workspace key's own 500/hour; a cycle longer than 20 pages resumes next cadence.
+const MAX_POLL_PAGES_PER_RUN = 20
 const MAX_BACKFILL_PAGES_PER_RUN = 8
-const MIN_PAGES_PER_RUN = 2
-const SLOT_MS = 5 * 60 * 1000
-
-export interface OctolensPageBudget {
-  poll: number
-  backfill: number
-  // Workspaces take turns by slot, so a unit may run at most once in its slot.
-  rotating: boolean
-}
-
-function pagesPerSlot(workspaceCount: number): number {
-  const pages = Math.min(
-    MAX_PAGES_PER_SLOT,
-    Math.floor(
-      (HOURLY_REQUEST_BUDGET - DISCOVERY_REQUESTS_PER_WORKSPACE * workspaceCount) / SLOTS_PER_HOUR,
-    ),
-  )
-  if (pages < MIN_PAGES_PER_RUN) {
-    throw new Error(`${workspaceCount} octolens workspaces leave no request budget for polling`)
-  }
-  return pages
-}
-
-// Splits the slot's pages across workspaces; with more workspaces than the slot can give a poll and
-// a backfill page each, they take turns by slot, so the total never grows with the workspace count.
-export function octolensPageBudget(
-  workspaces: string[],
-  workspace: string,
-  now: number,
-): OctolensPageBudget | null {
-  const count = Math.max(1, workspaces.length)
-  const slotPages = pagesPerSlot(count)
-  const groups = Math.ceil(count / Math.floor(slotPages / MIN_PAGES_PER_RUN))
-  const index = Math.max(0, workspaces.indexOf(workspace))
-  if (Math.floor(now / SLOT_MS) % groups !== index % groups) {
-    return null
-  }
-
-  const share = Math.floor(slotPages / Math.ceil(count / groups))
-  const backfill = Math.max(
-    1,
-    Math.floor((share * MAX_BACKFILL_PAGES_PER_RUN) / MAX_PAGES_PER_SLOT),
-  )
-  return { poll: share - backfill, backfill, rotating: groups > 1 }
-}
-
-export function nextOwnSlotStart(workspaces: string[], workspace: string, now: number): Date {
-  let slot = Math.floor(now / SLOT_MS) + 1
-  while (!octolensPageBudget(workspaces, workspace, slot * SLOT_MS)) slot++
-  return new Date(slot * SLOT_MS)
-}
 
 interface KeywordBackfill {
   keywordId: number
@@ -79,8 +24,6 @@ interface OctolensWatermark {
   pendingMaxTimestamp: string | null
   // Filled only by the manual backfill script; each keyword's whole history is re-fetched.
   backfill: KeywordBackfill[]
-  // The 5-minute slot the unit last ran in while workspaces take turns.
-  slot: number | null
 }
 
 function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
@@ -98,30 +41,15 @@ function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
           )
           .map(({ keywordId, cursor }) => ({ keywordId, cursor }))
       : [],
-    slot: Number.isInteger(raw?.slot) ? (raw?.slot as number) : null,
   }
 }
 
 export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<SyncOutcome> {
-  const now = Date.now()
-  const slot = Math.floor(now / SLOT_MS)
-  const workspaces = listOctolensWorkspaces()
-  const budget = octolensPageBudget(workspaces, ctx.channel.channelId, now)
-  const watermark = readWatermark(ctx.watermark)
-  // Cadence jitter can bring a quick run back within the same slot, which would spend it twice.
-  if (!budget || (budget.rotating && watermark.slot === slot)) {
-    ctx.log.debug("octolens mention poll skipped: not this workspace group's slot, or already run")
-    return {
-      complete: false,
-      skipped: true,
-      nextRunAt: nextOwnSlotStart(workspaces, ctx.channel.channelId, now),
-    }
-  }
-
   const credential = await ctx.getCredential()
   assertCredentialKind(credential, 'octolens-token')
   const { token } = credential.data
 
+  const watermark = readWatermark(ctx.watermark)
   const backfill: KeywordBackfill[] = []
   for (const item of watermark.backfill) {
     if (await ctx.deps.resolveKeywordTarget(item.keywordId)) {
@@ -139,15 +67,10 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
   // sync_run_summary's requestCount always reads 0 for octolens — logged separately below.
   let pagesFetched = 0
 
-  // The slot is only recorded with fetched progress, so a run that fetched nothing keeps its turn.
-  const commit = (
-    poll: Pick<OctolensWatermark, 'startDate' | 'cursor' | 'pendingMaxTimestamp'>,
-    usedSlot = true,
-  ) =>
+  const commit = (poll: Pick<OctolensWatermark, 'startDate' | 'cursor' | 'pendingMaxTimestamp'>) =>
     ctx.commitWatermark({
       ...poll,
       backfill: backfill.map((item) => ({ ...item })),
-      ...(budget.rotating && usedSlot ? { slot } : {}),
     })
 
   const emitMentions = async (
@@ -231,14 +154,11 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
 
   // Saved before any fetch, so a failed first run retries the same window instead of a later "now".
   if (!watermark.startDate) {
-    await commit({ startDate, cursor: null, pendingMaxTimestamp: null }, false)
+    await commit({ startDate, cursor: null, pendingMaxTimestamp: null })
   }
 
-  const maxPollPages = budget.poll
-  const maxBackfillPages = budget.backfill
-
   let polled = false
-  while (pagesFetched < maxPollPages && ctx.hasRunBudget()) {
+  while (pagesFetched < MAX_POLL_PAGES_PER_RUN && ctx.hasRunBudget()) {
     const page = await fetchMentionsPage(token, { startDate, cursor })
     pagesFetched += 1
 
@@ -268,7 +188,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     })
   }
 
-  if (!polled && pagesFetched >= maxPollPages) {
+  if (!polled && pagesFetched >= MAX_POLL_PAGES_PER_RUN) {
     ctx.log.info(
       { pagesFetched },
       'octolens mention poll paused at the page cap until next cadence',
@@ -283,7 +203,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
   // Re-fetched mentions dedupe downstream by sourceId.
   const drained = { startDate: maxTimestampSeen, cursor: null, pendingMaxTimestamp: null }
   let backfillPages = 0
-  while (backfill.length > 0 && backfillPages < maxBackfillPages && ctx.hasRunBudget()) {
+  while (backfill.length > 0 && backfillPages < MAX_BACKFILL_PAGES_PER_RUN && ctx.hasRunBudget()) {
     const item = backfill[0]
     const page = await fetchMentionsPage(token, {
       keywordIds: [item.keywordId],

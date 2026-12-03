@@ -7,7 +7,7 @@ import type { Credential, SyncContext } from '../../../types'
 import type { OctolensDeps } from '../deps'
 import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention, OctolensMentionsPage } from '../mentionsClient'
-import { nextOwnSlotStart, octolensPageBudget, runMentionPoll } from './mentionPoll'
+import { runMentionPoll } from './mentionPoll'
 
 vi.mock('../mentionsClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../mentionsClient')>()
@@ -798,119 +798,6 @@ describe('runMentionPoll page cap', () => {
     })
   })
 
-  it('shares the slot budget across configured workspaces', async () => {
-    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', '{"octolens-global":"a","cncf":"b","lfai":"c"}')
-    try {
-      for (let i = 1; i <= 25; i++) {
-        mockedFetchMentionsPage.mockResolvedValueOnce(page([mention()], `cursor-${i}`))
-      }
-      const { ctx } = makeCtx({ watermark: { startDate: START } })
-
-      expect(await runMentionPoll(ctx)).toEqual({ complete: false, resumeAtCadence: true })
-      expect(mockedFetchMentionsPage).toHaveBeenCalledTimes(7)
-    } finally {
-      vi.unstubAllEnvs()
-    }
-  })
-
-  it('skips without fetching when another workspace group has the slot', async () => {
-    const keys = Object.fromEntries(
-      Array.from({ length: 21 }, (_, i) => [`ws-${String(i).padStart(2, '0')}`, 'k']),
-    )
-    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', JSON.stringify(keys))
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(5 * 60 * 1000 + 1000))
-    try {
-      const { ctx } = makeCtx({ watermark: { startDate: START } })
-      ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
-
-      expect(await runMentionPoll(ctx)).toEqual({
-        complete: false,
-        skipped: true,
-        nextRunAt: new Date(10 * 60 * 1000),
-      })
-      expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-      vi.unstubAllEnvs()
-    }
-  })
-
-  it('runs at most once per slot while workspaces take turns', async () => {
-    const keys = Object.fromEntries(
-      Array.from({ length: 21 }, (_, i) => [`ws-${String(i).padStart(2, '0')}`, 'k']),
-    )
-    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', JSON.stringify(keys))
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(10 * 60 * 1000 + 1000))
-    try {
-      mockedFetchMentionsPage.mockResolvedValueOnce(page([], null))
-      const first = makeCtx({ watermark: { startDate: START } })
-      first.ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
-      expect(await runMentionPoll(first.ctx)).toEqual({ complete: true })
-      const committed = first.watermarks[first.watermarks.length - 1]
-      expect(committed).toMatchObject({ slot: 2 })
-
-      vi.setSystemTime(new Date(10 * 60 * 1000 + 200_000))
-      const second = makeCtx({ watermark: committed })
-      second.ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
-      expect(await runMentionPoll(second.ctx)).toEqual({
-        complete: false,
-        skipped: true,
-        nextRunAt: new Date(20 * 60 * 1000),
-      })
-      expect(mockedFetchMentionsPage).toHaveBeenCalledTimes(1)
-    } finally {
-      vi.useRealTimers()
-      vi.unstubAllEnvs()
-    }
-  })
-
-  it('keeps the turn of a fresh rotating poll cancelled before its first fetch', async () => {
-    const keys = Object.fromEntries(
-      Array.from({ length: 21 }, (_, i) => [`ws-${String(i).padStart(2, '0')}`, 'k']),
-    )
-    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', JSON.stringify(keys))
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(10 * 60 * 1000 + 1000))
-    try {
-      const { ctx, watermarks } = makeCtx({ watermark: null, hasRunBudget: () => false })
-      ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
-
-      await runMentionPoll(ctx)
-
-      expect(watermarks).toHaveLength(1)
-      expect(watermarks[0]).not.toHaveProperty('slot')
-    } finally {
-      vi.useRealTimers()
-      vi.unstubAllEnvs()
-    }
-  })
-
-  it('commits nothing for a rotating poll cancelled before its first fetch', async () => {
-    const keys = Object.fromEntries(
-      Array.from({ length: 21 }, (_, i) => [`ws-${String(i).padStart(2, '0')}`, 'k']),
-    )
-    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', JSON.stringify(keys))
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(10 * 60 * 1000 + 1000))
-    try {
-      const { ctx, watermarks } = makeCtx({
-        watermark: { startDate: START },
-        hasRunBudget: () => false,
-      })
-      ctx.channel = { channelId: 'ws-00', channelName: 'ws-00' }
-
-      await runMentionPoll(ctx)
-
-      expect(watermarks).toEqual([])
-      expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-      vi.unstubAllEnvs()
-    }
-  })
-
   it('finishes a cycle that drains exactly on the 20th page', async () => {
     for (let i = 1; i < 20; i++) {
       mockedFetchMentionsPage.mockResolvedValueOnce(page([], `cursor-${i}`))
@@ -924,68 +811,5 @@ describe('runMentionPoll page cap', () => {
       startDate: '2026-10-12T08:00:00.000Z',
       cursor: null,
     })
-  })
-})
-
-describe('octolensPageBudget', () => {
-  const SLOT = 5 * 60 * 1000
-  const names = (n: number) =>
-    Array.from({ length: n }, (_, i) => `ws-${String(i).padStart(2, '0')}`)
-  const totalPages = (workspaces: string[], slot: number) =>
-    workspaces
-      .map((w) => octolensPageBudget(workspaces, w, slot * SLOT))
-      .reduce((sum, b) => sum + (b ? b.poll + b.backfill : 0), 0)
-
-  it('gives a single workspace the full 20 poll and 8 backfill pages', () => {
-    expect(octolensPageBudget(['octolens-global'], 'octolens-global', 0)).toEqual({
-      poll: 20,
-      backfill: 8,
-      rotating: false,
-    })
-  })
-
-  it.each([1, 3, 14, 15, 21, 40, 56, 100, 140])(
-    'keeps polling plus discovery under 450 requests/hour with %i workspaces, and every workspace gets turns',
-    (count) => {
-      const workspaces = names(count)
-      const served = new Set<string>()
-      const perSlot: number[] = []
-      for (let slot = 0; slot < 300; slot++) {
-        perSlot.push(totalPages(workspaces, slot))
-        workspaces
-          .filter((w) => octolensPageBudget(workspaces, w, slot * SLOT))
-          .forEach((w) => served.add(w))
-      }
-      const busiestHour = Math.max(
-        ...perSlot.slice(0, 289).map((_, i) => perSlot.slice(i, i + 12).reduce((a, b) => a + b, 0)),
-      )
-      expect(Math.max(...perSlot)).toBeLessThanOrEqual(28)
-      expect(busiestHour + 3 * count).toBeLessThanOrEqual(450)
-      expect(served.size).toBe(count)
-    },
-  )
-
-  it('refuses a workspace count that leaves no budget for polling', () => {
-    expect(() => octolensPageBudget(names(150), 'ws-00', 0)).toThrow(
-      '150 octolens workspaces leave no request budget for polling',
-    )
-  })
-
-  it('points a skipped workspace at the start of its next own slot', () => {
-    const workspaces = names(21)
-    const skipped = workspaces.find((w) => !octolensPageBudget(workspaces, w, 0)) as string
-    const next = nextOwnSlotStart(workspaces, skipped, 10_000)
-
-    expect(next.getTime()).toBe(SLOT)
-    expect(octolensPageBudget(workspaces, skipped, next.getTime())).not.toBeNull()
-  })
-
-  it('gives every running workspace at least one poll and one backfill page', () => {
-    const workspaces = names(21)
-    for (const w of workspaces) {
-      const budget = octolensPageBudget(workspaces, w, 0) ?? octolensPageBudget(workspaces, w, SLOT)
-      expect(budget?.poll).toBeGreaterThanOrEqual(1)
-      expect(budget?.backfill).toBeGreaterThanOrEqual(1)
-    }
   })
 })

@@ -264,14 +264,6 @@ export async function executeSync(unitId: string): Promise<void> {
       log.info(runSummary({ outcome: 'deferred', complete: false, nextRunAt }), 'sync run summary')
       return
     }
-    if (outcome.skipped) {
-      const nextRunAt = outcome.nextRunAt
-        ? requestedRunAt(outcome.nextRunAt)
-        : cadenceRunAt(sync.cadenceMinutes)
-      await rescheduleUnit(qx, unitId, nextRunAt)
-      log.info(runSummary({ outcome: 'skipped', complete: false, nextRunAt }), 'sync run summary')
-      return
-    }
     const runResult = {
       watermark: committedWatermark ?? {},
       emittedCount: emitter.emittedCount(),
