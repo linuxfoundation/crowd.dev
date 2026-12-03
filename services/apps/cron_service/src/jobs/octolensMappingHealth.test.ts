@@ -43,6 +43,7 @@ function deactivation(
   overrides: Partial<IDeactivatedOctolensKeywordMapping> = {},
 ): IDeactivatedOctolensKeywordMapping {
   return {
+    workspace: 'octolens-global',
     integrationId: 'int-1',
     keywordId,
     keyword: `keyword-${keywordId}`,

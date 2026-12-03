@@ -21,19 +21,29 @@ const qx = {} as QueryExecutor
 
 describe('createCredlyDeps', () => {
   it('throws when the integration has no segment', () => {
-    expect(() => createCredlyDeps({ qx, integrationId: 'anchor', segmentId: null })).toThrow(
-      'credly integration anchor has no segment',
-    )
+    expect(() =>
+      createCredlyDeps({ qx, integrationId: 'anchor', segmentId: null, channelId: 'c' }),
+    ).toThrow('credly integration anchor has no segment')
   })
 
   it('exposes the integration segment', () => {
-    const deps = createCredlyDeps({ qx, integrationId: 'int-k8s', segmentId: 'k8s' })
+    const deps = createCredlyDeps({
+      qx,
+      integrationId: 'int-k8s',
+      segmentId: 'k8s',
+      channelId: 'c',
+    })
     expect(deps.segmentId).toBe('k8s')
   })
 
   it('reads and writes the badge state through the table', async () => {
     vi.mocked(findCredlyBadges).mockResolvedValueOnce([])
-    const deps = createCredlyDeps({ qx, integrationId: 'int-k8s', segmentId: 'k8s' })
+    const deps = createCredlyDeps({
+      qx,
+      integrationId: 'int-k8s',
+      segmentId: 'k8s',
+      channelId: 'c',
+    })
 
     expect(await deps.findBadges(['b-1'])).toEqual([])
     await deps.saveBadges([])
@@ -45,7 +55,12 @@ describe('createCredlyDeps', () => {
   it('reads and marks due expiries through the table', async () => {
     vi.mocked(listDueCredlyExpiries).mockResolvedValueOnce([])
     vi.mocked(markCredlyExpiriesEmitted).mockResolvedValueOnce(2)
-    const deps = createCredlyDeps({ qx, integrationId: 'int-k8s', segmentId: 'k8s' })
+    const deps = createCredlyDeps({
+      qx,
+      integrationId: 'int-k8s',
+      segmentId: 'k8s',
+      channelId: 'c',
+    })
     const now = new Date('2026-10-28T12:00:00.000Z')
 
     expect(await deps.listDueExpiries(now, 10)).toEqual([])

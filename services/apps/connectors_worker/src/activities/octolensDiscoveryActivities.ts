@@ -5,6 +5,7 @@ import {
   isOctolensCredentialConfigured,
 } from '@crowd/connectors'
 import { resolveOctolensProjectSegmentId } from '@crowd/connectors/src/connectors/octolens/deps'
+import { OCTOLENS_GLOBAL_CHANNEL_ID } from '@crowd/connectors/src/connectors/octolens/discover'
 import { runMappingDiscovery } from '@crowd/connectors/src/connectors/octolens/mappingDiscovery'
 import type {
   OctolensKeywordMappingInput,
@@ -17,6 +18,7 @@ import {
 import {
   findOrCreateOctolensAnchorIntegration,
   reconcileOctolensKeywordMappings,
+  softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
 } from '@crowd/data-access-layer/src/octolens'
 import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
@@ -28,24 +30,30 @@ const MENTION_POLL_SYNC_NAME = 'mentionPoll'
 
 async function reconcileOctolensMappings(
   qx: QueryExecutor,
+  workspace: string,
   mappings: OctolensKeywordMappingInput[],
 ): Promise<number> {
-  const outcome = await reconcileOctolensKeywordMappings(qx, mappings)
+  const outcome = await reconcileOctolensKeywordMappings(qx, workspace, mappings)
 
   if (outcome.created.length > 0 || outcome.restored.length > 0) {
     svc.log.info(
-      { created: outcome.created, restored: outcome.restored },
+      { workspace, created: outcome.created, restored: outcome.restored },
       'octolens discovery: subproject integrations created or restored',
-    )
-  }
-  if (outcome.softDeleted.length > 0) {
-    svc.log.info(
-      { integrationIds: outcome.softDeleted },
-      'octolens discovery: soft-deleted subproject integrations with no active keywords',
     )
   }
 
   return outcome.deactivated
+}
+
+// Once per run, after every workspace reconciled: a project may be mapped from several workspaces.
+async function softDeleteEmptyOctolensSubprojects(qx: QueryExecutor): Promise<void> {
+  const softDeleted = await softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(qx)
+  if (softDeleted.length > 0) {
+    svc.log.info(
+      { integrationIds: softDeleted },
+      'octolens discovery: soft-deleted subproject integrations with no active keywords',
+    )
+  }
 }
 
 export async function runOctolensDiscovery(): Promise<OctolensMappingDiscoveryResult> {
@@ -79,12 +87,20 @@ export async function runOctolensDiscovery(): Promise<OctolensMappingDiscoveryRe
     'octolens discovery: ensured the mention poll sync unit (emitEnabled on insert)',
   )
 
+  let reconciled = false
   const result = await runMappingDiscovery({
     token: credential.data.token,
     log: svc.log,
     resolveProjectSegmentId: (slug) => resolveOctolensProjectSegmentId(qx, slug),
-    reconcileMappings: (mappings) => reconcileOctolensMappings(qx, mappings),
+    reconcileMappings: async (mappings) => {
+      const deactivated = await reconcileOctolensMappings(qx, OCTOLENS_GLOBAL_CHANNEL_ID, mappings)
+      reconciled = true
+      return deactivated
+    },
   })
+  if (reconciled) {
+    await softDeleteEmptyOctolensSubprojects(qx)
+  }
 
   // Discovery's own Octolens calls just succeeded with this token, so an auth dead-letter is stale.
   const revived = await reviveDeadLetteredSyncUnits(qx, anchor.id, MENTION_POLL_SYNC_NAME)

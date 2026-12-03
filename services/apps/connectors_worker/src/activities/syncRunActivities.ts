@@ -245,7 +245,12 @@ export async function executeSync(unitId: string): Promise<void> {
         }
         return resolvedCredential
       },
-      deps: manifest.createDeps?.({ qx, integrationId: unit.integrationId, segmentId }),
+      deps: manifest.createDeps?.({
+        qx,
+        integrationId: unit.integrationId,
+        segmentId,
+        channelId: unit.channelId,
+      }),
     }
 
     const outcome = await sync.run(ctx)
