@@ -258,12 +258,20 @@ export async function restoreAfterUnmerge(
   survivorOrganizationId: string,
   oldOrganizationId: string,
   restoredOrganizationId: string,
+  displayNames: { survivor: string | null; restored: string | null },
 ): Promise<number> {
   return qx.tx(async (tx) => {
-    const params = { survivorOrganizationId, oldOrganizationId, restoredOrganizationId }
+    const restoredBaseSlug = toBaseSlug(displayNames.restored, restoredOrganizationId)
+    const params = {
+      survivorOrganizationId,
+      oldOrganizationId,
+      restoredOrganizationId,
+      restoredBaseSlug,
+    }
     // An unmerge can overlap the merge workflow moving the same slugs: one of them waits.
     await lockOrganizationSlugs(tx, oldOrganizationId)
     await lockOrganizationSlugs(tx, restoredOrganizationId)
+    await lockOrganizationSlugs(tx, survivorOrganizationId)
 
     // The assigner may already have given the restored organization a fresh canonical slug.
     await tx.result(
@@ -314,6 +322,46 @@ export async function restoreAfterUnmerge(
       params,
     )
 
-    return fromSurvivor + fromOldId
+    // A merge before the hook where the survivor took the restored organization's name left that
+    // name's slugs with the survivor. Hand them back unless the survivor keeps the same name.
+    let fromName = 0
+    if (
+      fromSurvivor + fromOldId === 0 &&
+      toBaseSlug(displayNames.survivor, survivorOrganizationId) !== restoredBaseSlug
+    ) {
+      fromName = await tx.result(
+        `
+        UPDATE "organizationSlugs"
+        SET "organizationId" = $(restoredOrganizationId), "updatedAt" = ${RESTORED_AT}
+        WHERE "organizationId" = $(survivorOrganizationId)
+          AND "mergedFromOrganizationId" IS NULL
+          AND (slug = $(restoredBaseSlug) OR slug ~ ('^' || $(restoredBaseSlug) || '--[0-9]+$'))
+          AND NOT EXISTS (
+            SELECT 1 FROM "organizationSlugs" WHERE "organizationId" = $(restoredOrganizationId)
+          )
+        `,
+        params,
+      )
+
+      // The survivor's canonical slug comes along as canonical; otherwise the bare name becomes it.
+      if (fromName > 0) {
+        await tx.result(
+          `
+          UPDATE "organizationSlugs"
+          SET "isCanonical" = TRUE, "updatedAt" = ${RESTORED_AT}
+          WHERE "organizationId" = $(restoredOrganizationId)
+            AND slug = $(restoredBaseSlug)
+            AND NOT EXISTS (
+              SELECT 1
+              FROM "organizationSlugs"
+              WHERE "organizationId" = $(restoredOrganizationId) AND "isCanonical"
+            )
+          `,
+          params,
+        )
+      }
+    }
+
+    return fromSurvivor + fromOldId + fromName
   })
 }

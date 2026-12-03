@@ -409,6 +409,10 @@ export default class OrganizationService extends LoggerBase {
               organizationId,
               mergeAction.secondaryId,
               secondaryOrganization.id,
+              {
+                survivor: payload.primary.displayName,
+                restored: secondaryOrganization.displayName,
+              },
             )
           }
 
