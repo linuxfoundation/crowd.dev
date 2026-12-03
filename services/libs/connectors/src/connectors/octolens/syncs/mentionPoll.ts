@@ -45,9 +45,17 @@ function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
 }
 
 export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<SyncOutcome> {
-  // Polling before the workspace's first discovery would drop its mentions and move the watermark
-  // past them, so a new workspace waits, with its start date unset, until it has mappings.
+  // Polling before the workspace's first discovery would drop its mentions, so a new workspace only
+  // pins its start date and waits; its first real poll then covers the wait.
   if (!(await ctx.deps.hasMappings())) {
+    if (!readWatermark(ctx.watermark).startDate) {
+      await ctx.commitWatermark({
+        startDate: firstRunStartDate(),
+        cursor: null,
+        pendingMaxTimestamp: null,
+        backfill: [],
+      })
+    }
     ctx.log.info('octolens mention poll waiting: the workspace has no keyword mappings yet')
     return { complete: true }
   }

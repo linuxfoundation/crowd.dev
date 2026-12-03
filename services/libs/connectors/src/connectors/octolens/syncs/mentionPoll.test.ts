@@ -816,11 +816,25 @@ describe('runMentionPoll page cap', () => {
 })
 
 describe('runMentionPoll before the first discovery', () => {
-  it('neither fetches nor commits a watermark while the workspace has no mappings', async () => {
+  it('pins the start date without fetching while the workspace has no mappings', async () => {
     const { ctx, watermarks } = makeCtx({ watermark: null, hasMappings: async () => false })
 
     expect(await runMentionPoll(ctx)).toEqual({ complete: true })
     expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
+    expect(watermarks).toHaveLength(1)
+    expect(watermarks[0]).toMatchObject({ cursor: null, pendingMaxTimestamp: null, backfill: [] })
+    expect(typeof watermarks[0].startDate).toBe('string')
+  })
+
+  it('keeps an already pinned start date while still waiting', async () => {
+    const { ctx, watermarks } = makeCtx({
+      watermark: { startDate: '2026-12-01T00:00:00.000Z' },
+      hasMappings: async () => false,
+    })
+
+    await runMentionPoll(ctx)
+
     expect(watermarks).toEqual([])
+    expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
   })
 })
