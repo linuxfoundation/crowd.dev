@@ -48,8 +48,12 @@ export const projectMatchEvidenceFacts = (
     facts.push(plural(organization.people, 'person', 'people'));
   }
 
-  if (typeof organization.roles === 'number' && organization.roles > 0) {
-    const fromCompanyEmail = organization.rolesBySource?.[COMPANY_EMAIL_SOURCE] ?? 0;
+  if (
+    typeof organization.roles === 'number' &&
+    organization.roles > 0 &&
+    organization.rolesBySource
+  ) {
+    const fromCompanyEmail = organization.rolesBySource[COMPANY_EMAIL_SOURCE] ?? 0;
     facts.push(
       `${fromCompanyEmail} of ${plural(organization.roles, 'role', 'roles')} from a company email`,
     );

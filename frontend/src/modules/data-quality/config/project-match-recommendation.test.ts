@@ -67,6 +67,12 @@ describe('projectMatchEvidenceFacts', () => {
     ).toEqual(['47 people', '0 of 47 roles from a company email']);
   });
 
+  it('says nothing about company email roles when their sources were not gathered', () => {
+    expect(projectMatchEvidenceFacts({ organization: { people: 40, roles: 47 } })).toEqual([
+      '40 people',
+    ]);
+  });
+
   it('uses the singular for one person and one role', () => {
     expect(
       projectMatchEvidenceFacts({

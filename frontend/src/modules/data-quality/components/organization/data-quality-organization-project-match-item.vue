@@ -92,10 +92,12 @@ const props = defineProps<{
 
 const parentName = computed(() => projectMatchParentName(props.match));
 const levelLabel = computed(() => projectMatchLevelLabel(props.match.segmentType).toLowerCase());
-const evidenceFacts = computed(() => [
-  ...projectMatchEvidenceFacts(props.match.recommendationEvidence),
-  ...[projectMatchAnalyzedOn(props.match.recommendedAt)].filter((fact): fact is string => !!fact),
-]);
+const evidenceFacts = computed(() => {
+  const facts = projectMatchEvidenceFacts(props.match.recommendationEvidence);
+  const analyzedOn = projectMatchAnalyzedOn(props.match.recommendedAt);
+
+  return analyzedOn ? [...facts, analyzedOn] : facts;
+});
 const description = computed(() => {
   const project = parentName.value
     ? `Same name as ${props.match.matchedSegmentName}, recorded on the LF ${levelLabel.value} ${parentName.value}`
