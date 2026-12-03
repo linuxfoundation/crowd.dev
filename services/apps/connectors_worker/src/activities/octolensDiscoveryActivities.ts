@@ -197,14 +197,20 @@ export async function runOctolensDiscovery(): Promise<void> {
     return
   }
   let reconciled = false
+  const failures: unknown[] = []
   for (const workspace of workspaces) {
     try {
-      reconciled ||= (await discoverOctolensWorkspace(anchorId, workspace)).reconciled
+      const result = await discoverOctolensWorkspace(anchorId, workspace)
+      reconciled ||= result.reconciled
     } catch (err) {
+      failures.push(err)
       svc.log.error({ err, workspace }, 'octolens discovery: workspace failed, skipping it')
     }
   }
   if (reconciled) {
     await finishOctolensDiscovery()
+  }
+  if (failures.length === workspaces.length) {
+    throw failures[0]
   }
 }
