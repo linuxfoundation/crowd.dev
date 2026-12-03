@@ -868,20 +868,32 @@ describe('octolensPageBudget', () => {
     })
   })
 
-  it.each([1, 3, 14, 15, 21, 40, 100])(
-    'never spends more than 28 pages per slot with %i workspaces, and every workspace gets turns',
+  it.each([1, 3, 14, 15, 21, 40, 56, 100, 140])(
+    'keeps polling plus discovery under 450 requests/hour with %i workspaces, and every workspace gets turns',
     (count) => {
       const workspaces = names(count)
       const served = new Set<string>()
-      for (let slot = 0; slot < 12; slot++) {
-        expect(totalPages(workspaces, slot)).toBeLessThanOrEqual(28)
+      const perSlot: number[] = []
+      for (let slot = 0; slot < 300; slot++) {
+        perSlot.push(totalPages(workspaces, slot))
         workspaces
           .filter((w) => octolensPageBudget(workspaces, w, slot * SLOT))
           .forEach((w) => served.add(w))
       }
+      const busiestHour = Math.max(
+        ...perSlot.slice(0, 289).map((_, i) => perSlot.slice(i, i + 12).reduce((a, b) => a + b, 0)),
+      )
+      expect(Math.max(...perSlot)).toBeLessThanOrEqual(28)
+      expect(busiestHour + 3 * count).toBeLessThanOrEqual(450)
       expect(served.size).toBe(count)
     },
   )
+
+  it('refuses a workspace count that leaves no budget for polling', () => {
+    expect(() => octolensPageBudget(names(150), 'ws-00', 0)).toThrow(
+      '150 octolens workspaces leave no request budget for polling',
+    )
+  })
 
   it('points a skipped workspace at the start of its next own slot', () => {
     const workspaces = names(21)

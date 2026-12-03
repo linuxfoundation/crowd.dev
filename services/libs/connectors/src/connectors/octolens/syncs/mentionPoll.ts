@@ -7,8 +7,11 @@ import type { OctolensActivity } from '../mapper'
 import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention } from '../mentionsClient'
 
-// 28 pages per 5-minute slot across every workspace = 336/hour against Octolens's 500/hour, which
-// may be per account, not per key; discovery adds 3/hour per workspace.
+// Octolens's 500/hour may be per account, not per key. Discovery spends 3/hour per workspace and
+// polling gets the rest (minus retry headroom), at most 28 pages per 5-minute slot.
+const HOURLY_REQUEST_BUDGET = 450
+const DISCOVERY_REQUESTS_PER_WORKSPACE = 3
+const SLOTS_PER_HOUR = 12
 const MAX_PAGES_PER_SLOT = 28
 const MAX_BACKFILL_PAGES_PER_RUN = 8
 const MIN_PAGES_PER_RUN = 2
@@ -19,32 +22,46 @@ export interface OctolensPageBudget {
   backfill: number
 }
 
-// Splits the slot's pages across workspaces; with more workspaces than the slot can give a poll and
-// a backfill page each, they take turns by slot, so the total never grows with the workspace count.
-export function nextOwnSlotStart(workspaces: string[], workspace: string, now: number): Date {
-  let slot = Math.floor(now / SLOT_MS) + 1
-  while (!octolensPageBudget(workspaces, workspace, slot * SLOT_MS)) slot++
-  return new Date(slot * SLOT_MS)
+function pagesPerSlot(workspaceCount: number): number {
+  const pages = Math.min(
+    MAX_PAGES_PER_SLOT,
+    Math.floor(
+      (HOURLY_REQUEST_BUDGET - DISCOVERY_REQUESTS_PER_WORKSPACE * workspaceCount) / SLOTS_PER_HOUR,
+    ),
+  )
+  if (pages < MIN_PAGES_PER_RUN) {
+    throw new Error(`${workspaceCount} octolens workspaces leave no request budget for polling`)
+  }
+  return pages
 }
 
+// Splits the slot's pages across workspaces; with more workspaces than the slot can give a poll and
+// a backfill page each, they take turns by slot, so the total never grows with the workspace count.
 export function octolensPageBudget(
   workspaces: string[],
   workspace: string,
   now: number,
 ): OctolensPageBudget | null {
   const count = Math.max(1, workspaces.length)
-  const groups = Math.ceil(count / Math.floor(MAX_PAGES_PER_SLOT / MIN_PAGES_PER_RUN))
+  const slotPages = pagesPerSlot(count)
+  const groups = Math.ceil(count / Math.floor(slotPages / MIN_PAGES_PER_RUN))
   const index = Math.max(0, workspaces.indexOf(workspace))
   if (Math.floor(now / SLOT_MS) % groups !== index % groups) {
     return null
   }
 
-  const share = Math.floor(MAX_PAGES_PER_SLOT / Math.ceil(count / groups))
+  const share = Math.floor(slotPages / Math.ceil(count / groups))
   const backfill = Math.max(
     1,
     Math.floor((share * MAX_BACKFILL_PAGES_PER_RUN) / MAX_PAGES_PER_SLOT),
   )
   return { poll: share - backfill, backfill }
+}
+
+export function nextOwnSlotStart(workspaces: string[], workspace: string, now: number): Date {
+  let slot = Math.floor(now / SLOT_MS) + 1
+  while (!octolensPageBudget(workspaces, workspace, slot * SLOT_MS)) slot++
+  return new Date(slot * SLOT_MS)
 }
 
 interface KeywordBackfill {
