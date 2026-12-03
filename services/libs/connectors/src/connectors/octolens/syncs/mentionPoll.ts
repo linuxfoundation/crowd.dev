@@ -7,13 +7,38 @@ import type { OctolensActivity } from '../mapper'
 import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention } from '../mentionsClient'
 
-// 28 pages/run = 336/hour against Octolens's 500/hour, which may be per account, not per key: each
-// workspace's unit gets an equal share; a cycle longer than its cap resumes next cadence.
-const MAX_POLL_PAGES_PER_RUN = 20
+// 28 pages per 5-minute slot across every workspace = 336/hour against Octolens's 500/hour, which
+// may be per account, not per key; discovery adds 3/hour per workspace.
+const MAX_PAGES_PER_SLOT = 28
 const MAX_BACKFILL_PAGES_PER_RUN = 8
+const MIN_PAGES_PER_RUN = 2
+const SLOT_MS = 5 * 60 * 1000
 
-function sharedPageCap(totalPages: number): number {
-  return Math.max(1, Math.floor(totalPages / Math.max(1, listOctolensWorkspaces().length)))
+export interface OctolensPageBudget {
+  poll: number
+  backfill: number
+}
+
+// Splits the slot's pages across workspaces; with more workspaces than the slot can give a poll and
+// a backfill page each, they take turns by slot, so the total never grows with the workspace count.
+export function octolensPageBudget(
+  workspaces: string[],
+  workspace: string,
+  now: number,
+): OctolensPageBudget | null {
+  const count = Math.max(1, workspaces.length)
+  const groups = Math.ceil(count / Math.floor(MAX_PAGES_PER_SLOT / MIN_PAGES_PER_RUN))
+  const index = Math.max(0, workspaces.indexOf(workspace))
+  if (Math.floor(now / SLOT_MS) % groups !== index % groups) {
+    return null
+  }
+
+  const share = Math.floor(MAX_PAGES_PER_SLOT / Math.ceil(count / groups))
+  const backfill = Math.max(
+    1,
+    Math.floor((share * MAX_BACKFILL_PAGES_PER_RUN) / MAX_PAGES_PER_SLOT),
+  )
+  return { poll: share - backfill, backfill }
 }
 
 interface KeywordBackfill {
@@ -50,6 +75,12 @@ function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
 }
 
 export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<SyncOutcome> {
+  const budget = octolensPageBudget(listOctolensWorkspaces(), ctx.channel.channelId, Date.now())
+  if (!budget) {
+    ctx.log.debug('octolens mention poll skipped: another workspace group has this slot')
+    return { complete: true }
+  }
+
   const credential = await ctx.getCredential()
   assertCredentialKind(credential, 'octolens-token')
   const { token } = credential.data
@@ -162,8 +193,8 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     await commit({ startDate, cursor: null, pendingMaxTimestamp: null })
   }
 
-  const maxPollPages = sharedPageCap(MAX_POLL_PAGES_PER_RUN)
-  const maxBackfillPages = sharedPageCap(MAX_BACKFILL_PAGES_PER_RUN)
+  const maxPollPages = budget.poll
+  const maxBackfillPages = budget.backfill
 
   let polled = false
   while (pagesFetched < maxPollPages && ctx.hasRunBudget()) {

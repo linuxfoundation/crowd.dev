@@ -7,7 +7,7 @@ import type { Credential, SyncContext } from '../../../types'
 import type { OctolensDeps } from '../deps'
 import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention, OctolensMentionsPage } from '../mentionsClient'
-import { runMentionPoll } from './mentionPoll'
+import { octolensPageBudget, runMentionPoll } from './mentionPoll'
 
 vi.mock('../mentionsClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../mentionsClient')>()
@@ -798,7 +798,7 @@ describe('runMentionPoll page cap', () => {
     })
   })
 
-  it('splits the page caps evenly across configured workspaces', async () => {
+  it('shares the slot budget across configured workspaces', async () => {
     vi.stubEnv('CROWD_OCTOLENS_API_KEYS', '{"octolens-global":"a","cncf":"b","lfai":"c"}')
     try {
       for (let i = 1; i <= 25; i++) {
@@ -807,7 +807,7 @@ describe('runMentionPoll page cap', () => {
       const { ctx } = makeCtx({ watermark: { startDate: START } })
 
       expect(await runMentionPoll(ctx)).toEqual({ complete: false, resumeAtCadence: true })
-      expect(mockedFetchMentionsPage).toHaveBeenCalledTimes(6)
+      expect(mockedFetchMentionsPage).toHaveBeenCalledTimes(7)
     } finally {
       vi.unstubAllEnvs()
     }
@@ -826,5 +826,46 @@ describe('runMentionPoll page cap', () => {
       startDate: '2026-10-12T08:00:00.000Z',
       cursor: null,
     })
+  })
+})
+
+describe('octolensPageBudget', () => {
+  const SLOT = 5 * 60 * 1000
+  const names = (n: number) =>
+    Array.from({ length: n }, (_, i) => `ws-${String(i).padStart(2, '0')}`)
+  const totalPages = (workspaces: string[], slot: number) =>
+    workspaces
+      .map((w) => octolensPageBudget(workspaces, w, slot * SLOT))
+      .reduce((sum, b) => sum + (b ? b.poll + b.backfill : 0), 0)
+
+  it('gives a single workspace the full 20 poll and 8 backfill pages', () => {
+    expect(octolensPageBudget(['octolens-global'], 'octolens-global', 0)).toEqual({
+      poll: 20,
+      backfill: 8,
+    })
+  })
+
+  it.each([1, 3, 14, 15, 21, 40, 100])(
+    'never spends more than 28 pages per slot with %i workspaces, and every workspace gets turns',
+    (count) => {
+      const workspaces = names(count)
+      const served = new Set<string>()
+      for (let slot = 0; slot < 12; slot++) {
+        expect(totalPages(workspaces, slot)).toBeLessThanOrEqual(28)
+        workspaces
+          .filter((w) => octolensPageBudget(workspaces, w, slot * SLOT))
+          .forEach((w) => served.add(w))
+      }
+      expect(served.size).toBe(count)
+    },
+  )
+
+  it('gives every running workspace at least one poll and one backfill page', () => {
+    const workspaces = names(21)
+    for (const w of workspaces) {
+      const budget = octolensPageBudget(workspaces, w, 0) ?? octolensPageBudget(workspaces, w, SLOT)
+      expect(budget?.poll).toBeGreaterThanOrEqual(1)
+      expect(budget?.backfill).toBeGreaterThanOrEqual(1)
+    }
   })
 })
