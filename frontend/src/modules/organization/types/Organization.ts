@@ -18,6 +18,9 @@ export enum OrganizationSource {
   TNC = 'tnc',
   MEETINGS = 'meetings',
   COMMITTEES = 'committees',
+  LUMA = 'luma',
+  SCHED = 'sched',
+  SESSIONIZE = 'sessionize',
 }
 
 export enum OrganizationIdentityType {

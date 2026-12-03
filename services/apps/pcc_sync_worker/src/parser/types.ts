@@ -6,7 +6,7 @@
  */
 
 /**
- * Raw Parquet row from the PCC PROJECT_SPINE export.
+ * Raw Parquet row from the PCC project hierarchy export.
  *
  * One row is emitted per (leaf project, hierarchy level). A leaf project at
  * depth N produces N rows: hierarchy_level=1 is the leaf itself,
@@ -26,6 +26,11 @@ export interface PccParquetRow {
   MAPPED_PROJECT_NAME: string | null
   /** Slug of the ancestor at this hierarchy level. */
   MAPPED_PROJECT_SLUG: string | null
+  MAPPED_PROJECT_MODEL: string | null
+  MAPPED_PROJECT_DESCRIPTION?: string | null
+  MAPPED_PROJECT_LOGO?: string | null
+  MAPPED_PROJECT_STATUS?: string | null
+  MAPPED_PROJECT_ADMIN_CATEGORY?: string | null
   /** 1 = leaf, N = topmost ancestor. */
   HIERARCHY_LEVEL: number
   SEGMENT_ID: string | null
@@ -42,8 +47,28 @@ export interface CdpHierarchyTarget {
   subproject: string
 }
 
-/** Which depth-mapping rule was applied (effective depth 1–4). */
-export type MappingRule = 1 | 2 | 3 | 4
+export interface PccHierarchyNode {
+  pccProjectId: string
+  name: string
+  slug: string
+}
+
+export interface PccParentMetadata {
+  pccProjectId: string
+  name: string
+  /** Mapped to CDP segmentsStatus_type enum value, or null if unknown. */
+  status: string | null
+  maturity: string | null
+  description: string | null
+  logoUrl: string | null
+}
+
+/** `subprojects` goes from the project's own sub-project down to the leaf. */
+export interface CdpCreationTarget {
+  group: PccHierarchyNode
+  project: PccHierarchyNode
+  subprojects: PccHierarchyNode[]
+}
 
 /** Structured result after parsing and transforming a single Parquet row. */
 export interface ParsedPccProject {
@@ -56,11 +81,13 @@ export interface ParsedPccProject {
   maturity: string | null
   description: string | null
   logoUrl: string | null
-  /** segment_id from Snowflake ACTIVE_SEGMENTS JOIN — used for step-1 matching. */
-  segmentIdFromSnowflake: string | null
-  effectiveDepth: number
-  mappingRule: MappingRule
+  /** Distinct segment_ids from the Snowflake ACTIVE_SEGMENTS JOIN — step-1 matching needs exactly one. */
+  segmentIdsFromSnowflake: string[]
   cdpTarget: CdpHierarchyTarget
+  /** Null when a level the creation needs has no PCC id or slug in the export. */
+  creationTarget: CdpCreationTarget | null
+  /** Levels above the leaf, nearest first, each with its own PCC metadata. Empty for an export without it. */
+  parents: PccParentMetadata[]
 }
 
 export type ParseResult =
@@ -69,8 +96,8 @@ export type ParseResult =
       ok: false
       errorType: 'SCHEMA_MISMATCH'
       details: Record<string, unknown>
-      /** Present when the row had a valid PROJECT_ID (depth-range errors). Used for segment lookup. */
+      /** Present when the row had a valid PROJECT_ID. Used for segment lookup. */
       pccProjectId?: string
-      /** Present when the row had a valid SLUG (depth-range errors). Used for segment lookup. */
+      /** Present when the row had a valid SLUG. Used for segment lookup. */
       pccSlug?: string | null
     }

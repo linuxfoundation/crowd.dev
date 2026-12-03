@@ -5,7 +5,7 @@ import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import type { Logger } from '@crowd/logging'
 
 import type { EmitOverrides } from './emit'
-import type { ConnectorHttp, ResponseInterpreter } from './http/client'
+import type { ConnectorHttp, ResponseInterpreter, TokenApplier } from './http/client'
 import type { BudgetProbe, TokenMinter, TokenPool } from './pool/tokenPool'
 
 export interface Channel {
@@ -28,10 +28,20 @@ export interface CredlyOAuthClientCredentialData {
   organizationId: string
 }
 
+export interface SessionizeOrganizerAccountCredentialData {
+  username: string
+  password: string
+}
+
 export type Credential =
   | { platform: 'github'; kind: 'github-app'; data: GithubAppCredentialData }
   | { platform: 'octolens'; kind: 'octolens-token'; data: OctolensTokenCredentialData }
   | { platform: 'credly'; kind: 'credly-oauth-client'; data: CredlyOAuthClientCredentialData }
+  | {
+      platform: 'sessionize'
+      kind: 'sessionize-organizer-account'
+      data: SessionizeOrganizerAccountCredentialData
+    }
 
 export function assertCredentialKind<K extends Credential['kind']>(
   credential: Credential,
@@ -63,6 +73,9 @@ export interface SyncOutcome {
   complete: boolean
   // Only meaningful with complete: false; the next run then waits for the sync's normal cadence.
   resumeAtCadence?: boolean
+  // Both only meaningful with complete: true.
+  nextRunAt?: Date
+  finished?: boolean
 }
 
 export interface SyncDefinition<TDeps = undefined> {
@@ -80,6 +93,9 @@ export interface DepsFactoryInput {
   qx: QueryExecutor
   integrationId: string
   segmentId: string | null
+  // The sync unit's channel: connectors with one unit per provider account (Octolens workspaces)
+  // scope their per-run lookups to it.
+  channelId: string
 }
 
 export type DepsFactory<TDeps> = (input: DepsFactoryInput) => TDeps
@@ -113,6 +129,8 @@ interface ManifestBase<TDeps> {
   mintToken?: (credential: Credential) => TokenMinter
   probeBudget?: BudgetProbe
   runCostEstimate?: number
+  maxConcurrentRuns?: number
+  applyToken?: TokenApplier
   interpretResponse?: ResponseInterpreter
   // Every emit of every sync passes both segmentId and integrationId overrides, so the run may
   // belong to an integration with no segment (e.g. one org-wide poller fanning out to subprojects).

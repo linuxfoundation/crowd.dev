@@ -7,17 +7,22 @@
  *
  * Pure function — no DB access, no I/O.
  *
- * Mapping rules (effective_depth = max HIERARCHY_LEVEL - 1, stripping TLF root):
- *   Rule 1 (eff=1): group=level[1], project=level[1], subproject=level[1]
- *   Rule 2 (eff=2): group=level[2], project=level[1], subproject=level[1]
- *   Rule 3 (eff=3): group=level[3], project=level[2], subproject=level[1]
- *   Rule 4 (eff=4): group=level[3], project=level[2], subproject=level[1]  (level[4] intermediate dropped)
- *
- * Effective depth > 4: SCHEMA_MISMATCH — surfaced to pcc_projects_sync_errors.
+ * Mapping rules (HIERARCHY_LEVEL 1 is the leaf, the highest level is the top ancestor):
+ *   group      = top ancestor (The Linux Foundation for Community Projects); a Membership
+ *                project directly under The Linux Foundation is the group instead
+ *   project    = level just below the group, or the group when it is the leaf
+ *   subproject = leaf
  */
 import { SegmentStatus } from '@crowd/types'
 
-import type { MappingRule, ParseResult, PccParquetRow } from './types'
+import type {
+  CdpCreationTarget,
+  CdpHierarchyTarget,
+  ParseResult,
+  PccHierarchyNode,
+  PccParentMetadata,
+  PccParquetRow,
+} from './types'
 
 /**
  * PCC PROJECT_STATUS → CDP SegmentStatus enum.
@@ -31,6 +36,9 @@ const STATUS_MAP: Record<string, SegmentStatus> = {
   'Formation - On Hold': SegmentStatus.FORMATION,
   Prospect: SegmentStatus.PROSPECT,
 }
+
+const LINUX_FOUNDATION_PCC_PROJECT_ID = 'a0941000002wBz9AAE'
+const MEMBERSHIP_PROJECT_MODEL = 'membership'
 
 /**
  * Parquet serializes Snowflake NUMBER columns as fixed-width big-endian Buffers.
@@ -62,12 +70,19 @@ function trimOrNull(value: unknown): string | null {
   return s === '' ? null : s
 }
 
+function distinctSegmentIds(rawRows: Record<string, unknown>[]): string[] {
+  const segmentIds = rawRows
+    .map((row) => trimOrNull((row as Partial<PccParquetRow>).SEGMENT_ID))
+    .filter((segmentId): segmentId is string => segmentId !== null)
+  return [...new Set(segmentIds)]
+}
+
 /**
  * Parse and validate all raw Parquet rows for a single PCC leaf project.
  *
  * Each call receives all rows that share the same PROJECT_ID (one row per
- * hierarchy level from the PROJECT_SPINE JOIN). Returns ok=false with
- * SCHEMA_MISMATCH if the group is malformed or has an unsupported depth (> 4).
+ * hierarchy level of the export). Returns ok=false with
+ * SCHEMA_MISMATCH if the group is malformed or has no usable hierarchy rows.
  */
 export function parsePccRow(rawRows: Record<string, unknown>[]): ParseResult {
   if (rawRows.length === 0) {
@@ -95,18 +110,24 @@ export function parsePccRow(rawRows: Record<string, unknown>[]): ParseResult {
   }
 
   // Parse HIERARCHY_LEVEL for each row and sort ascending (level=1 is the leaf).
-  // Filter out rows with non-finite levels before sorting to avoid NaN in the comparator,
-  // which would violate the sort contract and produce unpredictable ordering.
+  // A null level parses to 0, so levels below 1 are dropped together with non-integer ones.
   const levelRows = rawRows
     .map((r) => {
       const row = r as Partial<PccParquetRow>
       return {
         level: parseParquetInt(row.HIERARCHY_LEVEL),
+        id: trimOrNull(row.MAPPED_PROJECT_ID),
+        model: trimOrNull(row.MAPPED_PROJECT_MODEL),
         name: trimOrNull(row.MAPPED_PROJECT_NAME),
         slug: trimOrNull(row.MAPPED_PROJECT_SLUG),
+        carriesMetadata: 'MAPPED_PROJECT_STATUS' in r,
+        status: mapStatus(row.MAPPED_PROJECT_STATUS),
+        maturity: trimOrNull(row.MAPPED_PROJECT_ADMIN_CATEGORY),
+        description: trimOrNull(row.MAPPED_PROJECT_DESCRIPTION),
+        logoUrl: trimOrNull(row.MAPPED_PROJECT_LOGO),
       }
     })
-    .filter((r) => Number.isFinite(r.level) && Number.isInteger(r.level))
+    .filter((r) => Number.isSafeInteger(r.level) && r.level >= 1)
     .sort((a, b) => a.level - b.level)
 
   if (levelRows.length === 0) {
@@ -120,58 +141,45 @@ export function parsePccRow(rawRows: Record<string, unknown>[]): ParseResult {
   }
 
   const maxLevel = levelRows[levelRows.length - 1].level
-  const effectiveDepth = maxLevel - 1
   // Slug of the leaf project itself (hierarchy_level=1 row). Select by level rather
   // than array position — if the level-1 row was filtered out, we want null, not an
   // ancestor's slug.
   const leafSlug = levelRows.find((r) => r.level === 1)?.slug ?? null
 
-  if (
-    !Number.isFinite(effectiveDepth) ||
-    !Number.isInteger(effectiveDepth) ||
-    effectiveDepth < 1 ||
-    effectiveDepth > 4
-  ) {
-    const depthReason =
-      !Number.isFinite(effectiveDepth) || !Number.isInteger(effectiveDepth)
-        ? 'invalid hierarchy level (non-finite or fractional depth)'
-        : effectiveDepth < 1
-          ? 'unexpected root node (maxHierarchyLevel≤1)'
-          : 'unsupported depth > 4'
-    return {
-      ok: false,
-      errorType: 'SCHEMA_MISMATCH',
-      pccProjectId: String(projectId),
-      pccSlug: leafSlug,
-      details: {
-        reason: depthReason,
-        maxLevel,
-        effectiveDepth,
-        projectId,
-        name,
-      },
-    }
-  }
-
-  // Build hierarchy_level → MAPPED_PROJECT_NAME lookup.
   const nameAt: Record<number, string | null> = {}
   for (const row of levelRows) {
     nameAt[row.level] = row.name
   }
 
-  const cdpTargetResult = buildCdpTarget(effectiveDepth as MappingRule, nameAt)
+  const groupLevel = isMembershipUnderLinuxFoundation(levelRows) ? maxLevel - 1 : maxLevel
+  const projectLevel = Math.max(groupLevel - 1, 1)
+  const cdpTargetResult = buildCdpTarget(groupLevel, projectLevel, nameAt)
   if (cdpTargetResult.ok === false) {
     return {
       ok: false,
       errorType: 'SCHEMA_MISMATCH',
       pccProjectId: String(projectId),
       pccSlug: leafSlug,
-      details: { reason: cdpTargetResult.reason, maxLevel, effectiveDepth, projectId, name },
+      details: { reason: cdpTargetResult.reason, maxLevel, projectId, name },
     }
   }
 
-  const rawStatus = trimOrNull(firstRaw.PROJECT_STATUS)
-  const mappedStatus = rawStatus ? (STATUS_MAP[rawStatus] ?? null) : null
+  const parents: PccParentMetadata[] = []
+  const parentLevelsSeen = new Set<number>()
+  for (const row of levelRows) {
+    if (parentLevelsSeen.has(row.level)) continue
+    if (row.level > 1 && row.carriesMetadata && row.id && row.name) {
+      parentLevelsSeen.add(row.level)
+      parents.push({
+        pccProjectId: row.id,
+        name: row.name,
+        status: row.status,
+        maturity: row.maturity,
+        description: row.description,
+        logoUrl: row.logoUrl,
+      })
+    }
+  }
 
   return {
     ok: true,
@@ -179,58 +187,74 @@ export function parsePccRow(rawRows: Record<string, unknown>[]): ParseResult {
       pccProjectId: projectId,
       pccSlug: leafSlug,
       name,
-      status: mappedStatus,
+      status: mapStatus(firstRaw.PROJECT_STATUS),
       maturity: trimOrNull(firstRaw.PROJECT_ADMIN_CATEGORY),
       description: trimOrNull(firstRaw.DESCRIPTION),
       logoUrl: trimOrNull(firstRaw.PROJECT_LOGO),
-      segmentIdFromSnowflake: trimOrNull(firstRaw.SEGMENT_ID),
-      effectiveDepth,
-      mappingRule: effectiveDepth as MappingRule,
+      segmentIdsFromSnowflake: distinctSegmentIds(rawRows),
       cdpTarget: cdpTargetResult.target,
+      creationTarget: buildCreationTarget(groupLevel, projectLevel, levelRows),
+      parents,
     },
   }
 }
 
+function mapStatus(value: unknown): SegmentStatus | null {
+  const rawStatus = trimOrNull(value)
+  return rawStatus ? (STATUS_MAP[rawStatus] ?? null) : null
+}
+
+function isMembershipUnderLinuxFoundation(
+  levelRowsFromLeaf: { level: number; id: string | null; model: string | null }[],
+): boolean {
+  const top = levelRowsFromLeaf[levelRowsFromLeaf.length - 1]
+  if (top.id !== LINUX_FOUNDATION_PCC_PROJECT_ID) return false
+  const belowTop = levelRowsFromLeaf.find((row) => row.level === top.level - 1)
+  return belowTop?.model?.toLowerCase().includes(MEMBERSHIP_PROJECT_MODEL) ?? false
+}
+
 function buildCdpTarget(
-  effectiveDepth: MappingRule,
+  groupLevel: number,
+  projectLevel: number,
   nameAt: Record<number, string | null>,
-):
-  | { ok: true; target: { group: string; project: string; subproject: string } }
-  | { ok: false; reason: string } {
-  switch (effectiveDepth) {
-    case 1: {
-      // TLF at level 2 (stripped), leaf at level 1 → all three CDP levels share the leaf.
-      const n1 = nameAt[1]
-      if (!n1) return { ok: false, reason: 'missing MAPPED_PROJECT_NAME at hierarchy_level=1' }
-      return { ok: true, target: { group: n1, project: n1, subproject: n1 } }
-    }
-    case 2: {
-      // TLF at level 3, group at level 2, leaf at level 1.
-      const n2 = nameAt[2]
-      const n1 = nameAt[1]
-      if (!n2) return { ok: false, reason: 'missing MAPPED_PROJECT_NAME at hierarchy_level=2' }
-      if (!n1) return { ok: false, reason: 'missing MAPPED_PROJECT_NAME at hierarchy_level=1' }
-      return { ok: true, target: { group: n2, project: n1, subproject: n1 } }
-    }
-    case 3: {
-      // TLF at level 4, group at level 3, project at level 2, leaf at level 1.
-      const n3 = nameAt[3]
-      const n2 = nameAt[2]
-      const n1 = nameAt[1]
-      if (!n3) return { ok: false, reason: 'missing MAPPED_PROJECT_NAME at hierarchy_level=3' }
-      if (!n2) return { ok: false, reason: 'missing MAPPED_PROJECT_NAME at hierarchy_level=2' }
-      if (!n1) return { ok: false, reason: 'missing MAPPED_PROJECT_NAME at hierarchy_level=1' }
-      return { ok: true, target: { group: n3, project: n2, subproject: n1 } }
-    }
-    case 4: {
-      // TLF at level 5, intermediate at level 4 (dropped), group at level 3, project at level 2, leaf at level 1.
-      const n3 = nameAt[3]
-      const n2 = nameAt[2]
-      const n1 = nameAt[1]
-      if (!n3) return { ok: false, reason: 'missing MAPPED_PROJECT_NAME at hierarchy_level=3' }
-      if (!n2) return { ok: false, reason: 'missing MAPPED_PROJECT_NAME at hierarchy_level=2' }
-      if (!n1) return { ok: false, reason: 'missing MAPPED_PROJECT_NAME at hierarchy_level=1' }
-      return { ok: true, target: { group: n3, project: n2, subproject: n1 } }
+): { ok: true; target: CdpHierarchyTarget } | { ok: false; reason: string } {
+  const group = nameAt[groupLevel]
+  const project = nameAt[projectLevel]
+  const subproject = nameAt[1]
+
+  if (!group) return missingNameAt(groupLevel)
+  if (!project) return missingNameAt(projectLevel)
+  if (!subproject) return missingNameAt(1)
+
+  return { ok: true, target: { group, project, subproject } }
+}
+
+function buildCreationTarget(
+  groupLevel: number,
+  projectLevel: number,
+  levelRows: { level: number; id: string | null; name: string | null; slug: string | null }[],
+): CdpCreationTarget | null {
+  const nodeAt = new Map<number, PccHierarchyNode>()
+  for (const row of levelRows) {
+    if (row.id && row.name && row.slug) {
+      nodeAt.set(row.level, { pccProjectId: row.id, name: row.name, slug: row.slug })
     }
   }
+
+  const group = nodeAt.get(groupLevel)
+  const project = nodeAt.get(projectLevel)
+  if (!group || !project) return null
+
+  const subprojects: PccHierarchyNode[] = []
+  for (let level = projectLevel; level >= 1; level--) {
+    const node = nodeAt.get(level)
+    if (!node) return null
+    subprojects.push(node)
+  }
+
+  return { group, project, subprojects }
+}
+
+function missingNameAt(level: number): { ok: false; reason: string } {
+  return { ok: false, reason: `missing MAPPED_PROJECT_NAME at hierarchy_level=${level}` }
 }
