@@ -591,14 +591,20 @@ describe('pauseSyncUnitsOutsideChannels / resumePausedSyncUnitsInChannels', () =
       lockedAt: '2026-12-03T09:00:00Z',
     })
 
+    await qx.result(
+      `UPDATE integration.sync_units SET "consecutiveFailures" = 5, "lastErrorClass" = 'provider.auth' WHERE id = $(unit)`,
+      { unit },
+    )
     await resumePausedSyncUnitsInChannels(qx, integrationId, 'mentionPoll', ['cncf'])
 
     const row = await qx.selectOne(
-      `SELECT status, "lockedAt" FROM integration.sync_units WHERE id = $(unit)`,
+      `SELECT status, "lockedAt", "consecutiveFailures", "lastErrorClass" FROM integration.sync_units WHERE id = $(unit)`,
       { unit },
     )
     expect(row.status).toBe('active')
     expect(new Date(row.lockedAt).toISOString()).toBe('2026-12-03T09:00:00.000Z')
+    expect(row.consecutiveFailures).toBe(0)
+    expect(row.lastErrorClass).toBeNull()
   })
 })
 

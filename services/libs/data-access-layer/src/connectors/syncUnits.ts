@@ -360,6 +360,7 @@ export async function pauseSyncUnitsOutsideChannels(
 }
 
 // Keeps lockedAt: a run started before the pause may still hold the watermark it will write back.
+// Clears failures: the channel's credential was just configured again, so old errors are stale.
 export async function resumePausedSyncUnitsInChannels(
   qx: QueryExecutor,
   integrationId: string,
@@ -368,7 +369,12 @@ export async function resumePausedSyncUnitsInChannels(
 ): Promise<string[]> {
   const rows: { channelId: string }[] = await qx.select(
     `UPDATE integration.sync_units
-     SET status = 'active', "nextRunAt" = now(), "updatedAt" = now()
+     SET status = 'active',
+         "consecutiveFailures" = 0,
+         "lastErrorClass" = NULL,
+         "lastErrorMessage" = NULL,
+         "nextRunAt" = now(),
+         "updatedAt" = now()
      WHERE "integrationId" = $(integrationId)
        AND "syncName" = $(syncName)
        AND status = 'paused'
