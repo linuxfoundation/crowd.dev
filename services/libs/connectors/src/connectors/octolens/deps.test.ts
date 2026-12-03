@@ -124,6 +124,25 @@ describe('createOctolensDeps', () => {
     expect(mockedListMappings).toHaveBeenCalledWith(qx, 'cncf')
   })
 
+  it('reports whether the workspace has any mapping yet', async () => {
+    const deps = createOctolensDeps({
+      qx,
+      integrationId: 'anchor',
+      segmentId: null,
+      channelId: CHANNEL,
+    })
+    expect(await deps.hasMappings()).toBe(true)
+
+    mockedListMappings.mockResolvedValue([])
+    const empty = createOctolensDeps({
+      qx,
+      integrationId: 'anchor',
+      segmentId: null,
+      channelId: 'new',
+    })
+    expect(await empty.hasMappings()).toBe(false)
+  })
+
   it('loads the mappings once per deps instance, not once per lookup', async () => {
     const deps = createOctolensDeps({
       qx,

@@ -45,6 +45,13 @@ function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
 }
 
 export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<SyncOutcome> {
+  // Polling before the workspace's first discovery would drop its mentions and move the watermark
+  // past them, so a new workspace waits, with its start date unset, until it has mappings.
+  if (!(await ctx.deps.hasMappings())) {
+    ctx.log.info('octolens mention poll waiting: the workspace has no keyword mappings yet')
+    return { complete: true }
+  }
+
   const credential = await ctx.getCredential()
   assertCredentialKind(credential, 'octolens-token')
   const { token } = credential.data

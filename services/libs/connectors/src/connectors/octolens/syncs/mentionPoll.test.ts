@@ -77,7 +77,7 @@ function makeCtx(
   }[] = []
   const watermarks: Record<string, unknown>[] = []
 
-  const { resolveKeywordTarget, ...ctxOverrides } = overrides
+  const { resolveKeywordTarget, hasMappings, ...ctxOverrides } = overrides
   const ctx: OctolensSyncContext = {
     channel: { channelId: 'octolens-global', channelName: 'octolens-global' },
     integrationId: 'integration-1',
@@ -100,6 +100,7 @@ function makeCtx(
     deps: {
       resolveKeywordTarget:
         resolveKeywordTarget ?? (async (keywordId) => target(`segment-${keywordId}`)),
+      hasMappings: hasMappings ?? (async () => true),
     },
     ...ctxOverrides,
   }
@@ -811,5 +812,15 @@ describe('runMentionPoll page cap', () => {
       startDate: '2026-10-12T08:00:00.000Z',
       cursor: null,
     })
+  })
+})
+
+describe('runMentionPoll before the first discovery', () => {
+  it('neither fetches nor commits a watermark while the workspace has no mappings', async () => {
+    const { ctx, watermarks } = makeCtx({ watermark: null, hasMappings: async () => false })
+
+    expect(await runMentionPoll(ctx)).toEqual({ complete: true })
+    expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
+    expect(watermarks).toEqual([])
   })
 })
