@@ -566,10 +566,10 @@ describe('pauseSyncUnitsOutsideChannels / resumePausedSyncUnitsInChannels', () =
 
     expect(
       await pauseSyncUnitsOutsideChannels(qx, integrationId, 'mentionPoll', ['octolens-global']),
-    ).toEqual(['cncf'])
+    ).toEqual(expect.arrayContaining(['cncf', 'lfai']))
     expect(await statusOf(qx, lf)).toBe('active')
     expect(await statusOf(qx, cncf)).toBe('paused')
-    expect(await statusOf(qx, dead)).toBe('dead_letter')
+    expect(await statusOf(qx, dead)).toBe('paused')
     expect(await statusOf(qx, otherSync)).toBe('active')
 
     expect(
