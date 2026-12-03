@@ -1,0 +1,211 @@
+DESCRIPTION >
+    Pre-computes the 2026 year-in-review ("Wrapped") totals: one row per Insights project, ranked
+    against every project active in 2026, plus one ecosystem row with members and organizations
+    counted once globally. Previous-year totals feed the growth comparison.
+    Runs daily at 05:50 UTC and replaces wrapped_yearly_ds. In tinybird.jobs_log (Dec 2026) the
+    xx:50 minutes were the quietest of 04:00-08:00 UTC: one running copy job, against a peak of four.
+
+NODE wrapped_yearly_projects
+DESCRIPTION >
+    All Insights projects
+
+SQL >
+    SELECT id, name, slug, segmentId, logoUrl, isLF
+    FROM insights_projects_populated_ds
+    GROUP BY id, name, slug, segmentId, logoUrl, isLF
+
+NODE wrapped_yearly_activity_types
+DESCRIPTION >
+    Code-contribution activity types, the default contribution set on Insights project pages
+
+SQL >
+    SELECT activityType, platform FROM activityTypes FINAL WHERE isCodeContribution = 1
+
+NODE wrapped_yearly_contributions
+DESCRIPTION >
+    Code contributions to Insights projects since 2025
+
+SQL >
+    SELECT
+        ar.segmentId AS segmentId,
+        ar.memberId AS memberId,
+        ar.organizationId AS organizationId,
+        ar.timestamp AS timestamp,
+        ar.type = 'authored-commit' AND ar.platform = 'git' AS isCommit,
+        ar.gitInsertions AS gitInsertions,
+        ar.gitDeletions AS gitDeletions
+    FROM activityRelations_deduplicated_cleaned_bucket_union ar
+    INNER JOIN
+        wrapped_yearly_activity_types at ON ar.type = at.activityType AND ar.platform = at.platform
+    WHERE
+        ar.timestamp >= '2025-01-01'
+        AND ar.timestamp < least(now(), toDateTime('2027-01-01'))
+        AND ar.segmentId IN (SELECT segmentId FROM wrapped_yearly_projects)
+
+NODE wrapped_yearly_first_contributions
+DESCRIPTION >
+    Each member's first-ever code contribution per project
+
+SQL >
+    SELECT ar.segmentId AS segmentId, ar.memberId AS memberId, min(ar.timestamp) AS firstContributionAt
+    FROM activityRelations_deduplicated_cleaned_bucket_union ar
+    INNER JOIN
+        wrapped_yearly_activity_types at ON ar.type = at.activityType AND ar.platform = at.platform
+    WHERE
+        ar.timestamp < least(now(), toDateTime('2027-01-01'))
+        AND ar.segmentId IN (SELECT segmentId FROM wrapped_yearly_projects)
+        AND ar.memberId != ''
+    GROUP BY ar.segmentId, ar.memberId
+
+NODE wrapped_yearly_project_metrics
+DESCRIPTION >
+    Per-project contribution totals for 2026 and 2025
+
+SQL >
+    SELECT
+        segmentId,
+        countIf(timestamp >= '2026-01-01') AS activityCount,
+        sumForEachIf(
+            arrayMap(i -> toUInt64(i = toMonth(timestamp)), range(1, 13)), timestamp >= '2026-01-01'
+        ) AS monthlyActivityCounts,
+        uniqIf(memberId, timestamp >= '2026-01-01' AND memberId != '') AS contributorCount,
+        uniqIf(organizationId, timestamp >= '2026-01-01' AND organizationId != '') AS organizationCount,
+        countIf(timestamp >= '2026-01-01' AND isCommit) AS commitCount,
+        sumIf(gitInsertions, timestamp >= '2026-01-01' AND isCommit) AS linesAdded,
+        sumIf(gitDeletions, timestamp >= '2026-01-01' AND isCommit) AS linesDeleted,
+        countIf(timestamp < '2026-01-01') AS prevActivityCount,
+        uniqIf(memberId, timestamp < '2026-01-01' AND memberId != '') AS prevContributorCount
+    FROM wrapped_yearly_contributions
+    GROUP BY segmentId
+
+NODE wrapped_yearly_project_new_contributors
+DESCRIPTION >
+    Members whose first-ever contribution to the project falls in 2026
+
+SQL >
+    SELECT segmentId, countIf(firstContributionAt >= '2026-01-01') AS newContributorCount
+    FROM wrapped_yearly_first_contributions
+    GROUP BY segmentId
+
+NODE wrapped_yearly_prs_merged
+DESCRIPTION >
+    Pull requests merged in 2026 per project, from enabled repositories only (same filter as pull_requests_filtered)
+
+SQL >
+    SELECT segmentId, uniq(id) AS prMergedCount
+    FROM pull_requests_analyzed
+    WHERE
+        mergedAt >= '2026-01-01'
+        AND mergedAt < '2027-01-01'
+        AND segmentId IN (SELECT segmentId FROM wrapped_yearly_projects)
+        AND channel IN (SELECT channel FROM repos_to_channels)
+    GROUP BY segmentId
+
+NODE wrapped_yearly_project_rows
+DESCRIPTION >
+    Joins project metadata with the totals and ranks every project active in 2026 per metric
+
+SQL >
+    SELECT
+        'project' AS scope,
+        toUInt16(2026) AS year,
+        p.id AS id,
+        p.segmentId AS segmentId,
+        p.name AS name,
+        p.slug AS slug,
+        p.logoUrl AS logoUrl,
+        p.isLF AS isLF,
+        m.activityCount AS activityCount,
+        m.monthlyActivityCounts AS monthlyActivityCounts,
+        m.contributorCount AS contributorCount,
+        coalesce(n.newContributorCount, 0) AS newContributorCount,
+        m.organizationCount AS organizationCount,
+        m.commitCount AS commitCount,
+        coalesce(pr.prMergedCount, 0) AS prMergedCount,
+        m.linesAdded AS linesAdded,
+        m.linesDeleted AS linesDeleted,
+        m.prevActivityCount AS prevActivityCount,
+        m.prevContributorCount AS prevContributorCount,
+        row_number() OVER (ORDER BY m.activityCount DESC) AS activityRank,
+        row_number() OVER (ORDER BY m.contributorCount DESC) AS contributorRank,
+        row_number() OVER (ORDER BY newContributorCount DESC) AS newContributorRank,
+        row_number() OVER (ORDER BY m.organizationCount DESC) AS organizationRank,
+        row_number() OVER (ORDER BY m.commitCount DESC) AS commitRank,
+        row_number() OVER (ORDER BY prMergedCount DESC) AS prMergedRank,
+        count() OVER () AS totalCount
+    FROM wrapped_yearly_projects p
+    INNER JOIN wrapped_yearly_project_metrics m ON p.segmentId = m.segmentId
+    LEFT JOIN wrapped_yearly_project_new_contributors n ON p.segmentId = n.segmentId
+    LEFT JOIN wrapped_yearly_prs_merged pr ON p.segmentId = pr.segmentId
+    WHERE m.activityCount > 0
+
+NODE wrapped_yearly_ecosystem_extras
+DESCRIPTION >
+    Ecosystem-wide first-time contributors and merged pull requests in 2026
+
+SQL >
+    SELECT n.newContributorCount AS newContributorCount, p.prMergedCount AS prMergedCount
+    FROM
+        (
+            SELECT countIf(firstContributionAt >= '2026-01-01') AS newContributorCount
+            FROM
+                (
+                    SELECT memberId, min(firstContributionAt) AS firstContributionAt
+                    FROM wrapped_yearly_first_contributions
+                    GROUP BY memberId
+                )
+        ) n
+    CROSS JOIN (SELECT sum(prMergedCount) AS prMergedCount FROM wrapped_yearly_prs_merged) p
+
+NODE wrapped_yearly_ecosystem_row
+DESCRIPTION >
+    Totals across every Insights project, with members and organizations counted once globally
+
+SQL >
+    SELECT
+        'ecosystem' AS scope,
+        toUInt16(2026) AS year,
+        '' AS id,
+        '' AS segmentId,
+        'All projects' AS name,
+        '' AS slug,
+        '' AS logoUrl,
+        toUInt8(0) AS isLF,
+        countIf(c.timestamp >= '2026-01-01') AS activityCount,
+        sumForEachIf(
+            arrayMap(i -> toUInt64(i = toMonth(c.timestamp)), range(1, 13)), c.timestamp >= '2026-01-01'
+        ) AS monthlyActivityCounts,
+        uniqIf(c.memberId, c.timestamp >= '2026-01-01' AND c.memberId != '') AS contributorCount,
+        e.newContributorCount AS newContributorCount,
+        uniqIf(
+            c.organizationId, c.timestamp >= '2026-01-01' AND c.organizationId != ''
+        ) AS organizationCount,
+        countIf(c.timestamp >= '2026-01-01' AND c.isCommit) AS commitCount,
+        e.prMergedCount AS prMergedCount,
+        sumIf(c.gitInsertions, c.timestamp >= '2026-01-01' AND c.isCommit) AS linesAdded,
+        sumIf(c.gitDeletions, c.timestamp >= '2026-01-01' AND c.isCommit) AS linesDeleted,
+        countIf(c.timestamp < '2026-01-01') AS prevActivityCount,
+        uniqIf(c.memberId, c.timestamp < '2026-01-01' AND c.memberId != '') AS prevContributorCount,
+        toUInt64(0) AS activityRank,
+        toUInt64(0) AS contributorRank,
+        toUInt64(0) AS newContributorRank,
+        toUInt64(0) AS organizationRank,
+        toUInt64(0) AS commitRank,
+        toUInt64(0) AS prMergedRank,
+        uniqIf(c.segmentId, c.timestamp >= '2026-01-01') AS totalCount
+    FROM wrapped_yearly_contributions c
+    CROSS JOIN wrapped_yearly_ecosystem_extras e
+    GROUP BY e.newContributorCount, e.prMergedCount
+
+NODE wrapped_yearly_results
+SQL >
+    SELECT *
+    FROM wrapped_yearly_project_rows
+    UNION ALL
+    SELECT *
+    FROM wrapped_yearly_ecosystem_row
+
+TYPE COPY
+TARGET_DATASOURCE wrapped_yearly_ds
+COPY_MODE replace
+COPY_SCHEDULE 50 5 * * *
