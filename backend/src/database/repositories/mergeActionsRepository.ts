@@ -87,7 +87,10 @@ class MergeActionsRepository {
                 from jsonb_array_elements(ma."unmergeBackup" -> 'secondary' -> 'identities') as identities
                 where (identities ->> 'username' = :secondaryMemberIdentityValue or (identities ->> 'type' = :secondaryMemberIdentityType and identities ->> 'value' = :secondaryMemberIdentityValue))
                   and identities ->> 'platform' = :secondaryMemberIdentityPlatform
-            );
+            )
+        -- An unmerge leaves the old merge action as merged, so after a re-merge both match; the newest
+        -- merge is the one in effect, and a failed one only counts when nothing merged.
+        order by (ma.state = 'merged') desc, ma."createdAt" desc;
         `,
         {
           replacements: {
@@ -142,7 +145,10 @@ class MergeActionsRepository {
                 from jsonb_array_elements(ma."unmergeBackup" -> 'secondary' -> 'identities') as identities
                 where (identities ->> 'name' = :secondaryOrgIdentityValue or (identities ->> 'type' = :secondaryOrgIdentityType and identities ->> 'value' = :secondaryOrgIdentityValue))
                   and identities ->> 'platform' = :secondaryOrgIdentityPlatform
-            );
+            )
+        -- An unmerge leaves the old merge action as merged, so after a re-merge both match; the newest
+        -- merge is the one in effect, and a failed one only counts when nothing merged.
+        order by (ma.state = 'merged') desc, ma."createdAt" desc;
         `,
         {
           replacements: {
