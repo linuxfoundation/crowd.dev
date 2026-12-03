@@ -1,0 +1,38 @@
+DESCRIPTION >
+    Returns a project's 2026 year-in-review ("Wrapped") totals and ranks from wrapped_yearly_ds.
+    Parameters:
+    - `project`: Required string, the project slug.
+    Response: one row with the totals, monthly contribution counts (January first), previous-year
+    totals, per-metric ranks and `totalCount` (number of ranked projects); no rows when the project
+    had no contributions in 2026.
+
+NODE wrapped_project_result
+SQL >
+    %
+    SELECT
+        year,
+        id,
+        name,
+        slug,
+        logoUrl,
+        activityCount,
+        monthlyActivityCounts,
+        contributorCount,
+        newContributorCount,
+        organizationCount,
+        commitCount,
+        prMergedCount,
+        linesAdded,
+        linesDeleted,
+        prevActivityCount,
+        prevContributorCount,
+        activityRank,
+        contributorRank,
+        newContributorRank,
+        organizationRank,
+        commitRank,
+        prMergedRank,
+        totalCount
+    FROM wrapped_yearly_ds
+    WHERE scope = 'project' AND slug = {{ String(project, description="Project slug", required=True) }}
+    LIMIT 1

@@ -114,6 +114,7 @@ Code contributions only (`isCodeContribution`):
 | `org_page_projects_copy_pipe`                | Activity and contributor counts per organization and project   |
 | `org_page_activities_timeseries_copy_pipe`   | Yearly code contribution counts per organization               |
 | `org_page_contributors_timeseries_copy_pipe` | Yearly unique contributors per organization                    |
+| `wrapped_yearly_copy`                        | Yearly Wrapped totals, ranks and monthly series per project    |
 
 To change what a fixed-class metric counts, edit the `WHERE` clause in its pipe. To change which
 activities fall in a class, change the `activityTypes` rows with a migration.
