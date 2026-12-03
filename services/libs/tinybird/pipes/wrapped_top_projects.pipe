@@ -1,0 +1,35 @@
+DESCRIPTION >
+    Returns the top projects of 2026 for one year-in-review ("Wrapped") metric from wrapped_yearly_ds.
+    Parameters:
+    - `metric`: Required, one of `activity`, `contributors`, `newContributors`, `growth`.
+    `growth` ranks by contribution growth vs 2025 among projects with at least 1000 contributions in 2025.
+    - `limit`: Optional integer, defaults to 5.
+    Response: `name`, `slug`, `logoUrl`, `value`, `previousValue`, ordered by `value` descending.
+
+NODE wrapped_top_projects_result
+SQL >
+    %
+    SELECT
+        name,
+        slug,
+        logoUrl,
+        {% if metric == 'contributors' %} toFloat64(contributorCount)
+        {% elif metric == 'newContributors' %} toFloat64(newContributorCount)
+        {% elif metric == 'growth' %} activityCount / prevActivityCount - 1
+        {% else %} toFloat64(activityCount)
+        {% end %} AS value,
+        {% if metric == 'contributors' %} toFloat64(prevContributorCount)
+        {% else %} toFloat64(prevActivityCount)
+        {% end %} AS previousValue
+    FROM wrapped_yearly_ds
+    WHERE
+        {{
+            String(
+                metric,
+                description="activity | contributors | newContributors | growth",
+                required=True,
+            )
+        }} != '' AND scope = 'project'
+        {% if metric == 'growth' %} AND prevActivityCount >= 1000 {% end %}
+    ORDER BY value DESC
+    LIMIT {{ Int32(limit, 5, description="Number of projects", required=False) }}

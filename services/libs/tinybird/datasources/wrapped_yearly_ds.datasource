@@ -1,0 +1,46 @@
+DESCRIPTION >
+    - `wrapped_yearly_ds` holds the 2026 year-in-review ("Wrapped") totals: one `project` row per Insights project active in 2026, plus one `ecosystem` row across all of them.
+    - Filled by `wrapped_yearly_copy` (replace mode, daily).
+    - Counts cover code contributions only (activity types flagged `isCodeContribution`), matching Insights project pages, except PRs merged, read from `pull_requests_analyzed`.
+    - `scope` is `project` or `ecosystem`. The ecosystem row has empty project fields, zero ranks, and counts members and organizations once globally.
+    - `year` is the calendar year the row covers.
+    - `id`, `segmentId`, `name`, `slug`, `logoUrl`, `isLF` describe the project.
+    - `activityCount` is the number of contributions in the year; `monthlyActivityCounts` splits it into 12 months, January first.
+    - `contributorCount` is the number of distinct contributing members in the year.
+    - `newContributorCount` is the number of members whose first-ever contribution (to the project, or to any project for the ecosystem row) falls in the year.
+    - `organizationCount` is the number of distinct organizations behind those contributions.
+    - `commitCount` is the number of authored git commits; `prMergedCount` the number of pull requests merged.
+    - `linesAdded` / `linesDeleted` sum git insertions and deletions of authored commits.
+    - `prevActivityCount` / `prevContributorCount` are the same metrics for the previous year.
+    - `*Rank` is a project's position (1 = highest) for that metric; `totalCount` is how many projects were active, on every row.
+
+SCHEMA >
+    `scope` LowCardinality(String),
+    `year` UInt16,
+    `id` String,
+    `segmentId` String,
+    `name` String,
+    `slug` String,
+    `logoUrl` String,
+    `isLF` UInt8,
+    `activityCount` UInt64,
+    `monthlyActivityCounts` Array(UInt64),
+    `contributorCount` UInt64,
+    `newContributorCount` UInt64,
+    `organizationCount` UInt64,
+    `commitCount` UInt64,
+    `prMergedCount` UInt64,
+    `linesAdded` UInt64,
+    `linesDeleted` UInt64,
+    `prevActivityCount` UInt64,
+    `prevContributorCount` UInt64,
+    `activityRank` UInt64,
+    `contributorRank` UInt64,
+    `newContributorRank` UInt64,
+    `organizationRank` UInt64,
+    `commitRank` UInt64,
+    `prMergedRank` UInt64,
+    `totalCount` UInt64
+
+ENGINE MergeTree
+ENGINE_SORTING_KEY scope, slug
