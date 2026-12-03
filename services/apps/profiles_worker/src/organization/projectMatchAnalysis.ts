@@ -15,6 +15,7 @@ const MAX_REASON_LENGTH = 600
 const COMPANY_EMAIL_SOURCE = 'email-domain'
 const MIN_COMPANY_EMAIL_ROLES = 3
 const MIN_COMPANY_EMAIL_SHARE = 0.2
+const MIN_PEOPLE_TO_PROPOSE_A_BLOCK = 5
 
 // Text from a profile must not be able to close the <json> block the prompt marks as untrusted.
 function serializeUntrustedEvidence(evidence: OrganizationProjectMatchEvidence): string {
@@ -39,8 +40,8 @@ export function buildProjectMatchAnalysisPrompt(
     1. Domains. Verified domains that belong to a business (a product or corporate site unrelated to the project) point to "company". A domain that is the project's own site points to "project". No domain is not a signal on its own.
     2. Where the roles come from. rolesBySource counts work experiences by origin. "email-domain" means the person used an email address on the organization's domain, which is strong evidence of real employment. Many "email-domain" roles point to "company", or to "unsure" when the name is clearly the project's.
     3. Job titles. Jobs (Software Engineer, Account Manager, Sales, HR, Consultant) point to "company". Community roles (Maintainer, Contributor, Committer, Board Member, Ambassador, Core Team Member) point to "project".
-    4. The project. project.matchedName is the project name the organization shares. project.name is the level of that same project the match is recorded on; it can be a parent with another name, which is not a reason to doubt the match. The level, foundation and description say what the open source project is. If the organization's description, industry or titles describe a different line of business, it is a "company".
-    5. Size. With no people, or one or two people and nothing else, prefer "unsure" unless a title or a domain makes the case clear.
+    4. The project. project.matchedName is the project name the organization shares. project.name is the level of that same project the match is recorded on; it can be a parent with another name, which is not a reason to doubt the match. The level, foundation and description say what the open source project is. The project is always a real Linux Foundation project: a missing project.foundation or project.description is normal, above all for a project group, and is never a reason to doubt that the project exists or to change the verdict. If the organization's description, industry or titles describe a different line of business, it is a "company".
+    5. Size. With fewer than five people, never answer "project": a block is not proposed on so little, so answer "unsure" and say what points to the project. You may still answer "company" when a title or a domain makes that clear.
 
     You may use knowledge of well-known companies and open source projects when you are sure. Never answer "project" when the roles from "email-domain" are a large share of the roles: answer "unsure" and say why.
 
@@ -102,6 +103,17 @@ export function toProjectMatchRecommendation(
     typeof parsed.reason === 'string' && parsed.reason.trim()
       ? parsed.reason.trim().slice(0, MAX_REASON_LENGTH)
       : 'The analysis gave no reason.'
+
+  if (recommendation === 'block' && evidence.organization.people < MIN_PEOPLE_TO_PROPOSE_A_BLOCK) {
+    const { people } = evidence.organization
+    return unsureProjectMatchRecommendation(
+      `The analysis read this as the project, but the record has ${people === 1 ? '1 person' : `${people} people`}, too few to propose a block. Its reason: ${reason}`.slice(
+        0,
+        MAX_REASON_LENGTH,
+      ),
+      evidence,
+    )
+  }
 
   if (recommendation === 'block' && hasRealStaff(evidence)) {
     const companyEmailRoles = evidence.organization.rolesBySource[COMPANY_EMAIL_SOURCE]
