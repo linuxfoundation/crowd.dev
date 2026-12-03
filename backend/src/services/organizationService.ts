@@ -460,7 +460,7 @@ export default class OrganizationService extends LoggerBase {
               organizationId,
               mergeAction.secondaryId,
               secondaryOrganization.id,
-              mergeAction.createdAt,
+              mergeAction.updatedAt,
             )
           }
 
