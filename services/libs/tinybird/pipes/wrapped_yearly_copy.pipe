@@ -1,7 +1,8 @@
 DESCRIPTION >
     Pre-computes the 2026 year-in-review ("Wrapped") totals: one row per Insights project, ranked
-    against every project active in 2026, plus one ecosystem row with members and organizations
-    counted once globally. Previous-year totals feed the growth comparison.
+    against every project active in 2026, one row per foundation collection (curated, no category),
+    plus one ecosystem row. Collection and ecosystem rows count members and organizations once
+    across their projects. Previous-year totals feed the growth comparison.
     Runs daily at 05:50 UTC and replaces wrapped_yearly_ds. In tinybird.jobs_log (Dec 2026) the
     xx:50 minutes were the quietest of 04:00-08:00 UTC: one running copy job, against a peak of four.
 
@@ -197,10 +198,114 @@ SQL >
     CROSS JOIN wrapped_yearly_ecosystem_extras e
     GROUP BY e.newContributorCount, e.prMergedCount
 
+NODE wrapped_yearly_collection_segments
+DESCRIPTION >
+    Foundation collections (curated, no category) and the segments of their projects
+
+SQL >
+    SELECT
+        c.id AS collectionId,
+        c.name AS name,
+        c.slug AS slug,
+        c.logoUrl AS logoUrl,
+        p.segmentId AS segmentId
+    FROM collections c FINAL
+    INNER JOIN
+        (
+            SELECT segmentId, arrayJoin(collectionsSlugs) AS collectionSlug
+            FROM insights_projects_populated_ds
+            GROUP BY segmentId, collectionSlug
+        ) p
+        ON p.collectionSlug = c.slug
+    WHERE isNull (c.deletedAt) AND isNull (c.ssoUserId) AND (isNull (c.categoryId) OR c.categoryId = '')
+
+NODE wrapped_yearly_segment_states
+DESCRIPTION >
+    Per-segment totals with mergeable distinct-count states, so collections combine them without re-reading contributions
+
+SQL >
+    SELECT
+        segmentId,
+        countIf(timestamp >= '2026-01-01') AS activityCount,
+        sumForEachIf(
+            arrayMap(i -> toUInt64(i = toMonth(timestamp)), range(1, 13)), timestamp >= '2026-01-01'
+        ) AS monthlyActivityCounts,
+        uniqStateIf(memberId, timestamp >= '2026-01-01' AND memberId != '') AS contributors,
+        uniqStateIf(
+            organizationId, timestamp >= '2026-01-01' AND organizationId != ''
+        ) AS organizations,
+        countIf(timestamp >= '2026-01-01' AND isCommit) AS commitCount,
+        sumIf(gitInsertions, timestamp >= '2026-01-01' AND isCommit) AS linesAdded,
+        sumIf(gitDeletions, timestamp >= '2026-01-01' AND isCommit) AS linesDeleted,
+        countIf(timestamp < '2026-01-01') AS prevActivityCount,
+        uniqStateIf(memberId, timestamp < '2026-01-01' AND memberId != '') AS prevContributors
+    FROM wrapped_yearly_contributions
+    WHERE segmentId IN (SELECT segmentId FROM wrapped_yearly_collection_segments)
+    GROUP BY segmentId
+
+NODE wrapped_yearly_collection_new_contributors
+DESCRIPTION >
+    Members whose first-ever contribution to any project of the collection falls in 2026
+
+SQL >
+    SELECT collectionId, countIf(firstContributionAt >= '2026-01-01') AS newContributorCount
+    FROM
+        (
+            SELECT
+                cs.collectionId AS collectionId,
+                f.memberId AS memberId,
+                min(f.firstContributionAt) AS firstContributionAt
+            FROM wrapped_yearly_first_contributions f
+            INNER JOIN wrapped_yearly_collection_segments cs ON cs.segmentId = f.segmentId
+            GROUP BY collectionId, memberId
+        )
+    GROUP BY collectionId
+
+NODE wrapped_yearly_collection_rows
+DESCRIPTION >
+    Totals per foundation collection, with members and organizations counted once across its projects
+
+SQL >
+    SELECT
+        'collection' AS scope,
+        toUInt16(2026) AS year,
+        toString(cs.collectionId) AS id,
+        '' AS segmentId, any (cs.name) AS name,
+        cs.slug AS slug,
+        coalesce(any (cs.logoUrl), '') AS logoUrl,
+        toUInt8(1) AS isLF,
+        sum(m.activityCount) AS activityCount,
+        sumForEach(m.monthlyActivityCounts) AS monthlyActivityCounts,
+        uniqMerge(m.contributors) AS contributorCount,
+        any (coalesce(n.newContributorCount, 0)) AS newContributorCount,
+        uniqMerge(m.organizations) AS organizationCount,
+        sum(m.commitCount) AS commitCount,
+        sum(coalesce(pr.prMergedCount, 0)) AS prMergedCount,
+        sum(m.linesAdded) AS linesAdded,
+        sum(m.linesDeleted) AS linesDeleted,
+        sum(m.prevActivityCount) AS prevActivityCount,
+        uniqMerge(m.prevContributors) AS prevContributorCount,
+        toUInt64(0) AS activityRank,
+        toUInt64(0) AS contributorRank,
+        toUInt64(0) AS newContributorRank,
+        toUInt64(0) AS organizationRank,
+        toUInt64(0) AS commitRank,
+        toUInt64(0) AS prMergedRank,
+        countIf(m.activityCount > 0) AS totalCount
+    FROM wrapped_yearly_collection_segments cs
+    INNER JOIN wrapped_yearly_segment_states m ON m.segmentId = cs.segmentId
+    LEFT JOIN wrapped_yearly_collection_new_contributors n ON n.collectionId = cs.collectionId
+    LEFT JOIN wrapped_yearly_prs_merged pr ON pr.segmentId = cs.segmentId
+    GROUP BY cs.collectionId, cs.slug
+    HAVING activityCount > 0
+
 NODE wrapped_yearly_results
 SQL >
     SELECT *
     FROM wrapped_yearly_project_rows
+    UNION ALL
+    SELECT *
+    FROM wrapped_yearly_collection_rows
     UNION ALL
     SELECT *
     FROM wrapped_yearly_ecosystem_row
