@@ -17,6 +17,8 @@ export interface OctolensDeps {
   // Where a keyword's mentions land: its subproject's Octolens integration, never the poll's own.
   // Keyword ids are only unique within one Octolens workspace, which is the poll unit's channel.
   resolveKeywordTarget(keywordId: number): Promise<OctolensKeywordTarget | null>
+  // False until the workspace's first discovery has written mappings.
+  hasMappings(): Promise<boolean>
 }
 
 // Activities only land on subproject segments, so a slug resolving to anything else is unusable.
@@ -38,23 +40,30 @@ export async function resolveOctolensProjectSegmentId(
 export function createOctolensDeps({ qx, channelId }: DepsFactoryInput): OctolensDeps {
   let keywordTargets: Map<number, OctolensKeywordTarget | null> | null = null
 
+  const loadTargets = async (): Promise<Map<number, OctolensKeywordTarget | null>> => {
+    if (!keywordTargets) {
+      const targets = new Map<number, OctolensKeywordTarget | null>()
+      for (const m of await listActiveOctolensKeywordMappings(qx, channelId)) {
+        // Discovery never maps one keyword to two subprojects; if it ever did, routing to either
+        // would misroute the other's mentions, so the keyword counts as unmapped.
+        targets.set(
+          m.keywordId,
+          targets.has(m.keywordId)
+            ? null
+            : { segmentId: m.segmentId, integrationId: m.integrationId },
+        )
+      }
+      keywordTargets = targets
+    }
+    return keywordTargets
+  }
+
   return {
     async resolveKeywordTarget(keywordId) {
-      if (!keywordTargets) {
-        const targets = new Map<number, OctolensKeywordTarget | null>()
-        for (const m of await listActiveOctolensKeywordMappings(qx, channelId)) {
-          // Discovery never maps one keyword to two subprojects; if it ever did, routing to either
-          // would misroute the other's mentions, so the keyword counts as unmapped.
-          targets.set(
-            m.keywordId,
-            targets.has(m.keywordId)
-              ? null
-              : { segmentId: m.segmentId, integrationId: m.integrationId },
-          )
-        }
-        keywordTargets = targets
-      }
-      return keywordTargets.get(keywordId) ?? null
+      return (await loadTargets()).get(keywordId) ?? null
+    },
+    async hasMappings() {
+      return (await loadTargets()).size > 0
     },
   }
 }

@@ -1,6 +1,5 @@
 import { WRITE_DB_CONFIG, getDbConnection } from '@crowd/data-access-layer/src/database'
 import {
-  DEFAULT_OCTOLENS_WORKSPACE,
   listActiveOctolensKeywordMappings,
   listOctolensMentionPollUnits,
   queueOctolensKeywordBackfills,
@@ -15,6 +14,7 @@ import {
   OCTOLENS_BACKFILL_USAGE,
   parseOctolensBackfillArgs,
   planOctolensBackfill,
+  selectOctolensMentionPollUnit,
 } from '../octolensBackfill'
 import type { OctolensBackfillArgs, OctolensBackfillPlan } from '../octolensBackfill'
 
@@ -33,19 +33,21 @@ function parseArgsOrExit(): OctolensBackfillArgs {
 }
 
 async function loadPlan(qx: QueryExecutor, args: OctolensBackfillArgs) {
-  const [units, mappings] = await Promise.all([
-    listOctolensMentionPollUnits(qx),
-    listActiveOctolensKeywordMappings(qx, DEFAULT_OCTOLENS_WORKSPACE),
-  ])
+  const unit = selectOctolensMentionPollUnit(await listOctolensMentionPollUnits(qx), args.workspace)
+  const mappings = await listActiveOctolensKeywordMappings(qx, unit.channelId)
   const activeMappingCounts = new Map<number, number>()
   for (const { keywordId } of mappings) {
     activeMappingCounts.set(keywordId, (activeMappingCounts.get(keywordId) ?? 0) + 1)
   }
-  return planOctolensBackfill(args, { units, activeMappingCounts })
+  return planOctolensBackfill(args, { units: [unit], activeMappingCounts })
 }
 
 function describePlan(plan: OctolensBackfillPlan): Record<string, unknown> {
-  const base = { unitId: plan.unit.id, integrationId: plan.unit.integrationId }
+  const base = {
+    unitId: plan.unit.id,
+    integrationId: plan.unit.integrationId,
+    workspace: plan.unit.channelId,
+  }
   if (plan.mode === 'keywords') {
     return {
       ...base,
