@@ -23,6 +23,7 @@ This project has guided skills for common workflows. **Proactively suggest the r
 | `/fix-vulns-git-integration`      | Triage Dependabot alerts and validate dependency bumps for the git_integration worker               |
 | `/tb-quarantine-triage`           | Investigate Tinybird quarantine failures, file GitHub issues, create fix worktrees                  |
 | `/tinybird`                       | Update/push a Tinybird pipe or datasource, staging vs prod Tinybird workspace, `tb push`/`tb pull`  |
+| `/fix-security-finding`           | Fix a Claude Security finding from an ops `security` issue, or resolve it after the fix merges      |
 
 ## Trigger Phrases
 
@@ -94,3 +95,9 @@ This project has guided skills for common workflows. **Proactively suggest the r
 - "Update a pipe", "push to Tinybird", "tb push", "tb pull"
 - "Change a datasource", "add a field to a Tinybird pipe"
 - "Staging vs prod Tinybird workspace", "deploy a Tinybird endpoint"
+
+**`/fix-security-finding`** — match any of these intents:
+
+- "Fix security finding", "Fix ops issue 1234", "Work on a Claude Security finding"
+- "Resolve the finding", "The security fix merged"
+- Any mention of a Claude Security finding or a `[Security] crowd.dev:` issue in lfx-cdp-insights-ops
