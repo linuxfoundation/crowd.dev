@@ -42,6 +42,7 @@ export interface DiscussionReplyNode {
   bodyText: string
   url: string
   createdAt: string
+  author: GithubUserNode | null
 }
 
 export interface DiscussionCommentNode extends DiscussionReplyNode {
@@ -95,6 +96,7 @@ const REPLY_FIELDS = `
   bodyText
   url
   createdAt
+  ${AUTHOR_FIELDS}
 `
 
 export const DISCUSSIONS_QUERY = `
