@@ -104,7 +104,7 @@ This document explains the **Lambda Architecture** implementation used in our Ti
                      ↓
     • TYPE: ReplacingMergeTree
     • Partitioned by: toYYYYMM(snapshotId)
-    • TTL: snapshotId + 1 day
+    • TTL: snapshotId + 7 days
     • Purpose: Temporary real-time enriched snapshots
                      │
                      │ (branches to specialized MVs)
@@ -142,8 +142,8 @@ This document explains the **Lambda Architecture** implementation used in our Ti
     │        the empty state self-perpetuated (max(snapshotId) = epoch matches no MV
     │        rows), requiring a manual full re-bootstrap
     └─ New: 1/3rd-sized copies far from timeout/memory limits; a failure loses
-             nothing; a bucket self-heals for up to ~2 missed days (MV delta
-             retention is 3 days); longer gaps → run that bucket's initial snapshot
+             nothing; a bucket self-heals for up to ~6 missed days (MV delta
+             retention is 7 days); longer gaps → run that bucket's initial snapshot
 
 
 [5] Final Datasources + Union
@@ -221,7 +221,7 @@ Hourly at :20: pull_request_analysis_incremental_copy runs
 
 The window starts at the serving table's own watermark, so after a missed or failed run the next run catches up on
 everything since then. The one-day overlap re-reads events that arrived late; the merge is idempotent, so re-reading is
-safe. A stall longer than the 3-day TTL of `activityRelations_enrich_snapshot_MV_ds` needs a rebuild with
+safe. A stall longer than the 7-day TTL of `activityRelations_enrich_snapshot_MV_ds` needs a rebuild with
 `pull_request_analysis_initial_snapshot`, run with the hourly copy paused.
 
 ---
@@ -470,7 +470,7 @@ Each of the 3 pipes:
 
 When to run:
   • First deployment: Run all 3 to bootstrap the unfiltered serving layer
-  • Recovery: Run a single bucket N if it fell behind >3 days (beyond MV retention)
+  • Recovery: Run a single bucket N if it fell behind >7 days (beyond MV retention)
   • Replace mode guarantees atomicity — a failed run leaves the previous data intact
 ```
 
@@ -593,8 +593,8 @@ WHERE snapshotId = (SELECT max(snapshotId) FROM datasource_name)
 
 **Possible Causes**:
 
-1. **TTL deleted MV deltas**: MV output retention is 3 days — a bucket that missed more
-   than 2 daily runs can no longer catch up incrementally and needs its initial
+1. **TTL deleted MV deltas**: MV output retention is 7 days — a bucket that missed more
+   than 6 daily runs can no longer catch up incrementally and needs its initial
    snapshot pipe re-run (the bucket keeps serving its last good data meanwhile)
 2. **MV behind**: Check latest `snapshotId` in MV_ds
 3. **Copy pipe not run**: Bucket mergers run daily at 01:30-01:38 UTC; PR incremental copy hourly at :20
