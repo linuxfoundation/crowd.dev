@@ -18,10 +18,7 @@ DESCRIPTION >
 
 SQL >
     SELECT p.slug AS slug
-    FROM
-        (
-            SELECT DISTINCT segmentId, slug, name FROM insights_projects_populated_ds WHERE enabled = 1
-        ) p
+    FROM (SELECT DISTINCT segmentId, slug, name FROM insights_projects_populated_ds WHERE enabled = 1) p
     INNER JOIN
         (
             SELECT c.name AS name, groupUniqArray(m.segmentId) AS memberSegmentIds
