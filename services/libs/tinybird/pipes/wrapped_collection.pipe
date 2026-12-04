@@ -1,0 +1,33 @@
+DESCRIPTION >
+    Returns a foundation collection's 2026 year-in-review ("Wrapped") totals from wrapped_yearly_ds.
+    Parameters:
+    - `collectionSlug`: Required string, the collection slug.
+    Response: one row with `year`, `name`, `slug`, `logoUrl`, the totals, `monthlyActivityCounts`
+    (12 values, January first), `activeProjectCount`, `prevActivityCount` and `prevContributorCount`;
+    no rows when the collection is not a foundation collection or had no contributions in 2026.
+
+NODE wrapped_collection_result
+SQL >
+    %
+    SELECT
+        year,
+        name,
+        slug,
+        logoUrl,
+        activityCount,
+        monthlyActivityCounts,
+        contributorCount,
+        newContributorCount,
+        organizationCount,
+        commitCount,
+        prMergedCount,
+        linesAdded,
+        linesDeleted,
+        totalCount AS activeProjectCount,
+        prevActivityCount,
+        prevContributorCount
+    FROM wrapped_yearly_ds
+    WHERE
+        scope = 'collection'
+        AND slug = {{ String(collectionSlug, description="Collection slug", required=True) }}
+    LIMIT 1
