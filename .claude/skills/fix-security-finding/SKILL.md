@@ -106,9 +106,9 @@ Turn the fix criteria into a test that fails on the current code for the reason 
 gives. Name it after the behavior, e.g. `returns 403 when the segment is not the caller's`, not
 after the attack. Where the test goes depends on the code:
 
-- **`backend/` and `services/`** (TypeScript): a Vitest test beside the source as
-  `<file>.test.ts`, following the `/write-unit-tests` skill (ADR-0007 and ADR-0008, fixtures from
-  `@crowd/test-kit`, `withQx` for Postgres-backed code). Start the test database with
+- **`backend/` and `services/`** (TypeScript, except `packages_worker` and the cronjobs below): a
+  Vitest test beside the source as `<file>.test.ts`, following the `/write-unit-tests` skill
+  (ADR-0007 and ADR-0008, fixtures from `@crowd/test-kit`, `withQx` for Postgres-backed code). Start the test database with
   `./scripts/cli scaffold up-test` when the test needs it, then run
   `pnpm test:server -- <path/to/file.test.ts>` from the repo root.
 - **Public API behaviour** that a unit test can't reach (auth, scopes, request validation end to
@@ -116,6 +116,10 @@ after the attack. Where the test goes depends on the code:
 - **`services/apps/packages_worker`**: excluded from the root Vitest config. Its own
   `vitest.config.ts` has one project per area, each with its own `include`: put the test where
   one of them matches (or add a project for the area), then run `pnpm test` from that directory.
+- **`services/cronjobs/*`**: excluded from the root Vitest config, and each job is its own pnpm
+  workspace. Use the job's `vitest.config.ts` (`archived_repositories` only picks up
+  `test/**/*.test.ts`), put the test where its `include` matches, and run `pnpm test` from the
+  job's directory.
 - **`frontend/`**: `<file>.test.ts` beside the source, run with `npm test -- <path>` from
   `frontend/`.
 - **Python services** (`services/apps/git_integration`, `services/apps/mailing_list_integration`):
