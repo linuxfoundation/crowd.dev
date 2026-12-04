@@ -21,9 +21,6 @@ const OVERFLOW_NOTE_RESERVE = 20
 export const DEACTIVATIONS_CURSOR_KEY = 'octolens-mapping-health:deactivations-reported-until'
 export const STALE_ALERTED_KEY = 'octolens-mapping-health:stale-alerted'
 
-const BACKFILL_COMMAND =
-  'pnpm --filter @crowd/connectors-worker run script:backfill-octolens-mentions --'
-
 export function staleAlertedKey(workspace: string): string {
   return `${STALE_ALERTED_KEY}:${workspace}`
 }
@@ -137,10 +134,9 @@ function buildStaleAlert(
             'failed run, an incomplete Octolens snapshot or a run that finds no mappings writes ' +
             'nothing for that workspace, and so does a rejected key or a workspace missing from ' +
             '`CROWD_OCTOLENS_API_KEYS`. Other workspaces keep running.',
-          `Once discovery writes again, recover the skipped mentions with \`${BACKFILL_COMMAND} --workspace ${health.workspace} --from ${health.lastDiscoveredAt.toISOString()}\`, ` +
-            'running it with `--dry-run` first. If it refuses because the date is not earlier ' +
-            'than the current start date, the poll may already have read past some skipped mentions, ' +
-            `so re-fetch the keywords mapped since then with \`${BACKFILL_COMMAND} --workspace ${health.workspace} --keywords KEYWORD_ID,KEYWORD_ID\`.`,
+          'Once discovery writes again, every keyword it maps for the first time, reactivates or ' +
+            'moves gets its history backfilled automatically, so the skipped mentions come back ' +
+            'without a manual step.',
         ].join('\n'),
       },
     ],
@@ -202,9 +198,8 @@ function buildDeactivationAlert(
           'Discovery no longer saw these keywords mapped to the project, so their mentions stop ' +
             'reaching it. A keyword now mapped to another project goes there instead; any other ' +
             'keyword is skipped by the mention poll.',
-          'Nothing is re-fetched automatically: once a skipped keyword is mapped again, re-fetch ' +
-            `its history with \`${BACKFILL_COMMAND} --workspace WORKSPACE --keywords KEYWORD_ID,KEYWORD_ID\` (the workspace each line names), running ` +
-            'it with `--dry-run` first.',
+          'Once a skipped keyword is mapped again, discovery queues its history backfill ' +
+            'automatically.',
         ].join('\n'),
       },
       {
