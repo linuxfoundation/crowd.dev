@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import type { IOctolensMentionPollUnit } from '@crowd/data-access-layer/src/octolens'
 
-import { parseOctolensBackfillArgs, planOctolensBackfill } from './octolensBackfill'
+import {
+  parseOctolensBackfillArgs,
+  planOctolensBackfill,
+  selectOctolensMentionPollUnit,
+} from './octolensBackfill'
 import type { IOctolensBackfillState, OctolensBackfillArgs } from './octolensBackfill'
 
 const NOW = new Date('2026-10-16T12:00:00.000Z')
@@ -15,6 +19,7 @@ function unit(overrides: Partial<IOctolensMentionPollUnit> = {}): IOctolensMenti
   return {
     id: 'unit-1',
     integrationId: 'anchor-1',
+    channelId: 'octolens-global',
     status: 'active',
     lockedAt: null,
     watermark: {
@@ -162,5 +167,31 @@ describe('planOctolensBackfill', () => {
     [{ units: [unit({ status: 'paused' })] }, 'is paused, not active'],
   ])('refuses state %j', (overrides, message) => {
     expect(() => planOctolensBackfill(parse('--keywords', '9'), state(overrides))).toThrow(message)
+  })
+})
+
+describe('--workspace', () => {
+  it('parses the workspace', () => {
+    expect(parse('--keywords', '7', '--workspace', 'cncf')).toEqual({
+      mode: 'keywords',
+      keywordIds: [7],
+      dryRun: false,
+      workspace: 'cncf',
+    })
+  })
+
+  it('picks the only unit without --workspace, and requires it with several', () => {
+    const lf = unit()
+    const cncf = unit({ id: 'unit-2', channelId: 'cncf' })
+
+    expect(selectOctolensMentionPollUnit([lf], undefined)).toBe(lf)
+    expect(() => selectOctolensMentionPollUnit([lf, cncf], undefined)).toThrow(
+      'several octolens workspaces, pass --workspace (one of: cncf, octolens-global)',
+    )
+    expect(selectOctolensMentionPollUnit([lf, cncf], 'cncf')).toBe(cncf)
+    expect(() => selectOctolensMentionPollUnit([lf, cncf], 'lfai')).toThrow(
+      'for workspace "lfai", found 0',
+    )
+    expect(() => selectOctolensMentionPollUnit([], undefined)).toThrow('found 0')
   })
 })

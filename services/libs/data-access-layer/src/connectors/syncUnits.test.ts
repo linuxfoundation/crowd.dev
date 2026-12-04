@@ -30,6 +30,8 @@ import {
   recordRunTimeout,
   renewRunningUnitLease,
   rescheduleUnit,
+  pauseSyncUnitsOutsideChannels,
+  resumePausedSyncUnitsInChannels,
   reviveDeadLetteredSyncUnits,
   upsertSyncUnits,
 } from './syncUnits'
@@ -505,6 +507,104 @@ describe('reviveDeadLetteredSyncUnits', () => {
 
     expect(await reviveDeadLetteredSyncUnits(qx, integrationId, 'mentionPoll')).toBe(0)
     expect((await readUnit(qx, refused)).status).toBe('dead_letter')
+  })
+  test('revives only the given channel when one is passed', async ({ qx }) => {
+    const integrationId = await createIntegration(qx)
+    const units = {} as Record<string, string>
+    for (const channel of ['octolens-global', 'cncf']) {
+      units[channel] = await createSyncUnit(qx, integrationId, {
+        channelId: channel,
+        channelName: channel,
+        syncName: 'mentionPoll',
+        status: 'dead_letter',
+      })
+    }
+    await qx.result(
+      `UPDATE integration.sync_units SET "lastErrorClass" = 'provider.auth' WHERE "integrationId" = $(integrationId)`,
+      { integrationId },
+    )
+
+    expect(await reviveDeadLetteredSyncUnits(qx, integrationId, 'mentionPoll', 'cncf')).toBe(1)
+
+    expect((await readUnit(qx, units.cncf)).status).toBe('active')
+    expect((await readUnit(qx, units['octolens-global'])).status).toBe('dead_letter')
+  })
+})
+
+describe('pauseSyncUnitsOutsideChannels / resumePausedSyncUnitsInChannels', () => {
+  async function statusOf(qx: QueryExecutor, id: string): Promise<string> {
+    return (
+      await qx.selectOne(`SELECT status FROM integration.sync_units WHERE id = $(id)`, { id })
+    ).status
+  }
+
+  test('pauses active units of removed channels and resumes them when configured again', async ({
+    qx,
+  }) => {
+    const integrationId = await createIntegration(qx)
+    const lf = await createSyncUnit(qx, integrationId, {
+      channelId: 'octolens-global',
+      channelName: 'octolens-global',
+      syncName: 'mentionPoll',
+    })
+    const cncf = await createSyncUnit(qx, integrationId, {
+      channelId: 'cncf',
+      channelName: 'cncf',
+      syncName: 'mentionPoll',
+    })
+    const dead = await createSyncUnit(qx, integrationId, {
+      channelId: 'lfai',
+      channelName: 'lfai',
+      syncName: 'mentionPoll',
+      status: 'dead_letter',
+    })
+    const otherSync = await createSyncUnit(qx, integrationId, {
+      channelId: 'cncf',
+      channelName: 'cncf',
+      syncName: 'otherSync',
+    })
+
+    expect(
+      await pauseSyncUnitsOutsideChannels(qx, integrationId, 'mentionPoll', ['octolens-global']),
+    ).toEqual(expect.arrayContaining(['cncf', 'lfai']))
+    expect(await statusOf(qx, lf)).toBe('active')
+    expect(await statusOf(qx, cncf)).toBe('paused')
+    expect(await statusOf(qx, dead)).toBe('paused')
+    expect(await statusOf(qx, otherSync)).toBe('active')
+
+    expect(
+      await resumePausedSyncUnitsInChannels(qx, integrationId, 'mentionPoll', [
+        'octolens-global',
+        'cncf',
+      ]),
+    ).toEqual(['cncf'])
+    expect(await statusOf(qx, cncf)).toBe('active')
+  })
+
+  test('resuming keeps the lock of a run still in flight', async ({ qx }) => {
+    const integrationId = await createIntegration(qx)
+    const unit = await createSyncUnit(qx, integrationId, {
+      channelId: 'cncf',
+      channelName: 'cncf',
+      syncName: 'mentionPoll',
+      status: 'paused',
+      lockedAt: '2026-12-03T09:00:00Z',
+    })
+
+    await qx.result(
+      `UPDATE integration.sync_units SET "consecutiveFailures" = 5, "lastErrorClass" = 'provider.auth' WHERE id = $(unit)`,
+      { unit },
+    )
+    await resumePausedSyncUnitsInChannels(qx, integrationId, 'mentionPoll', ['cncf'])
+
+    const row = await qx.selectOne(
+      `SELECT status, "lockedAt", "consecutiveFailures", "lastErrorClass" FROM integration.sync_units WHERE id = $(unit)`,
+      { unit },
+    )
+    expect(row.status).toBe('active')
+    expect(new Date(row.lockedAt).toISOString()).toBe('2026-12-03T09:00:00.000Z')
+    expect(row.consecutiveFailures).toBe(0)
+    expect(row.lastErrorClass).toBeNull()
   })
 })
 

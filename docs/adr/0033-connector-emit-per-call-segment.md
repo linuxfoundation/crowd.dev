@@ -41,3 +41,7 @@ Octolens exposes one org-wide REST API with a 500 requests/hour budget shared ac
 
 - A wrong keyword→segment mapping routes activities to the wrong project; correctness depends on the mapping data.
 - Monitoring of per-segment emit volume was deferred and isn't in place.
+
+## Amendment (2026-12-02): one poll per Octolens workspace
+
+An Octolens API key reads a single workspace, and CDP ingests several workspaces. The connector keeps the one segment-less anchor integration, but the anchor now owns one `mentionPoll` sync unit per workspace: the unit's `channelId` is the workspace name from `CROWD_OCTOLENS_API_KEYS`, `getCredential` takes the unit's channel to pick that workspace's key, and keyword mappings are scoped by workspace. The Linux Foundation workspace keeps the original `octolens-global` channel and its watermark. Each unit has its own watermark and dead-lettering, so a bad key stops only its workspace. Octolens's 500 requests/hour limit is per API key, so each workspace's poll keeps the single-poll page caps against its own key's budget (linuxfoundation/lfx-cdp-insights-ops#1238).

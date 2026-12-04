@@ -9,30 +9,82 @@ const OCTOLENS_SUBPROJECT_INTEGRATION = `
   AND ${OWNS_NO_ACTIVE_SYNC_UNITS}
 `
 
+export interface IOctolensWorkspaceDiscoveryHealth {
+  workspace: string
+  activeMappings: number
+  integrations: number
+  lastDiscoveredAt: Date
+}
+
 export interface IOctolensMappingDiscoveryHealth {
   activeMappings: number
   integrations: number
   lastDiscoveredAt: Date
   checkedAt: Date
+  // Each workspace is discovered with its own key, so one can go stale while others are fine.
+  workspaces: IOctolensWorkspaceDiscoveryHealth[]
 }
 
-// Discovery stamps every mapping it keeps in one transaction, so the newest lastSeenAt is its last
-// complete run.
+// Discovery stamps every mapping it keeps in one transaction per workspace, so a workspace's newest
+// lastSeenAt is its last complete run; one with no mapping yet counts from its poll unit's creation.
 export async function getOctolensMappingDiscoveryHealth(
   qx: QueryExecutor,
 ): Promise<IOctolensMappingDiscoveryHealth | null> {
-  const row: {
+  const rows: {
+    workspace: string
     activeMappings: number
     integrations: number
-    lastDiscoveredAt: string | null
+    lastDiscoveredAt: string
     checkedAt: string
-  } = await qx.selectOne(
+  }[] = await qx.select(
     `
+      WITH maps AS (
+        SELECT
+          m.workspace,
+          count(*)::int AS "activeMappings",
+          count(DISTINCT m."integrationId")::int AS "integrations",
+          max(m."lastSeenAt") AS "lastSeenAt"
+        FROM integration."octolensKeywordMappings" m
+        JOIN public.integrations i ON i.id = m."integrationId"
+        WHERE m."deactivatedAt" IS NULL
+          AND i."deletedAt" IS NULL
+          AND ${OCTOLENS_SUBPROJECT_INTEGRATION}
+        GROUP BY m.workspace
+      ),
+      units AS (
+        SELECT
+          su."channelId" AS workspace,
+          bool_or(su.status IN ('active', 'dead_letter')) AS "polled",
+          min(su."createdAt") AS "createdAt"
+        FROM integration.sync_units su
+        JOIN public.integrations i ON i.id = su."integrationId"
+        WHERE su.platform = $(platform)
+          AND su."syncName" = 'mentionPoll'
+          AND i.platform = $(platform)
+          AND i."segmentId" IS NULL
+          AND i."deletedAt" IS NULL
+        GROUP BY su."channelId"
+      )
       SELECT
-        count(*)::int AS "activeMappings",
-        count(DISTINCT m."integrationId")::int AS "integrations",
-        max(m."lastSeenAt") AS "lastDiscoveredAt",
+        COALESCE(u.workspace, m.workspace) AS workspace,
+        COALESCE(m."activeMappings", 0) AS "activeMappings",
+        COALESCE(m."integrations", 0) AS "integrations",
+        COALESCE(m."lastSeenAt", u."createdAt") AS "lastDiscoveredAt",
         now() AS "checkedAt"
+      FROM maps m
+      FULL JOIN units u ON u.workspace = m.workspace
+      WHERE u.workspace IS NULL OR u."polled"
+      ORDER BY 1
+    `,
+    { platform: PlatformType.OCTOLENS },
+  )
+  if (rows.length === 0) {
+    return null
+  }
+
+  const integrations: { integrations: number } = await qx.selectOne(
+    `
+      SELECT count(DISTINCT m."integrationId")::int AS "integrations"
       FROM integration."octolensKeywordMappings" m
       JOIN public.integrations i ON i.id = m."integrationId"
       WHERE m."deactivatedAt" IS NULL
@@ -41,14 +93,18 @@ export async function getOctolensMappingDiscoveryHealth(
     `,
     { platform: PlatformType.OCTOLENS },
   )
-  if (row.lastDiscoveredAt === null) {
-    return null
-  }
-  return {
+  const workspaces = rows.map((row) => ({
+    workspace: row.workspace,
     activeMappings: row.activeMappings,
     integrations: row.integrations,
     lastDiscoveredAt: new Date(row.lastDiscoveredAt),
-    checkedAt: new Date(row.checkedAt),
+  }))
+  return {
+    activeMappings: workspaces.reduce((sum, w) => sum + w.activeMappings, 0),
+    integrations: integrations.integrations,
+    lastDiscoveredAt: new Date(Math.max(...workspaces.map((w) => w.lastDiscoveredAt.getTime()))),
+    checkedAt: new Date(rows[0].checkedAt),
+    workspaces,
   }
 }
 

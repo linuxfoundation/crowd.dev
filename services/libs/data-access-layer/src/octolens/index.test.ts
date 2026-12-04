@@ -763,6 +763,32 @@ describe('reconcileOctolensKeywordMappings', () => {
     expect(await findActiveMapping(qx, projectIntegration, 7)).not.toBeNull()
   })
 
+  test('the same keyword id on the same project coexists in two workspaces', async ({ qx }) => {
+    const project = await createSegment(qx)
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 7, keyword: 'lf-seven', segmentId: project },
+    ])
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 7, keyword: 'cncf-seven', segmentId: project },
+    ])
+    const integration = (await liveIntegrationFor(qx, project)) as string
+
+    const rows = (await listActiveOctolensKeywordMappings(qx)).filter(
+      (m) => m.integrationId === integration,
+    )
+
+    expect(rows).toEqual([
+      expect.objectContaining({ workspace: 'cncf', keywordId: 7, keyword: 'cncf-seven' }),
+      expect.objectContaining({ workspace: WS, keywordId: 7, keyword: 'lf-seven' }),
+    ])
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 8, keyword: 'cncf-eight', segmentId: await createSegment(qx) },
+    ])
+    expect(
+      (await listActiveOctolensKeywordMappings(qx)).filter((m) => m.integrationId === integration),
+    ).toEqual([expect.objectContaining({ workspace: WS, keywordId: 7, keyword: 'lf-seven' })])
+  })
+
   test('a project mapped in another workspace survives the soft-delete', async ({ qx }) => {
     const project = await createSegment(qx)
     await reconcileOctolensKeywordMappings(qx, WS, [
