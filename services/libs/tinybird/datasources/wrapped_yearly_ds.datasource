@@ -12,6 +12,7 @@ DESCRIPTION >
     - `commitCount` is the number of authored git commits; `prMergedCount` the number of pull requests merged.
     - `linesAdded` / `linesDeleted` sum git insertions and deletions of authored commits.
     - `prevActivityCount` / `prevContributorCount` are the same metrics for the previous year.
+    - `firstContributionYear` is the year of the first-ever contribution (to the project, or to any project of the collection or ecosystem), 0 when unknown. A value of 2025 or later means the previous-year totals do not cover a full year.
     - `*Rank` is a project's position (1 = highest) for that metric; `totalCount` is how many projects were active (within the collection, for collection rows).
 
 SCHEMA >
@@ -40,7 +41,8 @@ SCHEMA >
     `organizationRank` UInt64,
     `commitRank` UInt64,
     `prMergedRank` UInt64,
-    `totalCount` UInt64
+    `totalCount` UInt64,
+    `firstContributionYear` UInt16
 
 ENGINE MergeTree
 ENGINE_SORTING_KEY scope, slug

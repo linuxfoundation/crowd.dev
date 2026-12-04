@@ -3,7 +3,8 @@ DESCRIPTION >
     ecosystem row of wrapped_yearly_ds.
     Response: one row with `year`, `activityCount`, `monthlyActivityCounts` (12 values, January first),
     `contributorCount`, `newContributorCount`, `organizationCount`, `commitCount`, `prMergedCount`,
-    `linesAdded`, `linesDeleted`, `activeProjectCount`, `prevActivityCount` and `prevContributorCount`.
+    `linesAdded`, `linesDeleted`, `activeProjectCount`, `prevActivityCount`, `prevContributorCount` and
+    `firstContributionYear`.
 
 NODE wrapped_ecosystem_result
 SQL >
@@ -20,7 +21,8 @@ SQL >
         linesDeleted,
         totalCount AS activeProjectCount,
         prevActivityCount,
-        prevContributorCount
+        prevContributorCount,
+        firstContributionYear
     FROM wrapped_yearly_ds
     WHERE scope = 'ecosystem'
     LIMIT 1

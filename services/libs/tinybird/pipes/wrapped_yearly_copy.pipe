@@ -2,7 +2,9 @@ DESCRIPTION >
     Pre-computes the 2026 year-in-review ("Wrapped") totals: one row per Insights project, ranked
     against every project active in 2026, one row per foundation collection (curated, no category),
     plus one ecosystem row. Collection and ecosystem rows count members and organizations once
-    across their projects. Previous-year totals feed the growth comparison.
+    across their projects. Previous-year totals feed the growth comparison, and `firstContributionYear`
+    (the year of the first-ever contribution, 0 when unknown) lets Insights skip that comparison for
+    projects and collections that started in 2025 or 2026.
     Runs daily at 05:50 UTC and replaces wrapped_yearly_ds. In tinybird.jobs_log (Dec 2026) the
     xx:50 minutes were the quietest of 04:00-08:00 UTC: one running copy job, against a peak of four.
 
@@ -84,7 +86,10 @@ DESCRIPTION >
     Members whose first-ever contribution to the project falls in 2026
 
 SQL >
-    SELECT segmentId, countIf(firstContributionAt >= '2026-01-01') AS newContributorCount
+    SELECT
+        segmentId,
+        countIf(firstContributionAt >= '2026-01-01') AS newContributorCount,
+        min(firstContributionAt) AS firstContributionAt
     FROM wrapped_yearly_first_contributions
     GROUP BY segmentId
 
@@ -133,7 +138,8 @@ SQL >
         row_number() OVER (ORDER BY m.organizationCount DESC) AS organizationRank,
         row_number() OVER (ORDER BY m.commitCount DESC) AS commitRank,
         row_number() OVER (ORDER BY prMergedCount DESC) AS prMergedRank,
-        count() OVER () AS totalCount
+        count() OVER () AS totalCount,
+        toUInt16(coalesce(nullIf(toYear(n.firstContributionAt), 1970), 0)) AS firstContributionYear
     FROM wrapped_yearly_projects p
     INNER JOIN wrapped_yearly_project_metrics m ON p.segmentId = m.segmentId
     LEFT JOIN wrapped_yearly_project_new_contributors n ON p.segmentId = n.segmentId
@@ -145,10 +151,15 @@ DESCRIPTION >
     Ecosystem-wide first-time contributors and merged pull requests in 2026
 
 SQL >
-    SELECT n.newContributorCount AS newContributorCount, p.prMergedCount AS prMergedCount
+    SELECT
+        n.newContributorCount AS newContributorCount,
+        p.prMergedCount AS prMergedCount,
+        n.firstContributionAt AS firstContributionAt
     FROM
         (
-            SELECT countIf(firstContributionAt >= '2026-01-01') AS newContributorCount
+            SELECT
+                countIf(firstContributionAt >= '2026-01-01') AS newContributorCount,
+                min(firstContributionAt) AS firstContributionAt
             FROM
                 (
                     SELECT memberId, min(firstContributionAt) AS firstContributionAt
@@ -193,10 +204,11 @@ SQL >
         toUInt64(0) AS organizationRank,
         toUInt64(0) AS commitRank,
         toUInt64(0) AS prMergedRank,
-        uniqIf(c.segmentId, c.timestamp >= '2026-01-01') AS totalCount
+        uniqIf(c.segmentId, c.timestamp >= '2026-01-01') AS totalCount,
+        toUInt16(toYear(e.firstContributionAt)) AS firstContributionYear
     FROM wrapped_yearly_contributions c
     CROSS JOIN wrapped_yearly_ecosystem_extras e
-    GROUP BY e.newContributorCount, e.prMergedCount
+    GROUP BY e.newContributorCount, e.prMergedCount, e.firstContributionAt
 
 NODE wrapped_yearly_collection_segments
 DESCRIPTION >
@@ -248,7 +260,10 @@ DESCRIPTION >
     Members whose first-ever contribution to any project of the collection falls in 2026
 
 SQL >
-    SELECT collectionId, countIf(firstContributionAt >= '2026-01-01') AS newContributorCount
+    SELECT
+        collectionId,
+        countIf(firstContributionAt >= '2026-01-01') AS newContributorCount,
+        min(firstContributionAt) AS firstContributionAt
     FROM
         (
             SELECT
@@ -291,7 +306,8 @@ SQL >
         toUInt64(0) AS organizationRank,
         toUInt64(0) AS commitRank,
         toUInt64(0) AS prMergedRank,
-        countIf(m.activityCount > 0) AS totalCount
+        countIf(m.activityCount > 0) AS totalCount,
+        toUInt16(coalesce(nullIf(toYear(any (n.firstContributionAt)), 1970), 0)) AS firstContributionYear
     FROM wrapped_yearly_collection_segments cs
     INNER JOIN wrapped_yearly_segment_states m ON m.segmentId = cs.segmentId
     LEFT JOIN wrapped_yearly_collection_new_contributors n ON n.collectionId = cs.collectionId

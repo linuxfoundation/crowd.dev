@@ -3,8 +3,9 @@ DESCRIPTION >
     Parameters:
     - `collectionSlug`: Required string, the collection slug.
     Response: one row with `year`, `name`, `slug`, `logoUrl`, the totals, `monthlyActivityCounts`
-    (12 values, January first), `activeProjectCount`, `prevActivityCount` and `prevContributorCount`;
-    no rows when the collection is not a foundation collection or had no contributions in 2026.
+    (12 values, January first), `activeProjectCount`, `prevActivityCount`, `prevContributorCount` and
+    `firstContributionYear` (year of the first-ever contribution to any of its projects, 0 when
+    unknown); no rows when the collection is not a foundation collection or had no contributions in 2026.
 
 NODE wrapped_collection_result
 SQL >
@@ -25,7 +26,8 @@ SQL >
         linesDeleted,
         totalCount AS activeProjectCount,
         prevActivityCount,
-        prevContributorCount
+        prevContributorCount,
+        firstContributionYear
     FROM wrapped_yearly_ds
     WHERE
         scope = 'collection'

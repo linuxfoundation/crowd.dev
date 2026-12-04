@@ -3,8 +3,9 @@ DESCRIPTION >
     Parameters:
     - `project`: Required string, the project slug.
     Response: one row with the totals, monthly contribution counts (January first), previous-year
-    totals, per-metric ranks and `totalCount` (number of ranked projects); no rows when the project
-    had no contributions in 2026.
+    totals, per-metric ranks, `totalCount` (number of ranked projects) and `firstContributionYear`
+    (year of the project's first-ever contribution, 0 when unknown); no rows when the project had no
+    contributions in 2026.
 
 NODE wrapped_project_result
 SQL >
@@ -32,7 +33,8 @@ SQL >
         organizationRank,
         commitRank,
         prMergedRank,
-        totalCount
+        totalCount,
+        firstContributionYear
     FROM wrapped_yearly_ds
     WHERE scope = 'project' AND slug = {{ String(project, description="Project slug", required=True) }}
     LIMIT 1
