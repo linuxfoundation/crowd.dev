@@ -12,7 +12,7 @@ import {
   IOctolensMappingHealthAlert,
   IOctolensMappingHealthDeps,
   MAX_SECTION_CHARS,
-  STALE_ALERTED_KEY,
+  staleAlertedKey,
   capLines,
   formatName,
   hasDeactivationBurst,
@@ -26,15 +26,30 @@ const FIRST_LOOKBACK = '2026-10-14T12:25:00.000Z'
 const RUN_AT = new Date('2026-10-15T12:00:00.000Z')
 const STALE_AT = new Date('2026-10-15T08:00:00.000Z')
 
+const WS = 'octolens-global'
+const LF_STALE_KEY = staleAlertedKey(WS)
+
+// One LF workspace carrying the totals, unless the test lists its own workspaces.
 function health(
   overrides: Partial<IOctolensMappingDiscoveryHealth> = {},
 ): IOctolensMappingDiscoveryHealth {
-  return {
+  const base = {
     activeMappings: 20,
     integrations: 4,
     lastDiscoveredAt: RUN_AT,
     checkedAt: CHECKED_AT,
     ...overrides,
+  }
+  return {
+    workspaces: [
+      {
+        workspace: WS,
+        activeMappings: base.activeMappings,
+        integrations: base.integrations,
+        lastDiscoveredAt: base.lastDiscoveredAt,
+      },
+    ],
+    ...base,
   }
 }
 
@@ -162,7 +177,7 @@ describe('runOctolensMappingHealthCheck', () => {
   ])('staleness: $name', async ({ lastDiscoveredAt, alerted, sends }) => {
     const { deps, store, ttls, sent } = setup({
       health: health({ lastDiscoveredAt }),
-      store: alerted ? { [STALE_ALERTED_KEY]: alerted.toISOString() } : {},
+      store: alerted ? { [LF_STALE_KEY]: alerted.toISOString() } : {},
     })
 
     await runOctolensMappingHealthCheck(deps)
@@ -170,8 +185,8 @@ describe('runOctolensMappingHealthCheck', () => {
     expect(sent).toHaveLength(sends)
     if (sends > 0) {
       expect(sent[0].persona).toBe(SlackPersona.WARNING_PROPAGATOR)
-      expect(store.get(STALE_ALERTED_KEY)).toBe(lastDiscoveredAt.toISOString())
-      expect(ttls.get(STALE_ALERTED_KEY)).toBe(24 * 60 * 60)
+      expect(store.get(LF_STALE_KEY)).toBe(lastDiscoveredAt.toISOString())
+      expect(ttls.get(LF_STALE_KEY)).toBe(24 * 60 * 60)
     }
   })
 
@@ -184,8 +199,40 @@ describe('runOctolensMappingHealthCheck', () => {
     expect(text).toContain('Last write: 2026-10-15 08:00 UTC (4h ago)')
     expect(text).toContain('Active mappings: 20 across 4 projects')
     expect(text).toContain('CROWD_OCTOLENS_API_KEYS')
-    expect(text).toContain('backfilled automatically')
-    expect(text).not.toContain('script:backfill-octolens-mentions')
+    expect(text).toContain('`--dry-run` first')
+    expect(text).toContain(
+      '`pnpm --filter @crowd/connectors-worker run script:backfill-octolens-mentions -- --workspace octolens-global --from 2026-10-15T08:00:00.000Z`',
+    )
+    expect(text).toContain(
+      'script:backfill-octolens-mentions -- --workspace octolens-global --keywords KEYWORD_ID,KEYWORD_ID',
+    )
+    expect(text).not.toContain('nothing needs recovering')
+  })
+
+  it('alerts only for the stale workspace, once per workspace episode', async () => {
+    const cncfStale = {
+      workspace: 'cncf',
+      activeMappings: 5,
+      integrations: 2,
+      lastDiscoveredAt: STALE_AT,
+    }
+    const lfFresh = { workspace: WS, activeMappings: 15, integrations: 3, lastDiscoveredAt: RUN_AT }
+    const { deps, sent, store } = setup({
+      health: health({ workspaces: [cncfStale, lfFresh] }),
+    })
+
+    const result = await runOctolensMappingHealthCheck(deps)
+
+    expect(sent.map((a) => a.title)).toEqual([
+      'Octolens mapping discovery looks stale for workspace cncf',
+    ])
+    expect(alertText(sent[0])).toContain('Active mappings: 5 across 2 projects')
+    expect(result.staleAlerted).toEqual(['cncf'])
+    expect(store.get(staleAlertedKey('cncf'))).toBe(STALE_AT.toISOString())
+    expect(store.has(LF_STALE_KEY)).toBe(false)
+
+    await runOctolensMappingHealthCheck(deps)
+    expect(sent).toHaveLength(1)
   })
 
   it('sends the stale alert before the deactivation alert', async () => {
@@ -197,7 +244,7 @@ describe('runOctolensMappingHealthCheck', () => {
     await runOctolensMappingHealthCheck(deps)
 
     expect(sent.map((a) => a.title)).toEqual([
-      'Octolens mapping discovery looks stale',
+      'Octolens mapping discovery looks stale for workspace octolens-global',
       'Octolens keyword mappings deactivated',
     ])
   })
@@ -211,7 +258,9 @@ describe('runOctolensMappingHealthCheck', () => {
 
     const result = await runOctolensMappingHealthCheck(failing)
 
-    expect(sent.map((a) => a.title)).toEqual(['Octolens mapping discovery looks stale'])
+    expect(sent.map((a) => a.title)).toEqual([
+      'Octolens mapping discovery looks stale for workspace octolens-global',
+    ])
     expect(result.failures).toBe(1)
     expect(log.error).toHaveBeenCalledOnce()
     expect(store.get(DEACTIVATIONS_CURSOR_KEY)).toBe(FIRST_LOOKBACK)
@@ -229,7 +278,7 @@ describe('runOctolensMappingHealthCheck', () => {
       health: health({ lastDiscoveredAt: STALE_AT }),
       deactivations: [],
       store: {},
-      key: STALE_ALERTED_KEY,
+      key: LF_STALE_KEY,
       expected: undefined,
     },
     {
@@ -296,14 +345,17 @@ describe('runOctolensMappingHealthCheck', () => {
     const text = alertText(sent[0])
     expect(text).toContain('Window: 2026-10-14 12:25 UTC → 2026-10-15 12:25 UTC')
     expect(text).toContain('Deactivated mappings (3, 20 still active)')
+    expect(text).toContain('• `octolens-global` · `keyword-1` (1)')
     expect(text).toContain(
       '`keyword-1` (1) → `Project One` (`project-one`), deactivated 2026-10-15 12:00 UTC',
     )
     expect(text).toContain(
       '`keyword-3` (3) → `Project Two` (`project-two`), deactivated 2026-10-15 12:00 UTC, project has no Octolens keywords left',
     )
-    expect(text).toContain('discovery queues its history backfill automatically')
-    expect(text).not.toContain('script:backfill-octolens-mentions')
+    expect(text).toContain('Nothing is re-fetched automatically')
+    expect(text).toContain(
+      'script:backfill-octolens-mentions -- --workspace WORKSPACE --keywords KEYWORD_ID,KEYWORD_ID',
+    )
     expect(store.get(DEACTIVATIONS_CURSOR_KEY)).toBe(UNTIL)
   })
 

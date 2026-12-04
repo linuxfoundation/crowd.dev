@@ -15,8 +15,6 @@ export interface IUpsertOctolensKeywordMapping {
 }
 
 // lastSeenAt moves on every call so gaps in discovery show up; updatedAt only on a real change.
-// A mapping that starts routing a keyword to a segment it wasn't active on (new, reactivated or
-// moved) clears backfillQueuedAt, so discovery queues that keyword's history.
 export async function upsertOctolensKeywordMapping(
   qx: QueryExecutor,
   data: IUpsertOctolensKeywordMapping,
@@ -29,12 +27,6 @@ export async function upsertOctolensKeywordMapping(
       ON CONFLICT (workspace, "integrationId", "keywordId") DO UPDATE
       SET "segmentId" = EXCLUDED."segmentId",
           keyword = EXCLUDED.keyword,
-          "backfillQueuedAt" = CASE
-            WHEN m."segmentId" IS DISTINCT FROM EXCLUDED."segmentId"
-              OR m."deactivatedAt" IS NOT NULL
-            THEN NULL
-            ELSE m."backfillQueuedAt"
-          END,
           "deactivatedAt" = NULL,
           "lastSeenAt" = now(),
           "updatedAt" = CASE
@@ -221,9 +213,8 @@ export async function deactivateOctolensKeywordMappingsNotSeenAcross(
   )
 }
 
-// Run once per discovery run, after every workspace's reconcile, and never concurrently with
-// another discovery run, or it deletes integrations that are still mapped. Running it between
-// workspaces would drop a project whose keywords just moved to a workspace not reconciled yet.
+// Run once per discovery run, after every workspace reconciled, never concurrently with another run:
+// otherwise it drops subproject integrations that are still mapped (possibly in another workspace).
 export async function softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(
   qx: QueryExecutor,
 ): Promise<string[]> {
@@ -263,9 +254,8 @@ export interface IOctolensReconcileOutcome {
   restored: string[]
 }
 
-// One transaction per workspace, so a poll never sees a moving keyword active under two
-// subprojects. Leaves empty subproject integrations alone: the caller soft-deletes them once,
-// after every workspace (softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings).
+// One transaction per workspace, so a poll never sees a moving keyword active under two subprojects.
+// Empty subproject integrations are left for the caller to soft-delete once, after every workspace.
 export async function reconcileOctolensKeywordMappings(
   qx: QueryExecutor,
   workspace: string,
@@ -293,51 +283,6 @@ export async function reconcileOctolensKeywordMappings(
 
     return { deactivated, created, restored }
   })
-}
-
-// Keywords of the workspace whose history is not queued yet, on live subproject integrations.
-export async function listOctolensKeywordsAwaitingBackfill(
-  qx: QueryExecutor,
-  workspace: string,
-): Promise<number[]> {
-  const rows: { keywordId: number }[] = await qx.select(
-    `
-      SELECT DISTINCT m."keywordId"
-      FROM integration."octolensKeywordMappings" m
-      JOIN public.integrations i ON i.id = m."integrationId"
-      WHERE m.workspace = $(workspace)
-        AND m."deactivatedAt" IS NULL
-        AND m."backfillQueuedAt" IS NULL
-        AND i.platform = $(platform)
-        AND i."deletedAt" IS NULL
-        AND i."segmentId" IS NOT NULL
-        AND ${OWNS_NO_ACTIVE_SYNC_UNITS}
-      ORDER BY m."keywordId"
-    `,
-    { workspace, platform: PlatformType.OCTOLENS },
-  )
-  return rows.map((r) => r.keywordId)
-}
-
-export async function markOctolensKeywordsBackfillQueued(
-  qx: QueryExecutor,
-  workspace: string,
-  keywordIds: number[],
-): Promise<number> {
-  if (keywordIds.length === 0) {
-    return 0
-  }
-  return qx.result(
-    `
-      UPDATE integration."octolensKeywordMappings"
-      SET "backfillQueuedAt" = now()
-      WHERE workspace = $(workspace)
-        AND "keywordId" = ANY($(keywordIds)::int[])
-        AND "deactivatedAt" IS NULL
-        AND "backfillQueuedAt" IS NULL
-    `,
-    { workspace, keywordIds },
-  )
 }
 
 const MENTION_POLL_SYNC_NAME = 'mentionPoll'

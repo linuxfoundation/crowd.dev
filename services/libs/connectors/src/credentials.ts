@@ -99,7 +99,6 @@ function octolensApiKeys(): Record<string, string> {
   return parsed as Record<string, string>
 }
 
-// Every configured Octolens workspace; adding one is adding its key, with no code change.
 export function listOctolensWorkspaces(): string[] {
   return Object.keys(octolensApiKeys()).sort()
 }

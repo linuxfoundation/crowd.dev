@@ -10,8 +10,6 @@ import {
   findOrCreateOctolensAnchorIntegration,
   findOrCreateOctolensSubprojectIntegration,
   listActiveOctolensKeywordMappings,
-  listOctolensKeywordsAwaitingBackfill,
-  markOctolensKeywordsBackfillQueued,
   reconcileOctolensKeywordMappings,
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
   upsertOctolensKeywordMapping,
@@ -195,7 +193,6 @@ describe('octolens keyword mappings', () => {
 
     await upsertOctolensKeywordMapping(qx, data)
     await upsertOctolensKeywordMapping(qx, {
-      workspace: WS,
       ...data,
       keywordId: 8,
       keyword: 'other',
@@ -766,6 +763,32 @@ describe('reconcileOctolensKeywordMappings', () => {
     expect(await findActiveMapping(qx, projectIntegration, 7)).not.toBeNull()
   })
 
+  test('the same keyword id on the same project coexists in two workspaces', async ({ qx }) => {
+    const project = await createSegment(qx)
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 7, keyword: 'lf-seven', segmentId: project },
+    ])
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 7, keyword: 'cncf-seven', segmentId: project },
+    ])
+    const integration = (await liveIntegrationFor(qx, project)) as string
+
+    const rows = (await listActiveOctolensKeywordMappings(qx)).filter(
+      (m) => m.integrationId === integration,
+    )
+
+    expect(rows).toEqual([
+      expect.objectContaining({ workspace: 'cncf', keywordId: 7, keyword: 'cncf-seven' }),
+      expect.objectContaining({ workspace: WS, keywordId: 7, keyword: 'lf-seven' }),
+    ])
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 8, keyword: 'cncf-eight', segmentId: await createSegment(qx) },
+    ])
+    expect(
+      (await listActiveOctolensKeywordMappings(qx)).filter((m) => m.integrationId === integration),
+    ).toEqual([expect.objectContaining({ workspace: WS, keywordId: 7, keyword: 'lf-seven' })])
+  })
+
   test('a project mapped in another workspace survives the soft-delete', async ({ qx }) => {
     const project = await createSegment(qx)
     await reconcileOctolensKeywordMappings(qx, WS, [
@@ -784,76 +807,5 @@ describe('reconcileOctolensKeywordMappings', () => {
       integration,
     )
     expect(await liveIntegrationFor(qx, project)).toBe(integration)
-  })
-})
-
-describe('octolens keyword backfill marker', () => {
-  async function liveIntegrationFor(qx: QueryExecutor, segmentId: string): Promise<string> {
-    const row: { id: string } = await qx.selectOne(
-      `SELECT id FROM public.integrations
-       WHERE platform = 'octolens' AND "segmentId" = $(segmentId) AND "deletedAt" IS NULL`,
-      { segmentId },
-    )
-    return row.id
-  }
-
-  const awaiting = async (qx: QueryExecutor, workspace = WS, ids?: number[]) =>
-    (await listOctolensKeywordsAwaitingBackfill(qx, workspace)).filter(
-      (id) => !ids || ids.includes(id),
-    )
-
-  test('a new mapping awaits backfill until marked; an unchanged re-upsert keeps the mark', async ({
-    qx,
-  }) => {
-    const segment = await createSegment(qx)
-    await reconcileOctolensKeywordMappings(qx, WS, [
-      { keywordId: 901, keyword: 'k', segmentId: segment },
-    ])
-    expect(await awaiting(qx, WS, [901])).toEqual([901])
-    expect(await awaiting(qx, 'cncf', [901])).toEqual([])
-
-    expect(await markOctolensKeywordsBackfillQueued(qx, WS, [901])).toBe(1)
-    await reconcileOctolensKeywordMappings(qx, WS, [
-      { keywordId: 901, keyword: 'renamed', segmentId: segment },
-    ])
-
-    expect(await awaiting(qx, WS, [901])).toEqual([])
-  })
-
-  test('a reactivated mapping awaits backfill again', async ({ qx }) => {
-    const segment = await createSegment(qx)
-    const other = await createSegment(qx)
-    await reconcileOctolensKeywordMappings(qx, WS, [
-      { keywordId: 902, keyword: 'k', segmentId: segment },
-      { keywordId: 903, keyword: 'k3', segmentId: other },
-    ])
-    await markOctolensKeywordsBackfillQueued(qx, WS, [902, 903])
-    await reconcileOctolensKeywordMappings(qx, WS, [
-      { keywordId: 903, keyword: 'k3', segmentId: other },
-    ])
-    expect(await awaiting(qx, WS, [902])).toEqual([])
-
-    await reconcileOctolensKeywordMappings(qx, WS, [
-      { keywordId: 902, keyword: 'k', segmentId: segment },
-      { keywordId: 903, keyword: 'k3', segmentId: other },
-    ])
-
-    expect(await awaiting(qx, WS, [902, 903])).toEqual([902])
-  })
-
-  test('a keyword moved to another project awaits backfill', async ({ qx }) => {
-    const from = await createSegment(qx)
-    const to = await createSegment(qx)
-    await reconcileOctolensKeywordMappings(qx, WS, [
-      { keywordId: 904, keyword: 'k', segmentId: from },
-    ])
-    await markOctolensKeywordsBackfillQueued(qx, WS, [904])
-
-    await reconcileOctolensKeywordMappings(qx, WS, [
-      { keywordId: 904, keyword: 'k', segmentId: to },
-    ])
-
-    expect(await awaiting(qx, WS, [904])).toEqual([904])
-    expect(await findActiveMapping(qx, await liveIntegrationFor(qx, to), 904)).not.toBeNull()
   })
 })

@@ -133,13 +133,48 @@ async function readDeactivatedAt(
 }
 
 describe('getOctolensMappingDiscoveryHealth', () => {
-  test('reports nothing to judge without mappings, even with the anchor in place', async ({
+  test('reports nothing without mappings or mention poll units', async ({ qx }) => {
+    await findOrCreateOctolensAnchorIntegration(qx)
+
+    expect(await getOctolensMappingDiscoveryHealth(qx)).toBeNull()
+  })
+
+  test('reports a polled workspace without mappings from its unit creation, and skips paused ones', async ({
     qx,
   }) => {
     const anchor = await findOrCreateOctolensAnchorIntegration(qx)
-    await createActiveSyncUnit(qx, anchor.id)
+    const segmentId = await createSubproject(qx, 'paused-ws')
+    await reconcileOctolensKeywordMappings(qx, 'removed', [
+      { keywordId: 1, keyword: 'k1', segmentId },
+    ])
+    for (const [channel, status] of [
+      ['cncf', 'active'],
+      ['lfai', 'dead_letter'],
+      ['removed', 'paused'],
+    ]) {
+      await qx.result(
+        `
+        INSERT INTO integration.sync_units
+          ("integrationId", platform, "channelId", "channelName", "syncName", status, "createdAt")
+        VALUES ($(integrationId), 'octolens', $(channel), $(channel), 'mentionPoll', $(status),
+                '2026-01-01T00:00:00Z')
+        `,
+        { integrationId: anchor.id, channel, status },
+      )
+    }
 
-    expect(await getOctolensMappingDiscoveryHealth(qx)).toBeNull()
+    const health = await getOctolensMappingDiscoveryHealth(qx)
+
+    expect(
+      health?.workspaces.map((w) => [
+        w.workspace,
+        w.activeMappings,
+        w.lastDiscoveredAt.toISOString(),
+      ]),
+    ).toEqual([
+      ['cncf', 0, '2026-01-01T00:00:00.000Z'],
+      ['lfai', 0, '2026-01-01T00:00:00.000Z'],
+    ])
   })
 
   test('takes the newest lastSeenAt across active mappings of every live subproject integration', async ({
@@ -163,6 +198,37 @@ describe('getOctolensMappingDiscoveryHealth', () => {
 
     expect(health).toMatchObject({ activeMappings: 2, integrations: 2 })
     expect(health?.lastDiscoveredAt.toISOString()).toBe('2026-01-01T10:00:00.000Z')
+  })
+
+  test('reports each workspace on its own and totals across them', async ({ qx }) => {
+    const segmentA = await createSubproject(qx, 'a')
+    const segmentB = await createSubproject(qx, 'b')
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 1, keyword: 'k1', segmentId: segmentA },
+    ])
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 2, keyword: 'k2', segmentId: segmentA },
+      { keywordId: 3, keyword: 'k3', segmentId: segmentB },
+    ])
+    await setTimestamps(qx, 1, { lastSeenAt: '2026-01-01T09:00:00Z' })
+    await setTimestamps(qx, 2, { lastSeenAt: '2026-01-01T12:00:00Z' })
+    await setTimestamps(qx, 3, { lastSeenAt: '2026-01-01T11:00:00Z' })
+
+    const health = await getOctolensMappingDiscoveryHealth(qx)
+
+    expect(health).toMatchObject({ activeMappings: 3, integrations: 2 })
+    expect(health?.lastDiscoveredAt.toISOString()).toBe('2026-01-01T12:00:00.000Z')
+    expect(
+      health?.workspaces.map((w) => [
+        w.workspace,
+        w.activeMappings,
+        w.integrations,
+        w.lastDiscoveredAt.toISOString(),
+      ]),
+    ).toEqual([
+      ['cncf', 2, 2, '2026-01-01T12:00:00.000Z'],
+      [WS, 1, 1, '2026-01-01T09:00:00.000Z'],
+    ])
   })
 
   test('ignores soft-deleted, sync-unit-owning and non-octolens integrations', async ({ qx }) => {

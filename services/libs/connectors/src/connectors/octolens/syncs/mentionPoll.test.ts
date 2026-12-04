@@ -77,7 +77,7 @@ function makeCtx(
   }[] = []
   const watermarks: Record<string, unknown>[] = []
 
-  const { resolveKeywordTarget, ...ctxOverrides } = overrides
+  const { resolveKeywordTarget, hasMappings, ...ctxOverrides } = overrides
   const ctx: OctolensSyncContext = {
     channel: { channelId: 'octolens-global', channelName: 'octolens-global' },
     integrationId: 'integration-1',
@@ -100,6 +100,7 @@ function makeCtx(
     deps: {
       resolveKeywordTarget:
         resolveKeywordTarget ?? (async (keywordId) => target(`segment-${keywordId}`)),
+      hasMappings: hasMappings ?? (async () => true),
     },
     ...ctxOverrides,
   }
@@ -798,21 +799,6 @@ describe('runMentionPoll page cap', () => {
     })
   })
 
-  it('splits the page caps evenly across configured workspaces', async () => {
-    vi.stubEnv('CROWD_OCTOLENS_API_KEYS', '{"octolens-global":"a","cncf":"b","lfai":"c"}')
-    try {
-      for (let i = 1; i <= 25; i++) {
-        mockedFetchMentionsPage.mockResolvedValueOnce(page([mention()], `cursor-${i}`))
-      }
-      const { ctx } = makeCtx({ watermark: { startDate: START } })
-
-      expect(await runMentionPoll(ctx)).toEqual({ complete: false, resumeAtCadence: true })
-      expect(mockedFetchMentionsPage).toHaveBeenCalledTimes(6)
-    } finally {
-      vi.unstubAllEnvs()
-    }
-  })
-
   it('finishes a cycle that drains exactly on the 20th page', async () => {
     for (let i = 1; i < 20; i++) {
       mockedFetchMentionsPage.mockResolvedValueOnce(page([], `cursor-${i}`))
@@ -826,5 +812,29 @@ describe('runMentionPoll page cap', () => {
       startDate: '2026-10-12T08:00:00.000Z',
       cursor: null,
     })
+  })
+})
+
+describe('runMentionPoll before the first discovery', () => {
+  it('pins the start date without fetching while the workspace has no mappings', async () => {
+    const { ctx, watermarks } = makeCtx({ watermark: null, hasMappings: async () => false })
+
+    expect(await runMentionPoll(ctx)).toEqual({ complete: true })
+    expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
+    expect(watermarks).toHaveLength(1)
+    expect(watermarks[0]).toMatchObject({ cursor: null, pendingMaxTimestamp: null, backfill: [] })
+    expect(typeof watermarks[0].startDate).toBe('string')
+  })
+
+  it('keeps an already pinned start date while still waiting', async () => {
+    const { ctx, watermarks } = makeCtx({
+      watermark: { startDate: '2026-12-01T00:00:00.000Z' },
+      hasMappings: async () => false,
+    })
+
+    await runMentionPoll(ctx)
+
+    expect(watermarks).toEqual([])
+    expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
   })
 })

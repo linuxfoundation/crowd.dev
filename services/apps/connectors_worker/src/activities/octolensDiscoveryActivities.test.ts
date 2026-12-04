@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { runOctolensDiscovery } from './octolensDiscoveryActivities'
+import {
+  discoverOctolensWorkspace,
+  finishOctolensDiscovery,
+  prepareOctolensDiscovery,
+  runOctolensDiscovery,
+} from './octolensDiscoveryActivities'
 
 const calls: string[] = []
 const record =
@@ -14,10 +19,7 @@ const mocks = vi.hoisted(() => ({
   findOrCreateOctolensAnchorIntegration: vi.fn(),
   reconcileOctolensKeywordMappings: vi.fn(),
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings: vi.fn(),
-  listOctolensKeywordsAwaitingBackfill: vi.fn(),
   listOctolensMentionPollUnits: vi.fn(),
-  queueOctolensKeywordBackfills: vi.fn(),
-  markOctolensKeywordsBackfillQueued: vi.fn(),
   upsertSyncUnits: vi.fn(),
   reviveDeadLetteredSyncUnits: vi.fn(),
   pauseSyncUnitsOutsideChannels: vi.fn(),
@@ -41,14 +43,12 @@ vi.mock('@crowd/data-access-layer/src/queryExecutor', () => ({
 }))
 
 vi.mock('@crowd/data-access-layer/src/octolens', () => ({
+  DEFAULT_OCTOLENS_WORKSPACE: 'octolens-global',
   findOrCreateOctolensAnchorIntegration: mocks.findOrCreateOctolensAnchorIntegration,
   reconcileOctolensKeywordMappings: mocks.reconcileOctolensKeywordMappings,
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings:
     mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
-  listOctolensKeywordsAwaitingBackfill: mocks.listOctolensKeywordsAwaitingBackfill,
   listOctolensMentionPollUnits: mocks.listOctolensMentionPollUnits,
-  queueOctolensKeywordBackfills: mocks.queueOctolensKeywordBackfills,
-  markOctolensKeywordsBackfillQueued: mocks.markOctolensKeywordsBackfillQueued,
 }))
 
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
@@ -107,13 +107,6 @@ beforeEach(() => {
   mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings.mockImplementation(
     record('softDelete', []),
   )
-  mocks.listOctolensKeywordsAwaitingBackfill.mockResolvedValue([])
-  mocks.listOctolensMentionPollUnits.mockResolvedValue([
-    { id: 'unit-lf', integrationId: 'anchor', channelId: 'octolens-global' },
-    { id: 'unit-cncf', integrationId: 'anchor', channelId: 'cncf' },
-  ])
-  mocks.queueOctolensKeywordBackfills.mockResolvedValue({ outcome: 'applied', watermark: {} })
-  mocks.markOctolensKeywordsBackfillQueued.mockResolvedValue(1)
   mocks.runMappingDiscovery.mockImplementation(
     async ({
       token,
@@ -129,12 +122,14 @@ beforeEach(() => {
   )
 })
 
-describe('runOctolensDiscovery', () => {
+describe('prepareOctolensDiscovery', () => {
   it('ensures one mention poll unit per workspace on the anchor, with emitEnabled', async () => {
     useWorkspaces('cncf', 'octolens-global')
 
-    await runOctolensDiscovery()
-
+    expect(await prepareOctolensDiscovery()).toEqual({
+      anchorId: 'anchor',
+      workspaces: ['cncf', 'octolens-global'],
+    })
     expect(mocks.upsertSyncUnits).toHaveBeenCalledWith(
       expect.anything(),
       ['cncf', 'octolens-global'].map((channel) => ({
@@ -146,6 +141,12 @@ describe('runOctolensDiscovery', () => {
         emitEnabled: true,
       })),
     )
+    expect(mocks.resumePausedSyncUnitsInChannels).toHaveBeenCalledWith(
+      expect.anything(),
+      'anchor',
+      'mentionPoll',
+      ['cncf', 'octolens-global'],
+    )
     expect(mocks.pauseSyncUnitsOutsideChannels).toHaveBeenCalledWith(
       expect.anything(),
       'anchor',
@@ -154,141 +155,100 @@ describe('runOctolensDiscovery', () => {
     )
   })
 
-  it('discovers each workspace with its own key, soft-deletes once, revives per workspace', async () => {
-    useWorkspaces('cncf', 'octolens-global')
+  it('creates nothing when no Octolens key is configured', async () => {
+    mocks.isOctolensCredentialConfigured.mockReturnValue(false)
+    mocks.listOctolensMentionPollUnits.mockResolvedValue([])
 
-    const result = await runOctolensDiscovery()
-
-    expect(calls.filter((c) => !c.startsWith('upsertSyncUnits'))).toEqual([
-      'anchor',
-      'resume ["anchor","mentionPoll",["cncf","octolens-global"]]',
-      'pause ["anchor","mentionPoll",["cncf","octolens-global"]]',
-      'discover token-cncf',
-      `reconcile ["cncf",${JSON.stringify(MAPPINGS)}]`,
-      'revive ["anchor","mentionPoll","cncf"]',
-      'discover token-octolens-global',
-      `reconcile ["octolens-global",${JSON.stringify(MAPPINGS)}]`,
-      'revive ["anchor","mentionPoll","octolens-global"]',
-      'softDelete',
-    ])
-    expect(result.workspaces).toEqual([
-      { workspace: 'cncf', complete: true, mappings: 2, deactivated: 4 },
-      { workspace: 'octolens-global', complete: true, mappings: 2, deactivated: 4 },
-    ])
+    expect(await prepareOctolensDiscovery()).toEqual({ anchorId: null, workspaces: [] })
+    expect(mocks.pauseSyncUnitsOutsideChannels).not.toHaveBeenCalled()
+    expect(mocks.findOrCreateOctolensAnchorIntegration).not.toHaveBeenCalled()
+    expect(mocks.upsertSyncUnits).not.toHaveBeenCalled()
   })
 
-  it('skips a failing workspace and keeps going, without reviving its unit', async () => {
-    useWorkspaces('cncf', 'octolens-global')
-    mocks.runMappingDiscovery.mockImplementationOnce(async () => {
-      throw new Error('provider authentication failed')
-    })
+  it('pauses every existing mention poll when the last key is removed', async () => {
+    mocks.isOctolensCredentialConfigured.mockReturnValue(false)
+    mocks.listOctolensMentionPollUnits.mockResolvedValue([
+      { id: 'unit-lf', integrationId: 'anchor', channelId: 'octolens-global' },
+      { id: 'unit-cncf', integrationId: 'anchor', channelId: 'cncf' },
+    ])
 
-    const result = await runOctolensDiscovery()
+    await prepareOctolensDiscovery()
 
-    expect(result.workspaces[0]).toEqual({
-      workspace: 'cncf',
-      complete: false,
-      mappings: 0,
-      deactivated: 0,
-      error: 'provider authentication failed',
-    })
-    expect(result.workspaces[1]).toMatchObject({ workspace: 'octolens-global', complete: true })
-    expect(mocks.reconcileOctolensKeywordMappings).toHaveBeenCalledTimes(1)
-    expect(mocks.reviveDeadLetteredSyncUnits).toHaveBeenCalledTimes(1)
-    expect(mocks.reviveDeadLetteredSyncUnits).toHaveBeenCalledWith(
+    expect(mocks.pauseSyncUnitsOutsideChannels).toHaveBeenCalledTimes(1)
+    expect(mocks.pauseSyncUnitsOutsideChannels).toHaveBeenCalledWith(
       expect.anything(),
       'anchor',
       'mentionPoll',
-      'octolens-global',
+      [],
     )
+    expect(mocks.findOrCreateOctolensAnchorIntegration).not.toHaveBeenCalled()
+  })
+})
+
+describe('discoverOctolensWorkspace', () => {
+  it('discovers with the workspace key, reconciles that workspace, then revives its unit', async () => {
+    const result = await discoverOctolensWorkspace('anchor', 'cncf')
+
+    expect(calls).toEqual([
+      'discover token-cncf',
+      `reconcile ["cncf",${JSON.stringify(MAPPINGS)}]`,
+      'revive ["anchor","mentionPoll","cncf"]',
+    ])
+    expect(result).toEqual({
+      workspace: 'cncf',
+      complete: true,
+      mappings: 2,
+      deactivated: 4,
+      reconciled: true,
+    })
+    expect(
+      mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
+    ).not.toHaveBeenCalled()
+  })
+
+  it('throws without reviving when Octolens rejects the key', async () => {
+    mocks.runMappingDiscovery.mockRejectedValue(new Error('provider authentication failed'))
+
+    await expect(discoverOctolensWorkspace('anchor', 'cncf')).rejects.toThrow(
+      'provider authentication failed',
+    )
+    expect(mocks.reviveDeadLetteredSyncUnits).not.toHaveBeenCalled()
+  })
+
+  it('reports no reconcile when the snapshot is incomplete', async () => {
+    mocks.runMappingDiscovery.mockResolvedValue({ complete: false, mappings: 0, deactivated: 0 })
+
+    expect(await discoverOctolensWorkspace('anchor', 'cncf')).toMatchObject({ reconciled: false })
+    expect(mocks.reconcileOctolensKeywordMappings).not.toHaveBeenCalled()
+  })
+})
+
+describe('finishOctolensDiscovery', () => {
+  it('soft-deletes empty subproject integrations once', async () => {
+    await finishOctolensDiscovery()
+
+    expect(
+      mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
+    ).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('runOctolensDiscovery (legacy single activity)', () => {
+  it('discovers every workspace even after one reconciled, then soft-deletes once', async () => {
+    useWorkspaces('cncf', 'lfai', 'octolens-global')
+
+    await runOctolensDiscovery()
+
+    expect(mocks.runMappingDiscovery).toHaveBeenCalledTimes(3)
     expect(
       mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
     ).toHaveBeenCalledTimes(1)
   })
 
-  it('fails the run when every workspace fails', async () => {
-    mocks.runMappingDiscovery.mockRejectedValue(new Error('provider authentication failed'))
-
-    await expect(runOctolensDiscovery()).rejects.toThrow('provider authentication failed')
-    expect(mocks.reviveDeadLetteredSyncUnits).not.toHaveBeenCalled()
-    expect(
-      mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
-    ).not.toHaveBeenCalled()
-  })
-
-  it('does nothing at all when no Octolens key is configured', async () => {
-    mocks.isOctolensCredentialConfigured.mockReturnValue(false)
-
-    const result = await runOctolensDiscovery()
-
-    expect(result).toEqual({ workspaces: [] })
-    expect(mocks.findOrCreateOctolensAnchorIntegration).not.toHaveBeenCalled()
-    expect(mocks.upsertSyncUnits).not.toHaveBeenCalled()
-    expect(mocks.runMappingDiscovery).not.toHaveBeenCalled()
-  })
-
-  it('makes no mapping writes when discovery does not reconcile (incomplete snapshot)', async () => {
-    mocks.runMappingDiscovery.mockResolvedValue({ complete: false, mappings: 0, deactivated: 0 })
-
-    await runOctolensDiscovery()
-
-    expect(mocks.reconcileOctolensKeywordMappings).not.toHaveBeenCalled()
-    expect(
-      mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
-    ).not.toHaveBeenCalled()
-  })
-
-  it("queues newly mapped keywords on their workspace's unit and marks them queued", async () => {
+  it('throws when every workspace failed', async () => {
     useWorkspaces('cncf', 'octolens-global')
-    mocks.listOctolensKeywordsAwaitingBackfill.mockImplementation(async (_qx, workspace) =>
-      workspace === 'cncf' ? [11, 12] : [],
-    )
+    mocks.runMappingDiscovery.mockRejectedValue(new Error('down'))
 
-    await runOctolensDiscovery()
-
-    expect(mocks.queueOctolensKeywordBackfills).toHaveBeenCalledTimes(1)
-    expect(mocks.queueOctolensKeywordBackfills).toHaveBeenCalledWith(
-      expect.anything(),
-      'unit-cncf',
-      [11, 12],
-    )
-    expect(mocks.markOctolensKeywordsBackfillQueued).toHaveBeenCalledWith(
-      expect.anything(),
-      'cncf',
-      [11, 12],
-    )
-  })
-
-  it.each(['locked', 'changed', 'inactive', 'missing'])(
-    'leaves keywords awaiting backfill when the queue write is %s',
-    async (outcome) => {
-      mocks.listOctolensKeywordsAwaitingBackfill.mockResolvedValue([11])
-      mocks.queueOctolensKeywordBackfills.mockResolvedValue({ outcome, watermark: null })
-
-      await runOctolensDiscovery()
-
-      expect(mocks.queueOctolensKeywordBackfills).toHaveBeenCalledWith(
-        expect.anything(),
-        'unit-lf',
-        [11],
-      )
-      expect(mocks.markOctolensKeywordsBackfillQueued).not.toHaveBeenCalled()
-    },
-  )
-
-  it('does not queue backfills for a workspace whose discovery failed', async () => {
-    mocks.listOctolensKeywordsAwaitingBackfill.mockResolvedValue([11])
-    useWorkspaces('cncf', 'octolens-global')
-    mocks.runMappingDiscovery.mockImplementationOnce(async () => {
-      throw new Error('boom')
-    })
-
-    await runOctolensDiscovery()
-
-    expect(mocks.listOctolensKeywordsAwaitingBackfill).toHaveBeenCalledTimes(1)
-    expect(mocks.listOctolensKeywordsAwaitingBackfill).toHaveBeenCalledWith(
-      expect.anything(),
-      'octolens-global',
-    )
+    await expect(runOctolensDiscovery()).rejects.toThrow('down')
   })
 })

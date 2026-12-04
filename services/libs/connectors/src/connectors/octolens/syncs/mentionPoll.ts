@@ -1,4 +1,3 @@
-import { listOctolensWorkspaces } from '../../../credentials'
 import { assertCredentialKind } from '../../../types'
 import type { SyncContext, SyncOutcome } from '../../../types'
 import type { OctolensDeps, OctolensKeywordTarget } from '../deps'
@@ -8,15 +7,9 @@ import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention } from '../mentionsClient'
 
 // Worst case per run is 20 + 8 = 28 pages, 336/hour at the 5-minute cadence before retries, against
-// Octolens's 500/hour budget; a regular cycle longer than the cap resumes next cadence. Whether
-// that budget is per key or per account is unconfirmed, so it is treated as shared: each
-// workspace's unit gets an equal share of the caps (discovery adds 3 requests/hour per workspace).
+// each workspace key's own 500/hour; a cycle longer than 20 pages resumes next cadence.
 const MAX_POLL_PAGES_PER_RUN = 20
 const MAX_BACKFILL_PAGES_PER_RUN = 8
-
-function sharedPageCap(totalPages: number): number {
-  return Math.max(1, Math.floor(totalPages / Math.max(1, listOctolensWorkspaces().length)))
-}
 
 interface KeywordBackfill {
   keywordId: number
@@ -52,6 +45,21 @@ function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
 }
 
 export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<SyncOutcome> {
+  // Polling before the workspace's first discovery would drop its mentions, so a new workspace only
+  // pins its start date and waits; its first real poll then covers the wait.
+  if (!(await ctx.deps.hasMappings())) {
+    if (!readWatermark(ctx.watermark).startDate) {
+      await ctx.commitWatermark({
+        startDate: firstRunStartDate(),
+        cursor: null,
+        pendingMaxTimestamp: null,
+        backfill: [],
+      })
+    }
+    ctx.log.info('octolens mention poll waiting: the workspace has no keyword mappings yet')
+    return { complete: true }
+  }
+
   const credential = await ctx.getCredential()
   assertCredentialKind(credential, 'octolens-token')
   const { token } = credential.data
@@ -164,11 +172,8 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     await commit({ startDate, cursor: null, pendingMaxTimestamp: null })
   }
 
-  const maxPollPages = sharedPageCap(MAX_POLL_PAGES_PER_RUN)
-  const maxBackfillPages = sharedPageCap(MAX_BACKFILL_PAGES_PER_RUN)
-
   let polled = false
-  while (pagesFetched < maxPollPages && ctx.hasRunBudget()) {
+  while (pagesFetched < MAX_POLL_PAGES_PER_RUN && ctx.hasRunBudget()) {
     const page = await fetchMentionsPage(token, { startDate, cursor })
     pagesFetched += 1
 
@@ -198,7 +203,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     })
   }
 
-  if (!polled && pagesFetched >= maxPollPages) {
+  if (!polled && pagesFetched >= MAX_POLL_PAGES_PER_RUN) {
     ctx.log.info(
       { pagesFetched },
       'octolens mention poll paused at the page cap until next cadence',
@@ -213,7 +218,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
   // Re-fetched mentions dedupe downstream by sourceId.
   const drained = { startDate: maxTimestampSeen, cursor: null, pendingMaxTimestamp: null }
   let backfillPages = 0
-  while (backfill.length > 0 && backfillPages < maxBackfillPages && ctx.hasRunBudget()) {
+  while (backfill.length > 0 && backfillPages < MAX_BACKFILL_PAGES_PER_RUN && ctx.hasRunBudget()) {
     const item = backfill[0]
     const page = await fetchMentionsPage(token, {
       keywordIds: [item.keywordId],

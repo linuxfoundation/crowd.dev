@@ -19,10 +19,7 @@ import {
 } from '@crowd/data-access-layer/src/connectors'
 import {
   findOrCreateOctolensAnchorIntegration,
-  listOctolensKeywordsAwaitingBackfill,
   listOctolensMentionPollUnits,
-  markOctolensKeywordsBackfillQueued,
-  queueOctolensKeywordBackfills,
   reconcileOctolensKeywordMappings,
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
 } from '@crowd/data-access-layer/src/octolens'
@@ -37,11 +34,13 @@ const MENTION_POLL_SYNC_NAME = 'mentionPoll'
 
 export interface IOctolensWorkspaceDiscoveryResult extends OctolensMappingDiscoveryResult {
   workspace: string
-  error?: string
+  // Whether this workspace's mappings were written, so the run's soft-delete has something to do.
+  reconciled: boolean
 }
 
-export interface IOctolensDiscoveryRunResult {
-  workspaces: IOctolensWorkspaceDiscoveryResult[]
+export interface IOctolensDiscoveryPlan {
+  anchorId: string | null
+  workspaces: string[]
 }
 
 async function reconcileOctolensMappings(
@@ -121,53 +120,28 @@ async function ensureWorkspaceSyncUnits(
   }
 }
 
-// Newly mapped, reactivated and moved keywords get their history fetched by the workspace's own
-// mention poll. The watermark is only written while no poll run holds the unit, so a busy unit
-// leaves the keywords waiting for the next hourly run.
-async function queueKeywordBackfills(
-  qx: QueryExecutor,
-  anchorId: string,
-  workspace: string,
-): Promise<void> {
-  const keywordIds = await listOctolensKeywordsAwaitingBackfill(qx, workspace)
-  if (keywordIds.length === 0) {
-    return
-  }
-
-  const unit = (await listOctolensMentionPollUnits(qx)).find(
-    (u) => u.integrationId === anchorId && u.channelId === workspace,
-  )
-  if (!unit) {
-    svc.log.warn(
-      { workspace, keywordIds },
-      'octolens discovery: no mention poll unit to backfill on',
-    )
-    return
-  }
-
-  const { outcome } = await queueOctolensKeywordBackfills(qx, unit.id, keywordIds)
-  if (outcome === 'applied') {
-    await markOctolensKeywordsBackfillQueued(qx, workspace, keywordIds)
-    svc.log.info({ workspace, keywordIds }, 'octolens discovery: queued keyword history backfills')
-  } else if (outcome === 'locked' || outcome === 'changed') {
-    svc.log.info(
-      { workspace, keywordIds, outcome },
-      'octolens discovery: mention poll busy, keyword backfills wait for the next run',
-    )
-  } else {
-    svc.log.warn(
-      { workspace, keywordIds, outcome, unitId: unit.id },
-      'octolens discovery: could not queue keyword backfills, the mention poll unit is not active',
-    )
+// With no key left, every existing poll would fail on each run; pausing keeps their watermarks.
+// Looks units up instead of the anchor, so an environment that never had Octolens gets no anchor.
+async function pauseAllMentionPolls(qx: QueryExecutor): Promise<void> {
+  const anchorIds = new Set((await listOctolensMentionPollUnits(qx)).map((u) => u.integrationId))
+  for (const anchorId of anchorIds) {
+    const paused = await pauseSyncUnitsOutsideChannels(qx, anchorId, MENTION_POLL_SYNC_NAME, [])
+    if (paused.length > 0) {
+      svc.log.warn(
+        { workspaces: paused },
+        'octolens discovery: paused every mention poll, CROWD_OCTOLENS_API_KEYS has no workspace',
+      )
+    }
   }
 }
 
-async function discoverWorkspace(
-  qx: QueryExecutor,
+// One activity per workspace, so one hanging or failing workspace never holds up the others.
+export async function discoverOctolensWorkspace(
   anchorId: string,
   workspace: string,
-  onReconciled: () => void,
 ): Promise<IOctolensWorkspaceDiscoveryResult> {
+  const qx = dbStoreQx(svc.postgres.writer)
+  let reconciled = false
   const credential = await getCredential(qx, anchorId, workspace)
   assertCredentialKind(credential, 'octolens-token')
 
@@ -177,7 +151,7 @@ async function discoverWorkspace(
     resolveProjectSegmentId: (slug) => resolveOctolensProjectSegmentId(qx, slug),
     reconcileMappings: async (mappings) => {
       const deactivated = await reconcileOctolensMappings(qx, workspace, mappings)
-      onReconciled()
+      reconciled = true
       return deactivated
     },
   })
@@ -191,60 +165,52 @@ async function discoverWorkspace(
     )
   }
 
-  await queueKeywordBackfills(qx, anchorId, workspace)
-
-  return { workspace, ...result }
+  return { workspace, ...result, reconciled }
 }
 
-// Each workspace is discovered with its own key and reconciled on its own: one failing (bad key,
-// Octolens down, incomplete snapshot) leaves every other workspace's mappings as they are.
-export async function runOctolensDiscovery(): Promise<IOctolensDiscoveryRunResult> {
+export async function prepareOctolensDiscovery(): Promise<IOctolensDiscoveryPlan> {
+  const qx = dbStoreQx(svc.postgres.writer)
   if (!isOctolensCredentialConfigured()) {
+    await pauseAllMentionPolls(qx)
     svc.log.info('octolens discovery skipped: CROWD_OCTOLENS_API_KEYS is not set')
-    return { workspaces: [] }
+    return { anchorId: null, workspaces: [] }
   }
 
-  const qx = dbStoreQx(svc.postgres.writer)
   const workspaces = listOctolensWorkspaces()
-
-  // The anchor owns every workspace's mention poll; subproject integrations own none.
   const anchor = await findOrCreateOctolensAnchorIntegration(qx)
   if (anchor.created) {
     svc.log.info({ anchorIntegrationId: anchor.id }, 'octolens discovery: created the anchor')
   }
   await ensureWorkspaceSyncUnits(qx, anchor.id, workspaces)
+  return { anchorId: anchor.id, workspaces }
+}
 
+export async function finishOctolensDiscovery(): Promise<void> {
+  await softDeleteEmptyOctolensSubprojects(dbStoreQx(svc.postgres.writer))
+}
+
+// The single-activity form, kept registered for discovery runs started before the per-workspace
+// activities shipped (their history replays it); remove once no such run can be in flight.
+export async function runOctolensDiscovery(): Promise<void> {
+  const { anchorId, workspaces } = await prepareOctolensDiscovery()
+  if (!anchorId) {
+    return
+  }
   let reconciled = false
-  const results: IOctolensWorkspaceDiscoveryResult[] = []
   const failures: unknown[] = []
   for (const workspace of workspaces) {
     try {
-      results.push(
-        await discoverWorkspace(qx, anchor.id, workspace, () => {
-          reconciled = true
-        }),
-      )
+      const result = await discoverOctolensWorkspace(anchorId, workspace)
+      reconciled ||= result.reconciled
     } catch (err) {
       failures.push(err)
       svc.log.error({ err, workspace }, 'octolens discovery: workspace failed, skipping it')
-      results.push({
-        workspace,
-        complete: false,
-        mappings: 0,
-        deactivated: 0,
-        error: err instanceof Error ? err.message : String(err),
-      })
     }
   }
-
   if (reconciled) {
-    await softDeleteEmptyOctolensSubprojects(qx)
+    await finishOctolensDiscovery()
   }
-
-  // Nothing worked at all: fail the run so Temporal shows it, as a single-workspace run always did.
   if (failures.length === workspaces.length) {
     throw failures[0]
   }
-
-  return { workspaces: results }
 }

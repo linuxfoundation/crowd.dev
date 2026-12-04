@@ -338,8 +338,8 @@ export async function reviveDeadLetteredSyncUnits(
   )
 }
 
-// Pauses an integration's active units of one sync whose channel is no longer configured (an
-// Octolens workspace whose key was removed), keeping their watermark for a later re-add.
+// Pauses an integration's running or dead-lettered units of one sync whose channel is no longer
+// configured (an Octolens workspace whose key was removed), keeping their watermark for a re-add.
 export async function pauseSyncUnitsOutsideChannels(
   qx: QueryExecutor,
   integrationId: string,
@@ -351,7 +351,7 @@ export async function pauseSyncUnitsOutsideChannels(
      SET status = 'paused', "updatedAt" = now()
      WHERE "integrationId" = $(integrationId)
        AND "syncName" = $(syncName)
-       AND status = 'active'
+       AND status IN ('active', 'dead_letter')
        AND "channelId" <> ALL($(channelIds)::text[])
      RETURNING "channelId"`,
     { integrationId, syncName, channelIds },
@@ -359,7 +359,8 @@ export async function pauseSyncUnitsOutsideChannels(
   return rows.map((r) => r.channelId)
 }
 
-// Reactivates paused units whose channel is configured again, to run right away.
+// Keeps lockedAt: a run started before the pause may still hold the watermark it will write back.
+// Clears failures: the channel's credential was just configured again, so old errors are stale.
 export async function resumePausedSyncUnitsInChannels(
   qx: QueryExecutor,
   integrationId: string,
@@ -368,7 +369,12 @@ export async function resumePausedSyncUnitsInChannels(
 ): Promise<string[]> {
   const rows: { channelId: string }[] = await qx.select(
     `UPDATE integration.sync_units
-     SET status = 'active', "nextRunAt" = now(), "lockedAt" = NULL, "updatedAt" = now()
+     SET status = 'active',
+         "consecutiveFailures" = 0,
+         "lastErrorClass" = NULL,
+         "lastErrorMessage" = NULL,
+         "nextRunAt" = now(),
+         "updatedAt" = now()
      WHERE "integrationId" = $(integrationId)
        AND "syncName" = $(syncName)
        AND status = 'paused'

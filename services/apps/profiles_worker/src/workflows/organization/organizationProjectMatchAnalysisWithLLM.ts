@@ -1,4 +1,9 @@
-import { isCancellation, proxyActivities } from '@temporalio/workflow'
+import {
+  ActivityFailure,
+  ApplicationFailure,
+  isCancellation,
+  proxyActivities,
+} from '@temporalio/workflow'
 
 import type { OrganizationProjectMatchEvidence } from '@crowd/data-access-layer/src/organizations'
 import { LlmQueryType } from '@crowd/types'
@@ -11,6 +16,8 @@ import {
 } from '../../organization/projectMatchAnalysis'
 import { OrganizationProjectMatchAnalysisInput } from '../../types/organization'
 
+const TRUNCATED_ANSWER_ERROR = 'LlmResponseTruncatedError'
+
 const { getOrganizationProjectMatchEvidence, recordOrganizationProjectMatchRecommendation } =
   proxyActivities<typeof activities>({
     startToCloseTimeout: '5 minutes',
@@ -19,8 +26,16 @@ const { getOrganizationProjectMatchEvidence, recordOrganizationProjectMatchRecom
 
 const { getLLMResult } = proxyActivities<typeof activities>({
   startToCloseTimeout: '15 minutes',
-  retry: { maximumAttempts: 3, nonRetryableErrorTypes: ['LlmResponseTruncatedError'] },
+  retry: { maximumAttempts: 3, nonRetryableErrorTypes: [TRUNCATED_ANSWER_ERROR] },
 })
+
+function isTruncatedAnswer(error: unknown): boolean {
+  return (
+    error instanceof ActivityFailure &&
+    error.cause instanceof ApplicationFailure &&
+    error.cause.type === TRUNCATED_ANSWER_ERROR
+  )
+}
 
 export async function organizationProjectMatchAnalysisWithLLM(
   match: OrganizationProjectMatchAnalysisInput,
@@ -32,10 +47,7 @@ export async function organizationProjectMatchAnalysisWithLLM(
     if (isCancellation(error)) {
       throw error
     }
-    return recordOrganizationProjectMatchRecommendation(
-      match.matchId,
-      unsureProjectMatchRecommendation('The evidence could not be gathered.', null),
-    )
+    return false
   }
 
   if (!evidence) {
@@ -60,12 +72,15 @@ export async function organizationProjectMatchAnalysisWithLLM(
     if (isCancellation(error)) {
       throw error
     }
-    // An analysis that keeps failing must still leave a recommendation, or the match stays first
-    // in the queue and holds every later one back.
-    return recordOrganizationProjectMatchRecommendation(
-      match.matchId,
-      unsureProjectMatchRecommendation('The analysis failed.', evidence),
-    )
+    // A cut-off answer repeats on the same evidence, so it is recorded; any other failure stores
+    // nothing and the next daily run picks the match up again.
+    if (isTruncatedAnswer(error)) {
+      return recordOrganizationProjectMatchRecommendation(
+        match.matchId,
+        unsureProjectMatchRecommendation('The analysis answer was cut off.', evidence),
+      )
+    }
+    return false
   }
 
   return recordOrganizationProjectMatchRecommendation(

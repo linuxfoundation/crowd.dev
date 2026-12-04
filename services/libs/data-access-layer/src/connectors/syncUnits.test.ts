@@ -566,10 +566,10 @@ describe('pauseSyncUnitsOutsideChannels / resumePausedSyncUnitsInChannels', () =
 
     expect(
       await pauseSyncUnitsOutsideChannels(qx, integrationId, 'mentionPoll', ['octolens-global']),
-    ).toEqual(['cncf'])
+    ).toEqual(expect.arrayContaining(['cncf', 'lfai']))
     expect(await statusOf(qx, lf)).toBe('active')
     expect(await statusOf(qx, cncf)).toBe('paused')
-    expect(await statusOf(qx, dead)).toBe('dead_letter')
+    expect(await statusOf(qx, dead)).toBe('paused')
     expect(await statusOf(qx, otherSync)).toBe('active')
 
     expect(
@@ -579,6 +579,32 @@ describe('pauseSyncUnitsOutsideChannels / resumePausedSyncUnitsInChannels', () =
       ]),
     ).toEqual(['cncf'])
     expect(await statusOf(qx, cncf)).toBe('active')
+  })
+
+  test('resuming keeps the lock of a run still in flight', async ({ qx }) => {
+    const integrationId = await createIntegration(qx)
+    const unit = await createSyncUnit(qx, integrationId, {
+      channelId: 'cncf',
+      channelName: 'cncf',
+      syncName: 'mentionPoll',
+      status: 'paused',
+      lockedAt: '2026-12-03T09:00:00Z',
+    })
+
+    await qx.result(
+      `UPDATE integration.sync_units SET "consecutiveFailures" = 5, "lastErrorClass" = 'provider.auth' WHERE id = $(unit)`,
+      { unit },
+    )
+    await resumePausedSyncUnitsInChannels(qx, integrationId, 'mentionPoll', ['cncf'])
+
+    const row = await qx.selectOne(
+      `SELECT status, "lockedAt", "consecutiveFailures", "lastErrorClass" FROM integration.sync_units WHERE id = $(unit)`,
+      { unit },
+    )
+    expect(row.status).toBe('active')
+    expect(new Date(row.lockedAt).toISOString()).toBe('2026-12-03T09:00:00.000Z')
+    expect(row.consecutiveFailures).toBe(0)
+    expect(row.lastErrorClass).toBeNull()
   })
 })
 
