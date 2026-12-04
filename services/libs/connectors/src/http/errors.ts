@@ -19,6 +19,8 @@ export interface ConnectorErrorOptions {
   cause?: unknown
   request?: { method: string; url: string; body?: unknown }
   response?: { status: number; body?: unknown }
+  tokenId?: string
+  retryTokenGroup?: string
 }
 
 export class ConnectorError extends Error {
@@ -34,7 +36,7 @@ export class ConnectorError extends Error {
     this.options = options
   }
 
-  withContext(context: Pick<ConnectorErrorOptions, 'request' | 'response'>): this {
+  withContext(context: Pick<ConnectorErrorOptions, 'request' | 'response' | 'tokenId'>): this {
     this.options = { ...this.options, ...context }
     return this
   }

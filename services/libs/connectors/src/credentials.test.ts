@@ -5,7 +5,9 @@ import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import {
   getCredential,
   getPlatformCredential,
+  isOctolensCredentialConfigured,
   isSessionizeCredentialConfigured,
+  listOctolensWorkspaces,
 } from './credentials'
 
 function qxReturning(integration: { platform: string } | null): QueryExecutor {
@@ -35,24 +37,36 @@ describe('getCredential', () => {
     )
   })
 
-  it('returns an octolens-token credential from the shared env var', async () => {
-    process.env.CROWD_OCTOLENS_API_TOKEN = 'test-token'
+  it('returns the octolens key of the sync unit channel (workspace)', async () => {
+    process.env.CROWD_OCTOLENS_API_KEYS = '{"octolens-global":"lf-key","cncf":"cncf-key"}'
 
-    const credential = await getCredential(qxReturning({ platform: 'octolens' }), 'id')
+    const credential = await getCredential(qxReturning({ platform: 'octolens' }), 'id', 'cncf')
 
     expect(credential).toEqual({
       platform: 'octolens',
       kind: 'octolens-token',
-      data: { token: 'test-token' },
+      data: { token: 'cncf-key' },
     })
   })
 
-  it('throws when CROWD_OCTOLENS_API_TOKEN is missing', async () => {
-    delete process.env.CROWD_OCTOLENS_API_TOKEN
+  it('throws for an octolens workspace without a key, or without a channel', async () => {
+    process.env.CROWD_OCTOLENS_API_KEYS = '{"octolens-global":"lf-key"}'
 
+    await expect(
+      getCredential(qxReturning({ platform: 'octolens' }), 'id', 'cncf'),
+    ).rejects.toThrow('no CROWD_OCTOLENS_API_KEYS entry for octolens workspace "cncf"')
     await expect(getCredential(qxReturning({ platform: 'octolens' }), 'id')).rejects.toThrow(
-      'missing CROWD_OCTOLENS_API_TOKEN environment variable',
+      'octolens credentials need the workspace',
     )
+  })
+
+  it('no longer reads CROWD_OCTOLENS_API_TOKEN', async () => {
+    delete process.env.CROWD_OCTOLENS_API_KEYS
+    process.env.CROWD_OCTOLENS_API_TOKEN = 'old-token'
+
+    await expect(
+      getCredential(qxReturning({ platform: 'octolens' }), 'id', 'octolens-global'),
+    ).rejects.toThrow('no CROWD_OCTOLENS_API_KEYS entry')
   })
 
   it('returns a credly-oauth-client credential from the shared env vars', async () => {
@@ -154,5 +168,69 @@ describe('isSessionizeCredentialConfigured', () => {
     process.env.CROWD_SESSIONIZE_USERNAME = 'organizer'
     process.env.CROWD_SESSIONIZE_PASSWORD = 'secret'
     expect(isSessionizeCredentialConfigured()).toBe(true)
+  })
+})
+
+describe('octolens workspace keys', () => {
+  const ORIGINAL_ENV = process.env
+  const SECRET = 'very-secret-key'
+
+  beforeEach(() => {
+    process.env = { ...ORIGINAL_ENV }
+  })
+
+  afterEach(() => {
+    process.env = ORIGINAL_ENV
+  })
+
+  it('lists configured workspaces sorted, and none when the variable is unset or empty', () => {
+    process.env.CROWD_OCTOLENS_API_KEYS = '{"lfai":"a","cncf":"b","octolens-global":"c"}'
+    expect(listOctolensWorkspaces()).toEqual(['cncf', 'lfai', 'octolens-global'])
+    expect(isOctolensCredentialConfigured()).toBe(true)
+
+    delete process.env.CROWD_OCTOLENS_API_KEYS
+    expect(listOctolensWorkspaces()).toEqual([])
+    expect(isOctolensCredentialConfigured()).toBe(false)
+
+    process.env.CROWD_OCTOLENS_API_KEYS = '{}'
+    expect(isOctolensCredentialConfigured()).toBe(false)
+  })
+
+  it.each([
+    { name: 'not JSON', value: `cncf:${SECRET}`, error: 'must be a JSON object' },
+    {
+      name: 'single-quoted (kubectl keeps quotes)',
+      value: `'{"cncf":"${SECRET}"}'`,
+      error: 'write the JSON unquoted',
+    },
+    { name: 'an array', value: `["${SECRET}"]`, error: 'must be a JSON object' },
+    { name: 'an empty key', value: '{"cncf":" "}', error: 'workspace "cncf" has no API key' },
+    { name: 'a non-string key', value: '{"cncf":42}', error: 'workspace "cncf" has no API key' },
+    {
+      name: 'a bad workspace name',
+      value: `{"CNCF Workspace":"${SECRET}"}`,
+      error: 'invalid workspace name "CNCF Workspace"',
+    },
+  ])('rejects $name without echoing any key', ({ value, error }) => {
+    process.env.CROWD_OCTOLENS_API_KEYS = value
+
+    let message = ''
+    try {
+      listOctolensWorkspaces()
+    } catch (err) {
+      message = (err as Error).message
+    }
+
+    expect(message).toContain(error)
+    expect(message).not.toContain(SECRET)
+  })
+
+  it('ignores the channel for other platforms', () => {
+    process.env.CROWD_SESSIONIZE_USERNAME = 'u'
+    process.env.CROWD_SESSIONIZE_PASSWORD = 'p'
+
+    expect(getPlatformCredential('sessionize', 'some-channel')).toMatchObject({
+      kind: 'sessionize-organizer-account',
+    })
   })
 })

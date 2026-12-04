@@ -13,6 +13,7 @@ export interface SegmentCreationPayload {
   sourceId: string
   isLF: true
   status?: SegmentStatus
+  insightsProjectEnabled?: false
   parentSlug?: string
   parentName?: string
   grandparentSlug?: string
@@ -24,6 +25,11 @@ export interface SegmentCreationPayload {
 export type SegmentCreationResult =
   | { outcome: 'created' }
   | { outcome: 'failed'; httpStatus: number | null; error: string }
+
+const STATUSES_HIDDEN_ON_INSIGHTS = new Set<SegmentStatus>([
+  SegmentStatus.FORMATION,
+  SegmentStatus.PROSPECT,
+])
 
 const REQUEST_TIMEOUT_MS = 30_000
 const ERROR_BODY_MAX_LENGTH = 500
@@ -53,6 +59,7 @@ export function buildSegmentCreationPayload(
     sourceId: step.node.pccProjectId,
     isLF: true,
     ...(status && { status }),
+    ...(status && STATUSES_HIDDEN_ON_INSIGHTS.has(status) && { insightsProjectEnabled: false }),
     ...(step.parent && { parentSlug: step.parent.slug, parentName: step.parent.name }),
     ...(step.grandparent && {
       grandparentSlug: step.grandparent.slug,

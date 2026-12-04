@@ -162,6 +162,10 @@ export async function resolveInstallationId(credential: Credential): Promise<str
 
 const POOL_RESEED_INTERVAL_MS = 3_600_000
 
+// GitHub exempts installations on user accounts from org IP allow lists:
+// https://docs.github.com/en/enterprise-cloud@latest/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/managing-allowed-ip-addresses-for-your-organization
+export const GITHUB_USER_INSTALLATION_GROUP = 'user-installation'
+
 function poolInstallationAllowlist(): Set<string> | null {
   const raw = process.env.CROWD_GITHUB_POOL_INSTALLATION_IDS
   if (!raw) {
@@ -179,13 +183,14 @@ export async function prepareGithubPool(
   pool: TokenPool,
 ): Promise<PoolPreparation> {
   const preferredEntryId = process.env.CROWD_GITHUB_INSTALLATION_ID
-  if (!(await pool.needsSeed(POOL_RESEED_INTERVAL_MS))) {
+  if (!(await pool.needsSeed(POOL_RESEED_INTERVAL_MS, GITHUB_USER_INSTALLATION_GROUP))) {
     return { preferredEntryId }
   }
   const allowlist = poolInstallationAllowlist()
-  const installationIds = (await listInstallationIds(credential)).filter(
-    (id) => !allowlist || allowlist.has(id),
+  const installations = (await listInstallations(credential)).filter(
+    (installation) => !allowlist || allowlist.has(installation.id),
   )
+  const installationIds = installations.map((installation) => installation.id)
   if (installationIds.length === 0) {
     throw new Error(
       allowlist
@@ -193,7 +198,11 @@ export async function prepareGithubPool(
         : 'github app has no installations',
     )
   }
-  await pool.seed(installationIds)
+  await pool.seed(installationIds, {
+    [GITHUB_USER_INSTALLATION_GROUP]: installations
+      .filter((installation) => installation.accountType === 'User')
+      .map((installation) => installation.id),
+  })
   return { preferredEntryId: preferredEntryId ?? installationIds[0] }
 }
 

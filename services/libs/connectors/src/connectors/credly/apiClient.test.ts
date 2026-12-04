@@ -54,7 +54,11 @@ function pageOf(data: unknown[]): Record<string, unknown> {
 }
 
 function httpReturning(body: unknown): ConnectorHttp & { request: ReturnType<typeof vi.fn> } {
-  return { request: vi.fn().mockResolvedValue(body), requestCount: () => 1 }
+  return {
+    request: vi.fn().mockResolvedValue(body),
+    requestCount: () => 1,
+    tokenGroupRefusal: () => null,
+  }
 }
 
 beforeEach(() => {

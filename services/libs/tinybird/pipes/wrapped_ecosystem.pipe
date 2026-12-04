@@ -1,0 +1,26 @@
+DESCRIPTION >
+    Returns the 2026 year-in-review ("Wrapped") totals across every Insights project from the
+    ecosystem row of wrapped_yearly_ds.
+    Response: one row with `year`, `activityCount`, `monthlyActivityCounts` (12 values, January first),
+    `contributorCount`, `newContributorCount`, `organizationCount`, `commitCount`, `prMergedCount`,
+    `linesAdded`, `linesDeleted`, `activeProjectCount`, `prevActivityCount` and `prevContributorCount`.
+
+NODE wrapped_ecosystem_result
+SQL >
+    SELECT
+        year,
+        activityCount,
+        monthlyActivityCounts,
+        contributorCount,
+        newContributorCount,
+        organizationCount,
+        commitCount,
+        prMergedCount,
+        linesAdded,
+        linesDeleted,
+        totalCount AS activeProjectCount,
+        prevActivityCount,
+        prevContributorCount
+    FROM wrapped_yearly_ds
+    WHERE scope = 'ecosystem'
+    LIMIT 1

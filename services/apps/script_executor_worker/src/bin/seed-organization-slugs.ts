@@ -6,6 +6,7 @@ import {
   getDbConnection,
 } from '@crowd/data-access-layer/src/database'
 import { QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
+import { setSystemSettingValue } from '@crowd/data-access-layer/src/systemSettings'
 import { getServiceChildLogger } from '@crowd/logging'
 
 const log = getServiceChildLogger('seed-organization-slugs')
@@ -284,6 +285,13 @@ async function main() {
   const after = execute
     ? (await qx.selectOne('SELECT count(*)::int AS count FROM "organizationSlugs"')).count
     : existing + totals.inserted
+
+  // The slug assigner job starts only once this is set, so a partial seed never gets mixed in.
+  if (execute) {
+    await setSystemSettingValue(qx, 'organizationSlugsSeededAt', {
+      timestamp: new Date().toISOString(),
+    })
+  }
 
   log.info(
     { ...totals, rowsBefore: existing, rowsAfter: after },

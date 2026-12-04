@@ -52,6 +52,7 @@ interface IStoredDecisionDiff {
   isReviewed: boolean
   isConfirmedOnInactiveSegment: boolean
   matchesAnotherSegment: boolean
+  lacksMatchedCventId: boolean
   listingChanged: boolean
   targetChanged: boolean
   decisionChanged: boolean
@@ -112,6 +113,22 @@ async function refreshListing(
   )
 }
 
+async function fillCventEventId(
+  tx: QueryExecutor,
+  decision: Pick<ISessionizeEventDecisionInput, 'eventKey' | 'cventEventId' | 'catalogueSource'>,
+): Promise<void> {
+  await tx.result(
+    `
+      UPDATE integration."sessionizeEventMappings"
+      SET "cventEventId" = $(cventEventId),
+          "catalogueSource" = $(catalogueSource),
+          "updatedAt" = now()
+      WHERE "eventKey" = $(eventKey)
+    `,
+    decision,
+  )
+}
+
 export async function upsertSessionizeEventDecision(
   qx: QueryExecutor,
   decision: ISessionizeEventDecisionInput,
@@ -138,6 +155,12 @@ export async function upsertSessionizeEventDecision(
                  )) AS "isConfirmedOnInactiveSegment",
                ($(status) = 'matched'
                  AND "segmentId" IS DISTINCT FROM $(segmentId)::uuid) AS "matchesAnotherSegment",
+               ("reviewedAt" IS NOT NULL
+                 AND status = 'matched'
+                 AND "cventEventId" IS NULL
+                 AND $(status) = 'matched'
+                 AND "segmentId" = $(segmentId)::uuid
+                 AND $(cventEventId) IS NOT NULL) AS "lacksMatchedCventId",
                ("eventName" IS DISTINCT FROM $(eventName)
                  OR "eventStart" IS DISTINCT FROM $(eventStart)::date
                  OR "eventEnd" IS DISTINCT FROM $(eventEnd)::date
@@ -181,7 +204,14 @@ export async function upsertSessionizeEventDecision(
       const needsReview = stored.isReviewed
         ? stored.matchesAnotherSegment || stored.isConfirmedOnInactiveSegment
         : stored.targetChanged
-      return needsReview ? 'protected' : 'unchanged'
+      if (needsReview) {
+        return 'protected'
+      }
+      if (!stored.lacksMatchedCventId) {
+        return 'unchanged'
+      }
+      await fillCventEventId(tx, decision)
+      return 'updated'
     }
 
     if (!(stored.listingChanged || stored.targetChanged || stored.decisionChanged)) {
@@ -256,6 +286,43 @@ export async function findOrCreateSessionizeIntegration(
     }
     return findOrCreateAutoManagedIntegration(tx, PlatformType.SESSIONIZE, segmentId)
   })
+}
+
+export async function reloadFinishedSessionizeEventsWithStaleCventId(
+  qx: QueryExecutor,
+  spacingSeconds: number,
+): Promise<string[]> {
+  const reloaded: { eventKey: string }[] = await qx.select(
+    `
+      WITH stale AS (
+        SELECT su.id, m."eventKey",
+               row_number() OVER (ORDER BY m."eventKey") - 1 AS position
+        FROM integration.sync_units su
+        JOIN integration."sessionizeEventMappings" m
+          ON m."eventKey" = su."channelId"
+         AND m."integrationId" = su."integrationId"
+        WHERE su.platform = $(platform)
+          AND su."syncName" = 'eventExport'
+          AND su.status = 'paused'
+          AND su."lockedAt" IS NULL
+          AND su.watermark ->> 'finished' = 'true'
+          AND m.status = 'matched'
+          AND m."deactivatedAt" IS NULL
+          AND (su.watermark ->> 'cventEventId') IS DISTINCT FROM m."cventEventId"
+      )
+      UPDATE integration.sync_units su
+      SET status = 'active',
+          "nextRunAt" = now() + stale.position * $(spacingSeconds) * interval '1 second',
+          "updatedAt" = now()
+      FROM stale
+      WHERE su.id = stale.id
+        AND su.status = 'paused'
+        AND su."lockedAt" IS NULL
+      RETURNING stale."eventKey"
+    `,
+    { platform: PlatformType.SESSIONIZE, spacingSeconds },
+  )
+  return reloaded.map(({ eventKey }) => eventKey)
 }
 
 export interface IOnboardableSessionizeEvent {

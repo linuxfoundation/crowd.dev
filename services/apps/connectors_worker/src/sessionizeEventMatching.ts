@@ -137,6 +137,7 @@ export interface SessionizeDecisionSummary {
 
 export interface SessionizeMatchingSummary extends SessionizeDecisionSummary {
   onboarding: SessionizeOnboardingSummary
+  eventsReloaded: string[]
 }
 
 function toDecisionInput(decision: SessionizeEventDecision): ISessionizeEventDecisionInput {
@@ -219,8 +220,19 @@ export async function applySessionizeDecisions(
       const input = toDecisionInput(decision)
       const outcome = await upsertSessionizeEventDecision(tx, input)
       summary.outcomes[outcome] += 1
+      const row = stored.get(input.eventKey)
+      if (outcome === 'updated' && row?.reviewedAt) {
+        log.info(
+          {
+            event: 'sessionize_cvent_id_filled',
+            eventKey: input.eventKey,
+            cventEventId: input.cventEventId,
+            catalogueSource: input.catalogueSource,
+          },
+          'sessionize event confirmed without a Cvent id got the id of the new match',
+        )
+      }
       if (outcome === 'protected') {
-        const row = stored.get(input.eventKey)
         log.info(
           {
             event: 'sessionize_decision_needs_review',

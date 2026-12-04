@@ -10,6 +10,7 @@ export enum TemporalWorkflowId {
 
   MEMBER_BOT_ANALYSIS_WITH_LLM = 'member-bot-analysis-with-llm',
   FAKE_ORGANIZATION_ANALYSIS_WITH_LLM = 'fake-organization-analysis-with-llm',
+  ORGANIZATION_PROJECT_MATCH_ANALYSIS_WITH_LLM = 'organization-project-match-analysis-with-llm',
   DELETE_ORPHAN_MEMBER = 'delete-orphan-member',
 
   BLAST_RADIUS_ANALYSIS = 'blast-radius-analysis',

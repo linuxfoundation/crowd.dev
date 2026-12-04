@@ -40,6 +40,41 @@ export interface DataQualityFakeOrganizationSuggestion {
   activityCount: number;
 }
 
+export type DataQualityProjectMatchSource = 'segment-created' | 'organization-created' | 'backfill';
+
+export type DataQualityProjectMatchLevel = 'projectGroup' | 'project' | 'subproject';
+
+export type DataQualityProjectMatchRecommendation = 'block' | 'keep' | 'unsure';
+
+export interface DataQualityProjectMatchEvidence {
+  organization?: {
+    verifiedDomains?: string[];
+    people?: number;
+    roles?: number;
+    rolesBySource?: Record<string, number>;
+    commonTitles?: { title: string; roles: number }[];
+  };
+}
+
+export interface DataQualityOrganizationProjectMatch {
+  id: string;
+  detectedBy: DataQualityProjectMatchSource;
+  createdAt: string;
+  organizationId: string;
+  displayName: string;
+  logo?: string | null;
+  activityCount: number;
+  isAffiliationBlocked: boolean;
+  segmentId: string;
+  segmentName: string;
+  segmentType: DataQualityProjectMatchLevel;
+  matchedSegmentName: string;
+  recommendation?: DataQualityProjectMatchRecommendation | null;
+  recommendationReason?: string | null;
+  recommendationEvidence?: DataQualityProjectMatchEvidence | null;
+  recommendedAt?: string | null;
+}
+
 export interface DataQualityIssuesParams {
   type?: string;
   limit: number;

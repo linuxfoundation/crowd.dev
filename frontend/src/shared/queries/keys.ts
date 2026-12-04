@@ -48,6 +48,9 @@ export const queryKeys = {
     mergeSuggestionsCount: (projectGroupId?: string) =>
       [TanstackKey.ORGANIZATION_MERGE_SUGGESTIONS_COUNT, projectGroupId] as const,
   },
+  organizationProjectMatches: {
+    all: [TanstackKey.ORGANIZATION_PROJECT_MATCHES] as const,
+  },
   collections: {
     all: [TanstackKey.ADMIN_COLLECTIONS] as const,
     search: (search: string) => [TanstackKey.ADMIN_COLLECTIONS, search] as const,

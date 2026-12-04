@@ -12,6 +12,7 @@ export {
 export {
   deleteOrganization,
   finishOrganizationMergingUpdateActivities,
+  moveOrganizationSlugsToMergedOrganization,
   notifyFrontendOrganizationMergeSuccessful,
   notifyFrontendOrganizationUnmergeSuccessful,
   syncOrganization,

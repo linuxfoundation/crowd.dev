@@ -20,6 +20,9 @@ import type { GithubActivity } from '../schemas'
 import { githubActivitySchema } from '../schemas'
 
 const COMMENTS_PAGE_SIZE = 50
+// GitHub prices the comments query as comments x inline replies x author organizations: 51 points
+// at 100 inline replies, 6 at 10. Replies past the inline page cost 1 point per page of 100.
+const INLINE_REPLIES_PAGE_SIZE = 10
 const REPLIES_PAGE_SIZE = 100
 
 async function runDiscussionsSync(ctx: SyncContext): Promise<SyncOutcome> {
@@ -82,7 +85,7 @@ async function runDiscussionsSync(ctx: SyncContext): Promise<SyncOutcome> {
           id: discussion.id,
           first: COMMENTS_PAGE_SIZE,
           cursor: commentsCursor,
-          repliesFirst: REPLIES_PAGE_SIZE,
+          repliesFirst: INLINE_REPLIES_PAGE_SIZE,
         },
         ctx.log,
       )

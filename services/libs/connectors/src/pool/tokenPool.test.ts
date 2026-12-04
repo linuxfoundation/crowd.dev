@@ -24,6 +24,7 @@ function createFakeRedis(): RedisClient {
 
   const fake = {
     hGetAll: async (key: string) => Object.fromEntries(hash(key)),
+    hGet: async (key: string, field: string) => hash(key).get(field),
     hSet: async (key: string, values: Record<string, string>) => {
       Object.entries(values).forEach(([field, value]) => hash(key).set(field, value))
     },
@@ -61,8 +62,15 @@ function createFakeRedis(): RedisClient {
   return fake as unknown as RedisClient
 }
 
-async function poolWithEntries(entries: Record<string, object>, mintToken: TokenMinter) {
+async function poolWithEntries(
+  entries: Record<string, object>,
+  mintToken: TokenMinter,
+  groups: Record<string, string[]> = {},
+) {
   const redis = createFakeRedis()
+  for (const [group, memberIds] of Object.entries(groups)) {
+    await redis.hSet(`connectors:pool:${PLATFORM}:groups`, { [group]: JSON.stringify(memberIds) })
+  }
   await redis.hSet(
     ENTRIES_KEY,
     Object.fromEntries(Object.entries(entries).map(([id, state]) => [id, JSON.stringify(state)])),
@@ -154,6 +162,18 @@ describe('token pool acquire', () => {
       expected.message,
       expected.options?.resumeAt,
     ])
+  })
+
+  it('hands out only the entries of the requested group and refuses when the group has none', async () => {
+    const mint = minterFailingWith({})
+    const pool = await poolWithEntries({ org: {}, user: {} }, mint, { personal: ['user'] })
+
+    await expect(pool.acquire('org', 'personal')).resolves.toMatchObject({ id: 'user' })
+    await expect(pool.acquire('org', 'absent')).rejects.toMatchObject({
+      errorClass: 'provider.access_denied',
+      message: 'token pool has no usable absent entry',
+    })
+    await expect(pool.acquire('org')).resolves.toMatchObject({ id: 'org' })
   })
 
   it('makes a request mint once and fail without retrying when the only mint fails transiently', async () => {

@@ -15,13 +15,13 @@ The [Integration Builder v2 architecture](https://linuxfoundation-dxwx.dsp.so/CQ
 
 ## Model
 
-| Concept     | Where                                  | What it is                                                                                                                                                              |
-| ----------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Destination | `public.integrations`                  | One live row per (platform, subproject segment). Every activity lands on one.                                                                                           |
-| Credential  | `getCredential(qx, integrationId)`     | Who we are at the provider. Resolved per platform, identical for every integration of that platform unless the provider issues per-install credentials.                 |
-| Channel     | `sync_units.channelId` / `channelName` | The smallest scope the provider API can filter by (repo, template, board, …). `channelId` is the provider's stable id; `channelName` is the human-readable name or URL. |
-| Sync        | `Manifest.syncs[]`                     | One kind of data pulled from a channel (issues, comments, badges, …), with its own cadence and watermark.                                                               |
-| Sync unit   | `integration.sync_units`               | One row per (integration, channel, sync). An integration owns channels × syncs units. Unique on `(integrationId, channelId, syncName)`.                                 |
+| Concept     | Where                                          | What it is                                                                                                                                                                                                                |
+| ----------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Destination | `public.integrations`                          | One live row per (platform, subproject segment). Every activity lands on one.                                                                                                                                             |
+| Credential  | `getCredential(qx, integrationId, channelId?)` | Who we are at the provider. Resolved per platform, identical for every integration of that platform unless the provider issues per-install credentials. Octolens picks the key by the unit's channel (one per workspace). |
+| Channel     | `sync_units.channelId` / `channelName`         | The smallest scope the provider API can filter by (repo, template, board, …). `channelId` is the provider's stable id; `channelName` is the human-readable name or URL.                                                   |
+| Sync        | `Manifest.syncs[]`                             | One kind of data pulled from a channel (issues, comments, badges, …), with its own cadence and watermark.                                                                                                                 |
+| Sync unit   | `integration.sync_units`                       | One row per (integration, channel, sync). An integration owns channels × syncs units. Unique on `(integrationId, channelId, syncName)`.                                                                                   |
 
 **The channel is the mapping.** A record goes to the integration and segment of the unit that fetched it. Onboarding a channel under an integration _is_ mapping it to that segment; there is nothing else to keep in step.
 
@@ -83,7 +83,8 @@ An integration and its units are one thing seen at two levels: the integration s
 
 25. Throw the `ConnectorError` subclasses from `http/errors.ts`; the class decides what happens:
     - `provider.rate_limit`, `provider.unavailable`: the unit is parked until `resumeAt` and keeps its committed progress. Pass `resumeAt` when the provider says when.
-    - `provider.auth`: dead-letter after 5 consecutive failures; `provider.access_denied`: after 1.
+    - `provider.auth`: dead-letter after 5 consecutive failures; `provider.access_denied`: after 3 (failed runs of any class count). The failed run's `sync_run_summary` log carries `tokenId`, the pool entry (for GitHub, the installation) that made the refused request.
+    - An error may set `retryTokenGroup`: the HTTP client then repeats the request with a pool entry of that group and keeps to the group for the rest of the run. GitHub uses it for org IP allow lists, which refuse installations on organizations but not installations on user accounts (`GITHUB_USER_INSTALLATION_GROUP`, filled by `prepareGithubPool`). A refusal inside the group fails the run; a group with no budget left parks the unit.
     - `provider.contract`: the provider answered something we don't understand. Fail loudly; never coerce it into an empty result.
     - `connector.code`: our bug.
 26. Never turn an error into a partial or empty success. A run that couldn't read everything says so (`complete: false` or an error), and nothing downstream may treat its output as complete.

@@ -5,9 +5,11 @@ import {
   ProviderContractError,
   RateLimitError,
 } from '../../http/errors'
+import { GITHUB_USER_INSTALLATION_GROUP } from './appToken'
 
 interface GithubErrorBody {
-  errors?: { type?: string }[]
+  data?: unknown
+  errors?: { type?: string; message?: string }[]
   message?: string
 }
 
@@ -22,6 +24,31 @@ const ORG_POLICY_REFUSAL_MESSAGES = ['ip allow list', 'saml enforcement']
 export function isOrgPolicyRefusalMessage(message: string | undefined): boolean {
   const lower = message?.toLowerCase() ?? ''
   return ORG_POLICY_REFUSAL_MESSAGES.some((m) => lower.includes(m))
+}
+
+export function hasResolvedRootField(data: unknown): boolean {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    Object.values(data).some((value) => value !== null && value !== undefined)
+  )
+}
+
+function orgPolicyRefusal(message: string | undefined, status?: number): ProviderAccessDeniedError {
+  const isIpAllowListRefusal = message?.toLowerCase().includes('ip allow list') ?? false
+  return new ProviderAccessDeniedError(`github access denied: ${message}`, {
+    status,
+    retryTokenGroup: isIpAllowListRefusal ? GITHUB_USER_INSTALLATION_GROUP : undefined,
+  })
+}
+
+function graphqlOrgPolicyRefusal(body: GithubErrorBody | null): string | undefined {
+  if (hasResolvedRootField(body?.data)) {
+    return undefined
+  }
+  return body?.errors?.find(
+    (e) => e.type?.includes('FORBIDDEN') && isOrgPolicyRefusalMessage(e.message),
+  )?.message
 }
 
 export function isSecondaryRateLimitMessage(message: string | undefined): boolean {
@@ -44,6 +71,10 @@ export const interpretGithubResponse: ResponseInterpreter = (response) => {
     if (body?.errors?.some((e) => e.type?.includes('RATE_LIMIT'))) {
       return new RateLimitError('github graphql rate limited')
     }
+    const refusal = graphqlOrgPolicyRefusal(body)
+    if (refusal) {
+      return orgPolicyRefusal(refusal)
+    }
     return null
   }
   if (response.status === 401) {
@@ -53,9 +84,7 @@ export const interpretGithubResponse: ResponseInterpreter = (response) => {
   }
   if (response.status === 403) {
     if (isOrgPolicyRefusalMessage(body?.message)) {
-      return new ProviderAccessDeniedError(`github access denied: ${body?.message}`, {
-        status: 403,
-      })
+      return orgPolicyRefusal(body?.message, 403)
     }
     if (isRetryable403Message(body?.message)) {
       return new RateLimitError(`github rate limited: ${body?.message}`)

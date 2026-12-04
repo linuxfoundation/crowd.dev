@@ -7,7 +7,7 @@ import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention } from '../mentionsClient'
 
 // Worst case per run is 20 + 8 = 28 pages, 336/hour at the 5-minute cadence before retries, against
-// Octolens's shared 500/hour budget; a regular cycle longer than 20 pages resumes next cadence.
+// each workspace key's own 500/hour; a cycle longer than 20 pages resumes next cadence.
 const MAX_POLL_PAGES_PER_RUN = 20
 const MAX_BACKFILL_PAGES_PER_RUN = 8
 
@@ -45,6 +45,21 @@ function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
 }
 
 export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<SyncOutcome> {
+  // Polling before the workspace's first discovery would drop its mentions, so a new workspace only
+  // pins its start date and waits; its first real poll then covers the wait.
+  if (!(await ctx.deps.hasMappings())) {
+    if (!readWatermark(ctx.watermark).startDate) {
+      await ctx.commitWatermark({
+        startDate: firstRunStartDate(),
+        cursor: null,
+        pendingMaxTimestamp: null,
+        backfill: [],
+      })
+    }
+    ctx.log.info('octolens mention poll waiting: the workspace has no keyword mappings yet')
+    return { complete: true }
+  }
+
   const credential = await ctx.getCredential()
   assertCredentialKind(credential, 'octolens-token')
   const { token } = credential.data

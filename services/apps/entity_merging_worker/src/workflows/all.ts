@@ -1,4 +1,4 @@
-import { proxyActivities } from '@temporalio/workflow'
+import { patched, proxyActivities } from '@temporalio/workflow'
 
 import { IMemberIdentity, MergeActionState, MergeActionStep } from '@crowd/types'
 
@@ -8,6 +8,7 @@ const {
   deleteMember,
   deleteOrganization,
   finishOrganizationMergingUpdateActivities,
+  moveOrganizationSlugsToMergedOrganization,
   notifyFrontendOrganizationMergeSuccessful,
   notifyFrontendOrganizationUnmergeSuccessful,
   recalculateActivityAffiliationsOfMemberAsync,
@@ -113,6 +114,10 @@ export async function finishOrganizationMerging(
 
   const syncStart = new Date()
   await syncOrganization(primaryId, syncStart)
+  // patched() keeps merges already in flight on their old command sequence.
+  if (patched('issue-1211-merge-slug-aliases')) {
+    await moveOrganizationSlugsToMergedOrganization(secondaryId, primaryId)
+  }
   await deleteOrganization(secondaryId)
   await setMergeAction(primaryId, secondaryId, {
     state: 'merged' as MergeActionState,
