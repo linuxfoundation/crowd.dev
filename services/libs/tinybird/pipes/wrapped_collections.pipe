@@ -1,0 +1,17 @@
+DESCRIPTION >
+    Lists the foundation collections that have a 2026 year-in-review ("Wrapped") story, from wrapped_yearly_ds.
+    Feeds the foundation cards and the foundation results of the search on the Insights Wrapped page.
+    Parameters:
+    - `limit`: Optional integer, defaults to 500.
+    Response: `name`, `slug`, `logoUrl`, `activityCount`, `contributorCount` and `activeProjectCount`
+    per collection, ordered by `activityCount` descending. Collections without contributions in 2026
+    have no row in wrapped_yearly_ds, so they are not listed.
+
+NODE wrapped_collections_result
+SQL >
+    %
+    SELECT name, slug, logoUrl, activityCount, contributorCount, totalCount AS activeProjectCount
+    FROM wrapped_yearly_ds
+    WHERE scope = 'collection'
+    ORDER BY activityCount DESC, slug ASC
+    LIMIT {{ Int32(limit, 500, description="Number of collections", required=False) }}
