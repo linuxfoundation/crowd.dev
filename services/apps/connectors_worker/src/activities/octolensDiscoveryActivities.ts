@@ -20,6 +20,7 @@ import {
 import {
   findOrCreateOctolensAnchorIntegration,
   listOctolensKeywordsAwaitingBackfill,
+  lockOctolensKeywordBackfillQueue,
   listOctolensMentionPollUnits,
   markOctolensKeywordsBackfillQueued,
   reconcileOctolensKeywordMappings,
@@ -161,16 +162,28 @@ async function queueKeywordBackfills(
     return
   }
 
-  // One transaction: the poll must never drain work that the mappings still show as unqueued.
-  const outcome = await qx.tx(async (tx) => {
-    const write = await restartOctolensKeywordBackfills(tx, unit.id, keywordIds)
-    if (write.outcome === 'applied') {
-      await markOctolensKeywordsBackfillQueued(tx, workspace, keywordIds)
+  // One transaction: the poll must never drain work that the mappings still show as unqueued. A
+  // stale attempt re-reads under the lock, so it never restarts keywords another attempt queued.
+  const { outcome, queued } = await qx.tx(async (tx) => {
+    await lockOctolensKeywordBackfillQueue(tx, workspace)
+    const pending = await listOctolensKeywordsAwaitingBackfill(tx, workspace)
+    if (pending.length === 0) {
+      return { outcome: null, queued: pending }
     }
-    return write.outcome
+    const write = await restartOctolensKeywordBackfills(tx, unit.id, pending)
+    if (write.outcome === 'applied') {
+      await markOctolensKeywordsBackfillQueued(tx, workspace, pending)
+    }
+    return { outcome: write.outcome, queued: pending }
   })
+  if (outcome === null) {
+    return
+  }
   if (outcome === 'applied') {
-    svc.log.info({ workspace, keywordIds }, 'octolens discovery: queued keyword history backfills')
+    svc.log.info(
+      { workspace, keywordIds: queued },
+      'octolens discovery: queued keyword history backfills',
+    )
   } else if (outcome === 'locked' || outcome === 'changed') {
     svc.log.info(
       { workspace, keywordIds, outcome },

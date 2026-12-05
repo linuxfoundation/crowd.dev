@@ -7,6 +7,7 @@ import { withQx } from '@crowd/test-kit/db'
 import {
   listOctolensMentionPollUnits,
   queueOctolensKeywordBackfills,
+  restartOctolensKeywordBackfills,
   rewindOctolensMentionPollStartDate,
 } from './index'
 
@@ -189,6 +190,54 @@ describe('queueOctolensKeywordBackfills', () => {
     const result = await queueOctolensKeywordBackfills(qx, generateUUIDv1(), [9])
 
     expect(result.outcome).toBe('missing')
+  })
+})
+
+describe('restartOctolensKeywordBackfills', () => {
+  test('replaces a partly consumed entry with a fresh cursor at the end and keeps the others', async ({
+    qx,
+  }) => {
+    const anchorId = await createAnchorIntegration(qx)
+    const unitId = await createMentionPollUnit(qx, anchorId, {
+      watermark: {
+        ...MID_CYCLE,
+        backfill: [
+          { keywordId: 7, cursor: 'k7-page3' },
+          { keywordId: 8, cursor: null },
+        ],
+      },
+    })
+
+    const result = await restartOctolensKeywordBackfills(qx, unitId, [7, 9, 7])
+
+    expect(result.outcome).toBe('applied')
+    expect(await readWatermark(qx, unitId)).toEqual({
+      ...MID_CYCLE,
+      backfill: [
+        { keywordId: 8, cursor: null },
+        { keywordId: 7, cursor: null },
+        { keywordId: 9, cursor: null },
+      ],
+    })
+  })
+
+  test('creates the queue on a unit that has never run', async ({ qx }) => {
+    const anchorId = await createAnchorIntegration(qx)
+    const unitId = await createMentionPollUnit(qx, anchorId)
+
+    await restartOctolensKeywordBackfills(qx, unitId, [5])
+
+    expect(await readWatermark(qx, unitId)).toEqual({ backfill: [{ keywordId: 5, cursor: null }] })
+  })
+
+  test('refuses and writes nothing while the unit is claimed', async ({ qx }) => {
+    const anchorId = await createAnchorIntegration(qx)
+    const unitId = await createMentionPollUnit(qx, anchorId, { locked: true, watermark: MID_CYCLE })
+
+    const result = await restartOctolensKeywordBackfills(qx, unitId, [7])
+
+    expect(result.outcome).toBe('locked')
+    expect(await readWatermark(qx, unitId)).toEqual(MID_CYCLE)
   })
 })
 

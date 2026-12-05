@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   listOctolensKeywordsAwaitingBackfill: vi.fn(),
   restartOctolensKeywordBackfills: vi.fn(),
   markOctolensKeywordsBackfillQueued: vi.fn(),
+  lockOctolensKeywordBackfillQueue: vi.fn(),
   upsertSyncUnits: vi.fn(),
   reviveDeadLetteredSyncUnits: vi.fn(),
   pauseSyncUnitsOutsideChannels: vi.fn(),
@@ -60,6 +61,7 @@ vi.mock('@crowd/data-access-layer/src/octolens', () => ({
   listOctolensKeywordsAwaitingBackfill: mocks.listOctolensKeywordsAwaitingBackfill,
   restartOctolensKeywordBackfills: mocks.restartOctolensKeywordBackfills,
   markOctolensKeywordsBackfillQueued: mocks.markOctolensKeywordsBackfillQueued,
+  lockOctolensKeywordBackfillQueue: mocks.lockOctolensKeywordBackfillQueue,
 }))
 
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
@@ -244,6 +246,19 @@ describe('discoverOctolensWorkspace', () => {
       expect(mocks.markOctolensKeywordsBackfillQueued).not.toHaveBeenCalled()
     },
   )
+
+  it('queues only keywords still pending under the lock, so a stale attempt restarts nothing', async () => {
+    mocks.listOctolensMentionPollUnits.mockResolvedValue(UNITS)
+    mocks.listOctolensKeywordsAwaitingBackfill
+      .mockResolvedValueOnce([11, 12])
+      .mockResolvedValueOnce([])
+
+    await discoverOctolensWorkspace('anchor', 'cncf')
+
+    expect(mocks.lockOctolensKeywordBackfillQueue).toHaveBeenCalledWith(expect.anything(), 'cncf')
+    expect(mocks.restartOctolensKeywordBackfills).not.toHaveBeenCalled()
+    expect(mocks.markOctolensKeywordsBackfillQueued).not.toHaveBeenCalled()
+  })
 
   it('queues nothing after an incomplete snapshot, whose routing may be stale', async () => {
     mocks.listOctolensMentionPollUnits.mockResolvedValue(UNITS)

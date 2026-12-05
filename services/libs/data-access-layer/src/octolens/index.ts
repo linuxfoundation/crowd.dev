@@ -315,6 +315,16 @@ export async function listOctolensKeywordsAwaitingBackfill(
   return rows.map((r) => r.keywordId)
 }
 
+// Held for the queueing transaction, so an overlapping discovery attempt re-reads after this one.
+export async function lockOctolensKeywordBackfillQueue(
+  tx: QueryExecutor,
+  workspace: string,
+): Promise<void> {
+  await tx.select(`SELECT pg_advisory_xact_lock(hashtextextended($(key), 0))`, {
+    key: `octolensKeywordBackfill:${workspace}`,
+  })
+}
+
 export async function markOctolensKeywordsBackfillQueued(
   qx: QueryExecutor,
   workspace: string,
