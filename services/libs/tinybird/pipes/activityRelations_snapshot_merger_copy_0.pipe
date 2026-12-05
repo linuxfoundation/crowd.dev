@@ -2,8 +2,8 @@ DESCRIPTION >
     Bucket 0/3 of the activityRelations lambda merge layer (bucketing key: cityHash64(segmentId) % 3).
     Merges realtime enriched deltas from activityRelations_enrich_snapshot_MV_ds with the bucket's
     current data and atomically replaces the bucket datasource. Replace mode means a failed run
-    leaves the previous bucket data intact — there is no TTL cliff. A bucket that missed up to 2
-    daily runs self-heals on the next run (MV delta retention is 3 days); for longer gaps run
+    leaves the previous bucket data intact — there is no TTL cliff. A bucket that missed up to 6
+    daily runs self-heals on the next run (MV delta retention is 7 days); for longer gaps run
     activityRelations_enrich_initial_snapshot_0 on demand.
 
 NODE realtime_delta
