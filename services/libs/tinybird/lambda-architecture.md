@@ -197,6 +197,7 @@ bucket datasources directly) by:
 - **`monitoring_copy_pipe_executions.pipe`**: Monitors copy pipe execution status
 - **`monitoring_copy_pipes_spread_info.pipe`**: Tracks copy pipe distribution and load
 - **`monitoring_long_running_endpoints.pipe`**: Detects slow query performance
+- **`monitoring_served_layer_freshness.pipe`**: Per served bucket, the last merge day and its age, whether yesterday's updates arrived, and the MV's delta days
 - Needs unfiltered data to monitor complete ingestion pipeline
 - Detects anomalies in data flow and processing
 
