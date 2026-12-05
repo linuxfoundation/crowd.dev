@@ -22,8 +22,8 @@ import {
   listOctolensKeywordsAwaitingBackfill,
   listOctolensMentionPollUnits,
   markOctolensKeywordsBackfillQueued,
-  queueOctolensKeywordBackfills,
   reconcileOctolensKeywordMappings,
+  restartOctolensKeywordBackfills,
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
 } from '@crowd/data-access-layer/src/octolens'
 import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
@@ -161,9 +161,15 @@ async function queueKeywordBackfills(
     return
   }
 
-  const { outcome } = await queueOctolensKeywordBackfills(qx, unit.id, keywordIds)
+  // One transaction: the poll must never drain work that the mappings still show as unqueued.
+  const outcome = await qx.tx(async (tx) => {
+    const write = await restartOctolensKeywordBackfills(tx, unit.id, keywordIds)
+    if (write.outcome === 'applied') {
+      await markOctolensKeywordsBackfillQueued(tx, workspace, keywordIds)
+    }
+    return write.outcome
+  })
   if (outcome === 'applied') {
-    await markOctolensKeywordsBackfillQueued(qx, workspace, keywordIds)
     svc.log.info({ workspace, keywordIds }, 'octolens discovery: queued keyword history backfills')
   } else if (outcome === 'locked' || outcome === 'changed') {
     svc.log.info(
@@ -208,7 +214,10 @@ export async function discoverOctolensWorkspace(
     )
   }
 
-  await queueKeywordBackfills(qx, anchorId, workspace)
+  // An incomplete snapshot reconciles nothing, so its routing may be stale: queue only after a write.
+  if (reconciled) {
+    await queueKeywordBackfills(qx, anchorId, workspace)
+  }
 
   return { workspace, ...result, reconciled }
 }

@@ -292,7 +292,6 @@ export async function reconcileOctolensKeywordMappings(
   })
 }
 
-// Keywords of the workspace whose history is not queued yet, on live subproject integrations.
 export async function listOctolensKeywordsAwaitingBackfill(
   qx: QueryExecutor,
   workspace: string,
@@ -457,6 +456,35 @@ export async function queueOctolensKeywordBackfills(
           )
         ),
         '[]'::jsonb
+      )
+    )`,
+    { keywordIds: [...new Set(keywordIds)] },
+  )
+}
+
+// Unlike the manual queue, a pending entry for the keyword is replaced, not kept: after a move its
+// cursor points past pages already sent to the old project, so the history restarts from the start.
+export async function restartOctolensKeywordBackfills(
+  qx: QueryExecutor,
+  unitId: string,
+  keywordIds: number[],
+): Promise<IOctolensMentionPollWriteResult> {
+  return updateIdleMentionPollWatermark(
+    qx,
+    unitId,
+    `jsonb_set(
+      ${STORED_WATERMARK},
+      '{backfill}',
+      COALESCE(
+        (
+          SELECT jsonb_agg(e.entry ORDER BY e.ord)
+          FROM jsonb_array_elements(${STORED_BACKFILL}) WITH ORDINALITY AS e(entry, ord)
+          WHERE NOT (e.entry->'keywordId' IN (SELECT to_jsonb(id) FROM unnest($(keywordIds)::int[]) AS id))
+        ),
+        '[]'::jsonb
+      ) || (
+        SELECT jsonb_agg(jsonb_build_object('keywordId', k.id, 'cursor', NULL) ORDER BY k.ord)
+        FROM unnest($(keywordIds)::int[]) WITH ORDINALITY AS k(id, ord)
       )
     )`,
     { keywordIds: [...new Set(keywordIds)] },
