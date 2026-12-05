@@ -132,7 +132,7 @@ This document explains the **Lambda Architecture** implementation used in our Ti
     ├─ Fetches: OLD data from its own bucket datasource (carry-forward, NOT IN delta keys)
     ├─ Merges: UNION ALL → one fresh snapshot for the bucket
     ├─ Mode: replace (atomic — a failed run leaves the previous bucket data intact)
-    └─ Schedule: daily, staggered at 01:30/01:34/01:38 UTC
+    └─ Schedule: daily, staggered at 00:40/00:44/00:48 UTC
 
     Why replace-mode buckets (vs the old single append pipe + TTL):
     ├─ Old: one 380GB+ copy per day, running at 40-75% of the 3600s copy timeout,
@@ -550,7 +550,7 @@ Rows whose PR has no opened event left in the activity history (deleted activiti
 | --------------------- | ------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------- |
 | **Pipe Name(s)**      | `activityRelations_enrich_initial_snapshot_0..2`        | `segmentId_aggregates_initial_snapshot` | `pull_request_analysis_initial_snapshot`                                                                    | `activityRelations_snapshot_merger_copy_0..2`           | `pull_request_analysis_incremental_copy`     |
 | **Status**            | Active                                                  | Active                                  | Active (bucketed only; single-shot deprecated)                                                              | Active                                                  | Active                                       |
-| **Schedule**          | @on-demand (manual)                                     | @on-demand (manual)                     | @on-demand (manual)                                                                                         | Daily (01:30/01:34/01:38 UTC)                           | Hourly (20 * * * *)                          |
+| **Schedule**          | @on-demand (manual)                                     | @on-demand (manual)                     | @on-demand (manual)                                                                                         | Daily (00:40/00:44/00:48 UTC)                           | Hourly (20 * * * *)                          |
 | **Mode**              | replace (atomic)                                        | replace (atomic)                        | replace (one bucket of PRs per run, other rows kept)                                                        | replace (atomic per-bucket)                             | replace                                      |
 | **Purpose**           | Bootstrap activityRelations serving layer (3 buckets)   | Bootstrap segment aggregates            | Bootstrap PR analytics (full rebuild, run with params)                                                      | Incremental merge of activityRelations MV deltas        | Incremental merge of PR events in the window |
 | **Source**            | Base `activityRelations` table                          | Latest snapshot (query-time)            | `activityRelations_enriched_deduplicated_bucket_union` + snapshot MV                                        | MV output + own bucket (carry-forward)                  | Snapshot MV events + target                  |
@@ -597,7 +597,7 @@ WHERE snapshotId = (SELECT max(snapshotId) FROM datasource_name)
    than 6 daily runs can no longer catch up incrementally and needs its initial
    snapshot pipe re-run (the bucket keeps serving its last good data meanwhile)
 2. **MV behind**: Check latest `snapshotId` in MV_ds
-3. **Copy pipe not run**: Bucket mergers run daily at 01:30-01:38 UTC; PR incremental copy hourly at :20
+3. **Copy pipe not run**: Bucket mergers run daily at 00:40-00:48 UTC; PR incremental copy hourly at :20
 4. **Filtering**: Check member/repo/segment filters in MV
 5. **A bucket is lagging**: Compare `max(snapshotId)` per bucket datasource — with
    replace-mode buckets a failed run leaves old (not missing) data, so look for

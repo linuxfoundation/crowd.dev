@@ -40,4 +40,4 @@ SQL >
 TYPE COPY
 TARGET_DATASOURCE activityRelations_enriched_deduplicated_bucket_1_ds
 COPY_MODE replace
-COPY_SCHEDULE 34 1 * * *
+COPY_SCHEDULE 44 0 * * *
