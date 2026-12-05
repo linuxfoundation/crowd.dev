@@ -9,7 +9,35 @@ DESCRIPTION >
     - Parameters:
     - `search`: Required string for searching across all entity types (inherited by filtered pipes)
     - `limit`: Optional integer for result limit per entity type, defaults to 10
+    - `excludeFoundationProjects`: Optional boolean, defaults to false. When true, drops projects named exactly like a foundation collection (curated, no category) that groups more than one other enabled project, so search points to the foundation instead. Used by the Wrapped search.
     - Response: `type` ('collection'|'project'|'repository'|'organization'), `id` (projectId only), `slug`, `logo`, `projectSlug`, `name`
+
+NODE foundation_named_projects
+DESCRIPTION >
+    Enabled projects named exactly like a foundation collection (curated, no category) that groups more than one other enabled project
+
+SQL >
+    SELECT p.slug AS slug
+    FROM (SELECT DISTINCT segmentId, slug, name FROM insights_projects_populated_ds WHERE enabled = 1) p
+    INNER JOIN
+        (
+            SELECT c.name AS name, groupUniqArray(m.segmentId) AS memberSegmentIds
+            FROM collections c FINAL
+            INNER JOIN
+                (
+                    SELECT DISTINCT segmentId, arrayJoin(collectionsSlugs) AS collectionSlug
+                    FROM insights_projects_populated_ds
+                    WHERE enabled = 1
+                ) m
+                ON m.collectionSlug = c.slug
+            WHERE
+                isNull (c.deletedAt)
+                AND isNull (c.ssoUserId)
+                AND (isNull (c.categoryId) OR c.categoryId = '')
+            GROUP BY c.slug, c.name
+        ) f
+        ON p.name = f.name
+    WHERE length(arrayFilter(s -> s != p.segmentId, f.memberSegmentIds)) > 1
 
 NODE merge_results_from_collections_projects_repos_filtered
 SQL >
@@ -40,6 +68,9 @@ SQL >
             insightsProjects_filtered."organizationCount" = 0
             and insightsProjects_filtered."contributorCount" = 0
         )
+        {% if Boolean(excludeFoundationProjects, False) %}
+            and insightsProjects_filtered.slug not in (select slug from foundation_named_projects)
+        {% end %}
     order by insightsProjects_filtered.contributorCount desc
     limit {{ Integer(limit, 10, description="Limit number of records for each type", required=False) }}
     union all

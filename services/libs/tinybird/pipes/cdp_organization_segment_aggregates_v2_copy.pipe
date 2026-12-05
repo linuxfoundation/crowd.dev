@@ -4,7 +4,7 @@ DESCRIPTION >
     this counts each activity once and follows moves and merges. Relations deleted in Postgres are
     counted until the erasure or cleanup scripts remove them from the served layer. -1 (no score)
     is left out of the engagement average.
-    Runs daily at 05:00 UTC, after the member copy: after the 01:30 served-layer merger, and
+    Runs daily at 05:00 UTC, after the member copy: after the 00:40-00:48 served-layer merges, and
     outside the 01:00-03:00 peak of concurrent copy jobs (linuxfoundation/lfx-cdp-insights-ops#1182).
 
 NODE cdp_organization_segment_aggregates_v2_copy_0

@@ -101,6 +101,22 @@ describe('buildSegmentCreationPayload', () => {
     )
     expect(buildSegmentCreationPayload(groupStep, null)).not.toHaveProperty('status')
   })
+
+  test.each([SegmentStatus.FORMATION, SegmentStatus.PROSPECT])(
+    'asks for a disabled Insights project when PCC has the project in %s',
+    (status) => {
+      expect(buildSegmentCreationPayload(subprojectStep, status).insightsProjectEnabled).toBe(false)
+    },
+  )
+
+  test.each([SegmentStatus.ACTIVE, SegmentStatus.ARCHIVED, null])(
+    'leaves the Insights project enabled when the PCC status is %s',
+    (status) => {
+      expect(buildSegmentCreationPayload(subprojectStep, status)).not.toHaveProperty(
+        'insightsProjectEnabled',
+      )
+    },
+  )
 })
 
 describe('createSegment', () => {

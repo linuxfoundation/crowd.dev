@@ -79,3 +79,20 @@ SQL >
             IN {{ Array(slugs, 'String', description="Filter by project slug list", required=False) }}
         {% end %}
         {% if defined(isLF) %} AND insights_projects_populated_ds.isLF = {{ Boolean(isLF) }} {% end %}
+        {% if defined(sourceId) %}
+            -- Same rule as projects_list: a segment's sourceId is the one on its latest row.
+            AND insights_projects_populated_ds.segmentId IN (
+                SELECT id
+                FROM segments
+                GROUP BY id
+                HAVING
+                    argMax(sourceId, updatedAt)
+                    = {{
+                        String(
+                            sourceId,
+                            description="Filter by the LFX project id of the project's segment",
+                            required=False,
+                        )
+                    }}
+            )
+        {% end %}
