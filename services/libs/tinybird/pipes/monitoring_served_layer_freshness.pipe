@@ -7,7 +7,8 @@ DESCRIPTION >
     merge delivered no deltas. A merge always brings yesterday's updates, so days lost to a late recovery (older than the MV
     keeps) do not show here: alert on `snapshotAgeDays >= 1`. Both read 1 day behind until the nightly merges finish, by
     about 01:15 UTC.
-    `mvOldestSnapshotId` and `mvNewestSnapshotId` give the delta days the MV still holds, i.e. how far a missed merge can catch up.
+    `mvOldestSnapshotId` and `mvNewestSnapshotId` give the delta days the MV still holds, i.e. how far a missed merge can catch up;
+    NULL when the MV is empty and a missed merge has nothing to catch up from.
     The snapshot reads take one granule; the yesterday check stops at its first match, so only a bucket with no rows for
     yesterday scans its whole `updatedAt` column.
 
@@ -70,7 +71,11 @@ SQL >
         snapshotId,
         dateDiff('day', toDate(snapshotId), today()) AS snapshotAgeDays,
         hasYesterdayRows,
-        (SELECT min(snapshotId) FROM activityRelations_enrich_snapshot_MV_ds) AS mvOldestSnapshotId,
-        (SELECT max(snapshotId) FROM activityRelations_enrich_snapshot_MV_ds) AS mvNewestSnapshotId
+        (
+            SELECT minOrNull(snapshotId) FROM activityRelations_enrich_snapshot_MV_ds
+        ) AS mvOldestSnapshotId,
+        (
+            SELECT maxOrNull(snapshotId) FROM activityRelations_enrich_snapshot_MV_ds
+        ) AS mvNewestSnapshotId
     FROM bucket_freshness
     ORDER BY bucket
