@@ -163,8 +163,8 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
       byTarget.set(key, group)
     }
 
+    await keepStoredChannels(ctx.deps, [...byTarget.values()])
     for (const { target, activities } of byTarget.values()) {
-      await keepStoredChannels(ctx.deps, target.segmentId, activities)
       await ctx.emit(activities, { ...target, backfill })
     }
   }
@@ -258,20 +258,26 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
 // by a keyword mapped since would be stored twice; it keeps the channel it was first stored with.
 async function keepStoredChannels(
   deps: OctolensDeps,
-  segmentId: string,
-  activities: Record<string, unknown>[],
+  groups: { target: OctolensKeywordTarget; activities: Record<string, unknown>[] }[],
 ): Promise<void> {
-  const keys = activities.map((activity) => ({
-    segmentId,
-    platform: String(activity.platform),
-    type: String(activity.type),
-    sourceId: String(activity.sourceId),
-    timestamp: String(activity.timestamp),
-  }))
+  const activities = groups.flatMap((group) => group.activities)
+  const keys = groups.flatMap(({ target, activities }) =>
+    activities.map((activity) => ({
+      segmentId: target.segmentId,
+      platform: String(activity.platform),
+      type: String(activity.type),
+      sourceId: String(activity.sourceId),
+      timestamp: String(activity.timestamp),
+    })),
+  )
+  if (keys.length === 0) {
+    return
+  }
   const stored = await deps.findStoredChannels(keys)
   activities.forEach((activity, i) => {
-    const channels = stored.get(storedChannelKey(keys[i]))
-    if (channels?.length && !channels.includes((activity.channel as string | null) ?? null)) {
+    // emit rejects a null channel, so a stored null never replaces the computed one.
+    const channels = (stored.get(storedChannelKey(keys[i])) ?? []).filter((c) => c !== null)
+    if (channels.length > 0 && !channels.includes(activity.channel as string)) {
       activity.channel = channels[0]
     }
   })

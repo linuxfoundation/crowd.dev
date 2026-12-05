@@ -899,7 +899,20 @@ describe('runMentionPoll stored channels', () => {
     expect(second.emitted[0].records).toEqual([expect.objectContaining({ channel: 'kubernetes' })])
   })
 
-  it('looks stored channels up once per emitted project group', async () => {
+  it('never replaces the computed channel with a stored null', async () => {
+    mockedFetchMentionsPage.mockResolvedValueOnce(page([twoKeywords]))
+    const { ctx, emitted } = makeCtx({
+      watermark: { startDate: START },
+      resolveKeywordTarget: async () => target('segment-101'),
+      findStoredChannels: async () => new Map([[storedChannelKey(storedKey), [null]]]),
+    })
+
+    await runMentionPoll(ctx)
+
+    expect(emitted[0].records).toEqual([expect.objectContaining({ channel: 'kubernetes' })])
+  })
+
+  it('looks stored channels up once per page, across project groups', async () => {
     mockedFetchMentionsPage.mockResolvedValueOnce(
       page([
         mention({ id: 1, keywordId: 1 }),
@@ -907,12 +920,13 @@ describe('runMentionPoll stored channels', () => {
         mention({ id: 3, keywordId: 1 }),
       ]),
     )
-    const findStoredChannels = vi.fn(async () => new Map())
+    const findStoredChannels = vi.fn(async (_keys: unknown[]) => new Map())
     const { ctx } = makeCtx({ watermark: { startDate: START }, findStoredChannels })
 
     await runMentionPoll(ctx)
 
-    expect(findStoredChannels).toHaveBeenCalledTimes(2)
+    expect(findStoredChannels).toHaveBeenCalledTimes(1)
+    expect(findStoredChannels.mock.calls[0][0]).toHaveLength(3)
   })
 
   it('fails the run when the lookup fails', async () => {

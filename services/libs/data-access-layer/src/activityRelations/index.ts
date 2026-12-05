@@ -209,7 +209,7 @@ export interface IActivityRelationChannel extends IActivityRelationChannelKey {
 }
 
 // The dedup key without the channel, for callers whose channel may differ from the stored one.
-// Its columns lead the unique dedup index, so this stays an index lookup; oldest row first.
+// Every column read is in the unique dedup index, so this stays an index-only scan.
 export async function findActivityRelationChannels(
   qx: QueryExecutor,
   keys: IActivityRelationChannelKey[],
@@ -235,7 +235,7 @@ export async function findActivityRelationChannels(
           and ar.type = k.type
           and ar."sourceId" = k."sourceId"
           and ar."segmentId" = k."segmentId"
-        order by ar."createdAt", ar."activityId"
+        order by ar.channel nulls last
       `,
       {
         timestamps: keys.map((k) => k.timestamp),
