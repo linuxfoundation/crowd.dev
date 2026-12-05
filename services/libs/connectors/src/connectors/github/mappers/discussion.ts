@@ -46,6 +46,6 @@ export function toDiscussionCommentActivity(
     body: comment.bodyText || '',
     url: comment.url,
     attributes: { isAnswer: discussion.isAnswered ?? false },
-    member: toMember(discussion.author),
+    member: toMember(comment.author),
   }
 }
