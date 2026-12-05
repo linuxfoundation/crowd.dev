@@ -1,5 +1,6 @@
 import { assertCredentialKind } from '../../../types'
 import type { SyncContext, SyncOutcome } from '../../../types'
+import { storedChannelKey } from '../deps'
 import type { OctolensDeps, OctolensKeywordTarget } from '../deps'
 import { mapMentionToActivity, octolensActivitySchema, toIsoTimestamp } from '../mapper'
 import type { OctolensActivity } from '../mapper'
@@ -163,6 +164,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     }
 
     for (const { target, activities } of byTarget.values()) {
+      await keepStoredChannels(ctx.deps, target.segmentId, activities)
       await ctx.emit(activities, { ...target, backfill })
     }
   }
@@ -250,6 +252,29 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     'octolens mention poll complete',
   )
   return { complete: true }
+}
+
+// The channel is the routing keyword's text and part of the dedup key, so a re-fetched mention routed
+// by a keyword mapped since would be stored twice; it keeps the channel it was first stored with.
+async function keepStoredChannels(
+  deps: OctolensDeps,
+  segmentId: string,
+  activities: Record<string, unknown>[],
+): Promise<void> {
+  const keys = activities.map((activity) => ({
+    segmentId,
+    platform: String(activity.platform),
+    type: String(activity.type),
+    sourceId: String(activity.sourceId),
+    timestamp: String(activity.timestamp),
+  }))
+  const stored = await deps.findStoredChannels(keys)
+  activities.forEach((activity, i) => {
+    const channels = stored.get(storedChannelKey(keys[i]))
+    if (channels?.length && !channels.includes((activity.channel as string | null) ?? null)) {
+      activity.channel = channels[0]
+    }
+  })
 }
 
 // Octolens lists a mention's keywords in keywords[]; the top-level keywordId is optional and in

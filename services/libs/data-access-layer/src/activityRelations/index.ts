@@ -202,6 +202,52 @@ export async function findActivityRelationsByDedupKeys(
   )
 }
 
+export type IActivityRelationChannelKey = Omit<IActivityRelationDedupKey, 'channel'>
+
+export interface IActivityRelationChannel extends IActivityRelationChannelKey {
+  channel: string | null
+}
+
+// The dedup key without the channel, for callers whose channel may differ from the stored one.
+// Its columns lead the unique dedup index, so this stays an index lookup; oldest row first.
+export async function findActivityRelationChannels(
+  qx: QueryExecutor,
+  keys: IActivityRelationChannelKey[],
+): Promise<IActivityRelationChannel[]> {
+  if (keys.length === 0) {
+    return []
+  }
+
+  const rows: (Omit<IActivityRelationChannel, 'timestamp'> & { timestamp: Date })[] =
+    await qx.select(
+      `
+        select ar."timestamp", ar.platform, ar.type, ar."sourceId", ar."segmentId", ar.channel
+        from unnest(
+          $(timestamps)::timestamptz[],
+          $(platforms)::text[],
+          $(types)::text[],
+          $(sourceIds)::text[],
+          $(segmentIds)::uuid[]
+        ) as k(ts, platform, type, "sourceId", "segmentId")
+        join "activityRelations" ar
+          on ar."timestamp" = k.ts
+          and ar.platform = k.platform
+          and ar.type = k.type
+          and ar."sourceId" = k."sourceId"
+          and ar."segmentId" = k."segmentId"
+        order by ar."createdAt", ar."activityId"
+      `,
+      {
+        timestamps: keys.map((k) => k.timestamp),
+        platforms: keys.map((k) => k.platform),
+        types: keys.map((k) => k.type),
+        sourceIds: keys.map((k) => k.sourceId),
+        segmentIds: keys.map((k) => k.segmentId),
+      },
+    )
+  return rows.map((row) => ({ ...row, timestamp: new Date(row.timestamp).toISOString() }))
+}
+
 // A concurrent delete shortens the UPDATE but not the selection, so a full selection is what
 // says more rows may follow; the UPDATE re-checks the filter on rows that changed meanwhile.
 async function updateActivityRelationsInBatches(
