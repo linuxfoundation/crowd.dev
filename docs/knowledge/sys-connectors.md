@@ -57,9 +57,10 @@ mentions from its start date on; older mentions of a keyword arrive through a ke
   another subproject; mappings that existed before the column was added start as queued.
 - After a workspace's discovery reconciles, it queues those keywords on the workspace's unit
   watermark (`backfill`, restarting any pending cursor for them) and marks them queued, in one
-  transaction. The watermark is only written while no poll run holds the unit, so a busy unit
+  transaction, under a per-workspace advisory lock that makes an overlapping discovery attempt
+  re-read what is still unqueued. The watermark is only written while no poll run holds the unit, so a busy unit
   leaves the keywords for the next hourly discovery run. An incomplete snapshot queues nothing.
-- A re-fetched mention keeps the channel it was first stored with: before emitting, the poll looks
+- A re-fetched mention keeps a channel it is already stored with: before emitting, the poll looks
   up existing `activityRelations` rows by (timestamp, platform, type, sourceId, segment), one
   batched index lookup per page, because the channel is part of the dedup key and a second mapped
   keyword would otherwise pick a different one.
