@@ -19,7 +19,10 @@ import {
 } from '@crowd/data-access-layer/src/connectors'
 import {
   findOrCreateOctolensAnchorIntegration,
+  listOctolensKeywordsAwaitingBackfill,
   listOctolensMentionPollUnits,
+  markOctolensKeywordsBackfillQueued,
+  queueOctolensKeywordBackfills,
   reconcileOctolensKeywordMappings,
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
 } from '@crowd/data-access-layer/src/octolens'
@@ -135,6 +138,46 @@ async function pauseAllMentionPolls(qx: QueryExecutor): Promise<void> {
   }
 }
 
+// New, reactivated and moved keywords get their history fetched by the workspace's own poll. The
+// watermark is only written while no run holds the unit, so a busy unit waits for the next hour.
+async function queueKeywordBackfills(
+  qx: QueryExecutor,
+  anchorId: string,
+  workspace: string,
+): Promise<void> {
+  const keywordIds = await listOctolensKeywordsAwaitingBackfill(qx, workspace)
+  if (keywordIds.length === 0) {
+    return
+  }
+
+  const unit = (await listOctolensMentionPollUnits(qx)).find(
+    (u) => u.integrationId === anchorId && u.channelId === workspace,
+  )
+  if (!unit) {
+    svc.log.warn(
+      { workspace, keywordIds },
+      'octolens discovery: no mention poll unit to backfill on',
+    )
+    return
+  }
+
+  const { outcome } = await queueOctolensKeywordBackfills(qx, unit.id, keywordIds)
+  if (outcome === 'applied') {
+    await markOctolensKeywordsBackfillQueued(qx, workspace, keywordIds)
+    svc.log.info({ workspace, keywordIds }, 'octolens discovery: queued keyword history backfills')
+  } else if (outcome === 'locked' || outcome === 'changed') {
+    svc.log.info(
+      { workspace, keywordIds, outcome },
+      'octolens discovery: mention poll busy, keyword backfills wait for the next run',
+    )
+  } else {
+    svc.log.warn(
+      { workspace, keywordIds, outcome, unitId: unit.id },
+      'octolens discovery: could not queue keyword backfills, the mention poll unit is not active',
+    )
+  }
+}
+
 // One activity per workspace, so one hanging or failing workspace never holds up the others.
 export async function discoverOctolensWorkspace(
   anchorId: string,
@@ -164,6 +207,8 @@ export async function discoverOctolensWorkspace(
       'octolens discovery: revived the dead-lettered mention poll sync unit',
     )
   }
+
+  await queueKeywordBackfills(qx, anchorId, workspace)
 
   return { workspace, ...result, reconciled }
 }

@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   reconcileOctolensKeywordMappings: vi.fn(),
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings: vi.fn(),
   listOctolensMentionPollUnits: vi.fn(),
+  listOctolensKeywordsAwaitingBackfill: vi.fn(),
+  queueOctolensKeywordBackfills: vi.fn(),
+  markOctolensKeywordsBackfillQueued: vi.fn(),
   upsertSyncUnits: vi.fn(),
   reviveDeadLetteredSyncUnits: vi.fn(),
   pauseSyncUnitsOutsideChannels: vi.fn(),
@@ -49,6 +52,9 @@ vi.mock('@crowd/data-access-layer/src/octolens', () => ({
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings:
     mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
   listOctolensMentionPollUnits: mocks.listOctolensMentionPollUnits,
+  listOctolensKeywordsAwaitingBackfill: mocks.listOctolensKeywordsAwaitingBackfill,
+  queueOctolensKeywordBackfills: mocks.queueOctolensKeywordBackfills,
+  markOctolensKeywordsBackfillQueued: mocks.markOctolensKeywordsBackfillQueued,
 }))
 
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
@@ -87,6 +93,9 @@ function useWorkspaces(...workspaces: string[]) {
 beforeEach(() => {
   vi.clearAllMocks()
   calls.length = 0
+  mocks.listOctolensKeywordsAwaitingBackfill.mockResolvedValue([])
+  mocks.queueOctolensKeywordBackfills.mockResolvedValue({ outcome: 'applied', watermark: {} })
+  mocks.markOctolensKeywordsBackfillQueued.mockResolvedValue(1)
   mocks.isOctolensCredentialConfigured.mockReturnValue(true)
   useWorkspaces('octolens-global')
   mocks.findOrCreateOctolensAnchorIntegration.mockImplementation(
@@ -186,6 +195,59 @@ describe('prepareOctolensDiscovery', () => {
 })
 
 describe('discoverOctolensWorkspace', () => {
+  const UNITS = [
+    { id: 'unit-lf', integrationId: 'anchor', channelId: 'octolens-global' },
+    { id: 'unit-cncf', integrationId: 'anchor', channelId: 'cncf' },
+  ]
+
+  it("queues newly mapped keywords on its workspace's unit and marks them queued", async () => {
+    mocks.listOctolensMentionPollUnits.mockResolvedValue(UNITS)
+    mocks.listOctolensKeywordsAwaitingBackfill.mockResolvedValue([11, 12])
+
+    await discoverOctolensWorkspace('anchor', 'cncf')
+
+    expect(mocks.listOctolensKeywordsAwaitingBackfill).toHaveBeenCalledWith(
+      expect.anything(),
+      'cncf',
+    )
+    expect(mocks.queueOctolensKeywordBackfills).toHaveBeenCalledWith(
+      expect.anything(),
+      'unit-cncf',
+      [11, 12],
+    )
+    expect(mocks.markOctolensKeywordsBackfillQueued).toHaveBeenCalledWith(
+      expect.anything(),
+      'cncf',
+      [11, 12],
+    )
+  })
+
+  it.each(['locked', 'changed', 'inactive', 'missing'])(
+    'leaves keywords awaiting backfill when the queue write is %s',
+    async (outcome) => {
+      mocks.listOctolensMentionPollUnits.mockResolvedValue(UNITS)
+      mocks.listOctolensKeywordsAwaitingBackfill.mockResolvedValue([11])
+      mocks.queueOctolensKeywordBackfills.mockResolvedValue({ outcome, watermark: null })
+
+      await discoverOctolensWorkspace('anchor', 'octolens-global')
+
+      expect(mocks.queueOctolensKeywordBackfills).toHaveBeenCalledWith(
+        expect.anything(),
+        'unit-lf',
+        [11],
+      )
+      expect(mocks.markOctolensKeywordsBackfillQueued).not.toHaveBeenCalled()
+    },
+  )
+
+  it('queues nothing when discovery fails', async () => {
+    mocks.runMappingDiscovery.mockRejectedValue(new Error('down'))
+    mocks.listOctolensKeywordsAwaitingBackfill.mockResolvedValue([11])
+
+    await expect(discoverOctolensWorkspace('anchor', 'cncf')).rejects.toThrow('down')
+    expect(mocks.queueOctolensKeywordBackfills).not.toHaveBeenCalled()
+  })
+
   it('discovers with the workspace key, reconciles that workspace, then revives its unit', async () => {
     const result = await discoverOctolensWorkspace('anchor', 'cncf')
 
