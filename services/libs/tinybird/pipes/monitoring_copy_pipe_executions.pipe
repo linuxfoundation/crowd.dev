@@ -3,7 +3,7 @@ DESCRIPTION >
     Tracks the latest execution status for each copy pipe (starting today) and generates one-hot encoded metrics where each pipe gets a value of `1` for its current status (`'ok'`, `'error'`, `'cancelled'`, `'queued'`, `'working'`) and `0` for all other statuses.
     **Metric:** `copy_pipes_latest_execution_status` (gauge)
     **Labels:** `pipe_name`, `status`
-    **Note:** The `'queued'` status is virtual—it's derived by detecting the error message `"You have reached the maximum number of copy jobs"` rather than being a native Tinybird status.
+    **Note:** The `'queued'` status is virtual—it's derived by detecting Tinybird's copy-limit error (`"You have reached the maximum number of [concurrent] copy jobs (N)..."`) rather than being a native Tinybird status.
     This is because tinybird retries these again when possible but returns an error status. After 3 retries, if the copy pipe still gets the same limit error, we return an error state.
     Similarly, `'ok'` is mapped from the native `'done'` status for datadog color-scheme convention.
 
@@ -11,7 +11,7 @@ TAGS "Monitoring"
 
 NODE copy_pipes_latest_executions
 SQL >
-    WITH 'You have reached the maximum number of copy jobs%' AS max_jobs_err
+    WITH 'You have reached the maximum number of%copy jobs%' AS max_jobs_err
     SELECT
         JSONExtract(job_metadata, 'pipe_name', 'String') AS pipe_name,
         multiIf(
