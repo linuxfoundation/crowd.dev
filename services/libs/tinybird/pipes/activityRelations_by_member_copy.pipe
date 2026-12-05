@@ -4,9 +4,10 @@ DESCRIPTION >
     enriched bucket union (~920M rows, ~22 min) and replaces the mirror atomically;
     a failed run keeps yesterday's data and self-heals on the next run.
     Scheduled 03:35 UTC: the producing bucket rebuilds
-    (activityRelations_snapshot_merger_copy_0/1/2, 01:30-01:38) have a worst observed
-    finish of 02:00, and 03:35 sits in the quietest overnight copy-job window,
-    clearing before the 04:00 collection-bucket copy band.
+    (activityRelations_snapshot_merger_copy_0/1/2) start at 00:40-00:48 and take about
+    13 min each (19 at most over 30 days), so they finish by about 01:10, and 03:35 sits
+    in the quietest overnight copy-job window, clearing before the 04:00 collection-bucket
+    copy band.
 
 NODE member_sorted_snapshot
 SQL >
