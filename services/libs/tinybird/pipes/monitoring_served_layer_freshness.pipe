@@ -1,0 +1,81 @@
+DESCRIPTION >
+    Freshness of the unfiltered served layer, one row per bucket (`activityRelations_enriched_deduplicated_bucket_{0,1,2}_ds`).
+    `snapshotId` is the day of the bucket's last successful merge (`activityRelations_snapshot_merger_copy_N`) or initial
+    snapshot: both replace the whole bucket and stamp every row with that day. `snapshotAgeDays` is how many days ago that
+    was: 0 after today's merge, 1 or more when merges failed. Both are NULL when the bucket is empty.
+    `hasYesterdayRows` is 1 when yesterday's updates reached the bucket, and 0 after a failed merge or when the MV or the
+    merge delivered no deltas. A merge always brings yesterday's updates, so days lost to a late recovery (older than the MV
+    keeps) do not show here: alert on `snapshotAgeDays >= 1`. Both read 1 day behind until the nightly merges finish, by
+    about 01:15 UTC.
+    `mvOldestSnapshotId` and `mvNewestSnapshotId` give the delta days the MV still holds, i.e. how far a missed merge can catch up;
+    NULL when the MV is empty and a missed merge has nothing to catch up from.
+    The snapshot reads take one granule; the yesterday check stops at its first match, so only a bucket with no rows for
+    yesterday scans its whole `updatedAt` column.
+
+TAGS "Monitoring"
+
+NODE bucket_freshness
+SQL >
+    SELECT
+        0 AS bucket,
+        (
+            SELECT snapshotId FROM activityRelations_enriched_deduplicated_bucket_0_ds LIMIT 1
+        ) AS snapshotId,
+        (
+            SELECT count() > 0
+            FROM
+                (
+                    SELECT 1
+                    FROM activityRelations_enriched_deduplicated_bucket_0_ds
+                    WHERE toDate(updatedAt) = yesterday()
+                    LIMIT 1
+                )
+        ) AS hasYesterdayRows
+    UNION ALL
+    SELECT
+        1 AS bucket,
+        (
+            SELECT snapshotId FROM activityRelations_enriched_deduplicated_bucket_1_ds LIMIT 1
+        ) AS snapshotId,
+        (
+            SELECT count() > 0
+            FROM
+                (
+                    SELECT 1
+                    FROM activityRelations_enriched_deduplicated_bucket_1_ds
+                    WHERE toDate(updatedAt) = yesterday()
+                    LIMIT 1
+                )
+        ) AS hasYesterdayRows
+    UNION ALL
+    SELECT
+        2 AS bucket,
+        (
+            SELECT snapshotId FROM activityRelations_enriched_deduplicated_bucket_2_ds LIMIT 1
+        ) AS snapshotId,
+        (
+            SELECT count() > 0
+            FROM
+                (
+                    SELECT 1
+                    FROM activityRelations_enriched_deduplicated_bucket_2_ds
+                    WHERE toDate(updatedAt) = yesterday()
+                    LIMIT 1
+                )
+        ) AS hasYesterdayRows
+
+NODE served_layer_freshness
+SQL >
+    SELECT
+        bucket,
+        snapshotId,
+        dateDiff('day', toDate(snapshotId), today()) AS snapshotAgeDays,
+        hasYesterdayRows,
+        (
+            SELECT minOrNull(snapshotId) FROM activityRelations_enrich_snapshot_MV_ds
+        ) AS mvOldestSnapshotId,
+        (
+            SELECT maxOrNull(snapshotId) FROM activityRelations_enrich_snapshot_MV_ds
+        ) AS mvNewestSnapshotId
+    FROM bucket_freshness
+    ORDER BY bucket
