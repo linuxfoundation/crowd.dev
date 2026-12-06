@@ -44,6 +44,18 @@ export type DataQualityProjectMatchSource = 'segment-created' | 'organization-cr
 
 export type DataQualityProjectMatchLevel = 'projectGroup' | 'project' | 'subproject';
 
+export type DataQualityProjectMatchRecommendation = 'block' | 'keep' | 'unsure';
+
+export interface DataQualityProjectMatchEvidence {
+  organization?: {
+    verifiedDomains?: string[];
+    people?: number;
+    roles?: number;
+    rolesBySource?: Record<string, number>;
+    commonTitles?: { title: string; roles: number }[];
+  };
+}
+
 export interface DataQualityOrganizationProjectMatch {
   id: string;
   detectedBy: DataQualityProjectMatchSource;
@@ -57,6 +69,10 @@ export interface DataQualityOrganizationProjectMatch {
   segmentName: string;
   segmentType: DataQualityProjectMatchLevel;
   matchedSegmentName: string;
+  recommendation?: DataQualityProjectMatchRecommendation | null;
+  recommendationReason?: string | null;
+  recommendationEvidence?: DataQualityProjectMatchEvidence | null;
+  recommendedAt?: string | null;
 }
 
 export interface DataQualityIssuesParams {

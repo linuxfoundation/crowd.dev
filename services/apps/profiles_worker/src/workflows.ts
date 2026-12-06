@@ -14,6 +14,7 @@ import { fakeOrganizationAnalysisWithLLM } from './workflows/organization/fakeOr
 import { inferOrganizationCountries } from './workflows/organization/inferOrganizationCountries'
 import { organizationProjectMatchAnalysisWithLLM } from './workflows/organization/organizationProjectMatchAnalysisWithLLM'
 import { organizationUpdate } from './workflows/organization/organizationUpdate'
+import { previewOrganizationProjectMatchAnalysis } from './workflows/organization/previewOrganizationProjectMatchAnalysis'
 import { refreshOrganizationDisplayAggregates } from './workflows/organization/refreshOrganizationDisplayAggregates'
 
 export {
@@ -25,6 +26,7 @@ export {
   fakeOrganizationAnalysisWithLLM,
   analyzeOrganizationProjectMatches,
   organizationProjectMatchAnalysisWithLLM,
+  previewOrganizationProjectMatchAnalysis,
   // Child workflows for member aggregates
   calculateProjectMemberAggregates,
   calculateProjectGroupMemberAggregates,

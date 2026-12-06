@@ -28,6 +28,10 @@ import SequelizeRepository from '../database/repositories/sequelizeRepository'
 import { CollectionService } from './collectionService'
 import { IServiceOptions } from './IServiceOptions'
 
+export interface SegmentCreationInput extends SegmentData {
+  insightsProjectEnabled?: boolean
+}
+
 interface UnnestedActivityTypes {
   [key: string]: any
 }
@@ -88,7 +92,7 @@ export default class SegmentService extends LoggerBase {
     }
   }
 
-  async createProjectGroup(data: SegmentData): Promise<SegmentData> {
+  async createProjectGroup(data: SegmentCreationInput): Promise<SegmentData> {
     // project groups shouldn't have parentSlug or grandparentSlug
     if (data.parentSlug || data.grandparentSlug) {
       throw new Error(`Project groups can't have parent or grandparent segments.`)
@@ -154,7 +158,7 @@ export default class SegmentService extends LoggerBase {
     }
   }
 
-  async createProject(data: SegmentData): Promise<SegmentData> {
+  async createProject(data: SegmentCreationInput): Promise<SegmentData> {
     // project groups shouldn't have parentSlug or grandparentSlug
     if (data.grandparentSlug) {
       throw new Error(`Projects can't have grandparent segments.`)
@@ -217,7 +221,7 @@ export default class SegmentService extends LoggerBase {
     }
   }
 
-  async createSubproject(data: SegmentData): Promise<SegmentData> {
+  async createSubproject(data: SegmentCreationInput): Promise<SegmentData> {
     const transaction = await SequelizeRepository.createTransaction(this.options)
     const qx = SequelizeRepository.getQueryExecutor({ ...this.options, transaction })
 
@@ -236,7 +240,7 @@ export default class SegmentService extends LoggerBase {
   }
 
   async createSubprojectInternal(
-    data: SegmentData,
+    data: SegmentCreationInput,
     qx: QueryExecutor,
     transaction: Transaction,
   ): Promise<SegmentData> {
@@ -302,7 +306,10 @@ export default class SegmentService extends LoggerBase {
     if (mustUpdateProject) {
       await collectionService.updateInsightsProject(existingProject.id, projectData)
     } else {
-      await collectionService.createInsightsProject(projectData)
+      await collectionService.createInsightsProject({
+        ...projectData,
+        ...(data.insightsProjectEnabled === false && { enabled: false }),
+      })
     }
 
     return subproject

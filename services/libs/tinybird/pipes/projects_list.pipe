@@ -6,6 +6,7 @@ DESCRIPTION >
     - Primary use case: powering the main projects directory page with sortable, searchable project listings.
     - Parameters:
     - `search`: Optional string for searching projects (inherited from `insightsProjects_filtered`)
+    - `sourceId`: Optional string, keeps the project whose segment has this LFX id (inherited from `insightsProjects_filtered`)
     - `count`: Optional boolean, when true returns project count instead of project data
     - `orderByField`: Optional string specifying sort field, defaults to 'name'. Available fields: 'id', 'name', 'slug', 'description', 'logo', 'repositories', 'isLF', 'widgets', 'keywords', 'website', 'github', 'linkedin', 'twitter', 'score', 'rank', 'softwareValue', 'organizationCount', 'contributorCount', 'connectedPlatforms', 'firstCommit', 'repoData', 'healthScore', 'healthScoreV2', 'healthLabel', 'healthScoreV2Normalized', 'healthMaxScore'
     - `orderByDirection`: Optional string ('asc' or 'desc'), defaults to 'asc'

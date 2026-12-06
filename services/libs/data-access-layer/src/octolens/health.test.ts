@@ -11,13 +11,17 @@ import {
   listOctolensKeywordMappingsDeactivatedBetween,
 } from './health'
 import {
+  DEFAULT_OCTOLENS_WORKSPACE,
   findOrCreateOctolensAnchorIntegration,
   findOrCreateOctolensSubprojectIntegration,
   reconcileOctolensKeywordMappings,
+  softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
   upsertOctolensKeywordMapping,
 } from './index'
 
 const test = withQx(base)
+
+const WS = DEFAULT_OCTOLENS_WORKSPACE
 
 async function createSubproject(qx: QueryExecutor, name: string): Promise<string> {
   const { projectGroups } = await createSegments(qx, [
@@ -95,7 +99,13 @@ async function mapKeyword(
   segmentId: string,
   deactivatedAt: string | null = null,
 ): Promise<void> {
-  await upsertOctolensKeywordMapping(qx, { integrationId, segmentId, keywordId: 7, keyword: 'k7' })
+  await upsertOctolensKeywordMapping(qx, {
+    workspace: WS,
+    integrationId,
+    segmentId,
+    keywordId: 7,
+    keyword: 'k7',
+  })
   await qx.result(
     `
     UPDATE integration."octolensKeywordMappings"
@@ -109,22 +119,62 @@ async function mapKeyword(
 const IN_WINDOW = '2026-01-01T10:30:00Z'
 const WINDOW: [Date, Date] = [new Date('2026-01-01T10:00:00Z'), new Date('2026-01-01T11:00:00Z')]
 
-async function readDeactivatedAt(qx: QueryExecutor, keywordId: number): Promise<Date> {
+async function readDeactivatedAt(
+  qx: QueryExecutor,
+  keywordId: number,
+  workspace = WS,
+): Promise<Date> {
   const row: { deactivatedAt: string } = await qx.selectOne(
-    `SELECT "deactivatedAt" FROM integration."octolensKeywordMappings" WHERE "keywordId" = $(keywordId)`,
-    { keywordId },
+    `SELECT "deactivatedAt" FROM integration."octolensKeywordMappings"
+     WHERE "keywordId" = $(keywordId) AND workspace = $(workspace)`,
+    { keywordId, workspace },
   )
   return new Date(row.deactivatedAt)
 }
 
 describe('getOctolensMappingDiscoveryHealth', () => {
-  test('reports nothing to judge without mappings, even with the anchor in place', async ({
+  test('reports nothing without mappings or mention poll units', async ({ qx }) => {
+    await findOrCreateOctolensAnchorIntegration(qx)
+
+    expect(await getOctolensMappingDiscoveryHealth(qx)).toBeNull()
+  })
+
+  test('reports a polled workspace without mappings from its unit creation, and skips paused ones', async ({
     qx,
   }) => {
     const anchor = await findOrCreateOctolensAnchorIntegration(qx)
-    await createActiveSyncUnit(qx, anchor.id)
+    const segmentId = await createSubproject(qx, 'paused-ws')
+    await reconcileOctolensKeywordMappings(qx, 'removed', [
+      { keywordId: 1, keyword: 'k1', segmentId },
+    ])
+    for (const [channel, status] of [
+      ['cncf', 'active'],
+      ['lfai', 'dead_letter'],
+      ['removed', 'paused'],
+    ]) {
+      await qx.result(
+        `
+        INSERT INTO integration.sync_units
+          ("integrationId", platform, "channelId", "channelName", "syncName", status, "createdAt")
+        VALUES ($(integrationId), 'octolens', $(channel), $(channel), 'mentionPoll', $(status),
+                '2026-01-01T00:00:00Z')
+        `,
+        { integrationId: anchor.id, channel, status },
+      )
+    }
 
-    expect(await getOctolensMappingDiscoveryHealth(qx)).toBeNull()
+    const health = await getOctolensMappingDiscoveryHealth(qx)
+
+    expect(
+      health?.workspaces.map((w) => [
+        w.workspace,
+        w.activeMappings,
+        w.lastDiscoveredAt.toISOString(),
+      ]),
+    ).toEqual([
+      ['cncf', 0, '2026-01-01T00:00:00.000Z'],
+      ['lfai', 0, '2026-01-01T00:00:00.000Z'],
+    ])
   })
 
   test('takes the newest lastSeenAt across active mappings of every live subproject integration', async ({
@@ -132,7 +182,7 @@ describe('getOctolensMappingDiscoveryHealth', () => {
   }) => {
     const segmentA = await createSubproject(qx, 'a')
     const segmentB = await createSubproject(qx, 'b')
-    await reconcileOctolensKeywordMappings(qx, [
+    await reconcileOctolensKeywordMappings(qx, WS, [
       { keywordId: 1, keyword: 'k1', segmentId: segmentA },
       { keywordId: 2, keyword: 'k2', segmentId: segmentA },
       { keywordId: 3, keyword: 'k3', segmentId: segmentB },
@@ -150,6 +200,37 @@ describe('getOctolensMappingDiscoveryHealth', () => {
     expect(health?.lastDiscoveredAt.toISOString()).toBe('2026-01-01T10:00:00.000Z')
   })
 
+  test('reports each workspace on its own and totals across them', async ({ qx }) => {
+    const segmentA = await createSubproject(qx, 'a')
+    const segmentB = await createSubproject(qx, 'b')
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 1, keyword: 'k1', segmentId: segmentA },
+    ])
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 2, keyword: 'k2', segmentId: segmentA },
+      { keywordId: 3, keyword: 'k3', segmentId: segmentB },
+    ])
+    await setTimestamps(qx, 1, { lastSeenAt: '2026-01-01T09:00:00Z' })
+    await setTimestamps(qx, 2, { lastSeenAt: '2026-01-01T12:00:00Z' })
+    await setTimestamps(qx, 3, { lastSeenAt: '2026-01-01T11:00:00Z' })
+
+    const health = await getOctolensMappingDiscoveryHealth(qx)
+
+    expect(health).toMatchObject({ activeMappings: 3, integrations: 2 })
+    expect(health?.lastDiscoveredAt.toISOString()).toBe('2026-01-01T12:00:00.000Z')
+    expect(
+      health?.workspaces.map((w) => [
+        w.workspace,
+        w.activeMappings,
+        w.integrations,
+        w.lastDiscoveredAt.toISOString(),
+      ]),
+    ).toEqual([
+      ['cncf', 2, 2, '2026-01-01T12:00:00.000Z'],
+      [WS, 1, 1, '2026-01-01T09:00:00.000Z'],
+    ])
+  })
+
   test('ignores soft-deleted, sync-unit-owning and non-octolens integrations', async ({ qx }) => {
     const segmentId = await createSubproject(qx, 's')
     const { id: live } = await findOrCreateOctolensSubprojectIntegration(qx, segmentId)
@@ -160,6 +241,7 @@ describe('getOctolensMappingDiscoveryHealth', () => {
     const integrationByKeywordId = { 1: live, 2: deleted, 3: legacyOwner, 4: github }
     for (const [keywordId, integrationId] of Object.entries(integrationByKeywordId)) {
       await upsertOctolensKeywordMapping(qx, {
+        workspace: WS,
         integrationId,
         segmentId,
         keywordId: Number(keywordId),
@@ -180,6 +262,7 @@ describe('listOctolensKeywordMappingsDeactivatedBetween', () => {
     const segmentId = await createSubproject(qx, 'project')
     await reconcileOctolensKeywordMappings(
       qx,
+      WS,
       [1, 2, 3, 4, 5].map((keywordId) => ({ keywordId, keyword: `k${keywordId}`, segmentId })),
     )
     await setTimestamps(qx, 1, {
@@ -207,6 +290,7 @@ describe('listOctolensKeywordMappingsDeactivatedBetween', () => {
 
     expect(rows.map((r) => r.keyword)).toEqual(['k2', 'k3'])
     expect(rows[0]).toMatchObject({
+      workspace: WS,
       keywordId: 2,
       segmentId,
       segmentName: 'project',
@@ -221,16 +305,17 @@ describe('listOctolensKeywordMappingsDeactivatedBetween', () => {
   }) => {
     const kept = await createSubproject(qx, 'kept')
     const emptied = await createSubproject(qx, 'emptied')
-    await reconcileOctolensKeywordMappings(qx, [
+    await reconcileOctolensKeywordMappings(qx, WS, [
       { keywordId: 1, keyword: 'k1', segmentId: kept },
       { keywordId: 2, keyword: 'k2', segmentId: emptied },
       { keywordId: 3, keyword: 'k3', segmentId: emptied },
     ])
-    const outcome = await reconcileOctolensKeywordMappings(qx, [
+    const outcome = await reconcileOctolensKeywordMappings(qx, WS, [
       { keywordId: 1, keyword: 'k1', segmentId: kept },
       { keywordId: 2, keyword: 'k2', segmentId: kept },
     ])
-    expect(outcome.softDeleted).toHaveLength(1)
+    expect(outcome.deactivated).toBe(2)
+    expect(await softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(qx)).toHaveLength(1)
     const deactivatedAt = await readDeactivatedAt(qx, 3)
 
     const rows = await listOctolensKeywordMappingsDeactivatedBetween(
@@ -287,5 +372,33 @@ describe('listOctolensKeywordMappingsDeactivatedBetween', () => {
 
     const [moved] = await listOctolensKeywordMappingsDeactivatedBetween(qx, ...WINDOW)
     expect(moved.nowMappedToSegmentName).toBe('control')
+  })
+})
+
+describe('listOctolensKeywordMappingsDeactivatedBetween across workspaces', () => {
+  test('a keyword id active in another workspace is not reported as moved', async ({ qx }) => {
+    const lfProject = await createSubproject(qx, 'lf')
+    const cncfProject = await createSubproject(qx, 'cncf')
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 3, keyword: 'k3', segmentId: lfProject },
+      { keywordId: 4, keyword: 'k4', segmentId: lfProject },
+    ])
+    await reconcileOctolensKeywordMappings(qx, 'cncf', [
+      { keywordId: 3, keyword: 'other-k3', segmentId: cncfProject },
+    ])
+    await reconcileOctolensKeywordMappings(qx, WS, [
+      { keywordId: 4, keyword: 'k4', segmentId: lfProject },
+    ])
+    const deactivatedAt = await readDeactivatedAt(qx, 3)
+
+    const rows = await listOctolensKeywordMappingsDeactivatedBetween(
+      qx,
+      new Date(deactivatedAt.getTime() - 1000),
+      new Date(deactivatedAt.getTime() + 1000),
+    )
+
+    expect(rows.map((r) => [r.workspace, r.keyword, r.nowMappedToSegmentName])).toEqual([
+      [WS, 'k3', null],
+    ])
   })
 })

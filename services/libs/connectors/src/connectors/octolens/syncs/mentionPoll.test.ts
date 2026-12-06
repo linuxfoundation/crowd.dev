@@ -5,6 +5,7 @@ import { PlatformType } from '@crowd/types'
 
 import type { Credential, SyncContext } from '../../../types'
 import type { OctolensDeps } from '../deps'
+import { storedChannelKey } from '../deps'
 import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention, OctolensMentionsPage } from '../mentionsClient'
 import { runMentionPoll } from './mentionPoll'
@@ -77,7 +78,7 @@ function makeCtx(
   }[] = []
   const watermarks: Record<string, unknown>[] = []
 
-  const { resolveKeywordTarget, ...ctxOverrides } = overrides
+  const { resolveKeywordTarget, hasMappings, findStoredChannels, ...ctxOverrides } = overrides
   const ctx: OctolensSyncContext = {
     channel: { channelId: 'octolens-global', channelName: 'octolens-global' },
     integrationId: 'integration-1',
@@ -100,6 +101,8 @@ function makeCtx(
     deps: {
       resolveKeywordTarget:
         resolveKeywordTarget ?? (async (keywordId) => target(`segment-${keywordId}`)),
+      hasMappings: hasMappings ?? (async () => true),
+      findStoredChannels: findStoredChannels ?? (async () => new Map()),
     },
     ...ctxOverrides,
   }
@@ -811,5 +814,130 @@ describe('runMentionPoll page cap', () => {
       startDate: '2026-10-12T08:00:00.000Z',
       cursor: null,
     })
+  })
+})
+
+describe('runMentionPoll before the first discovery', () => {
+  it('pins the start date without fetching while the workspace has no mappings', async () => {
+    const { ctx, watermarks } = makeCtx({ watermark: null, hasMappings: async () => false })
+
+    expect(await runMentionPoll(ctx)).toEqual({ complete: true })
+    expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
+    expect(watermarks).toHaveLength(1)
+    expect(watermarks[0]).toMatchObject({ cursor: null, pendingMaxTimestamp: null, backfill: [] })
+    expect(typeof watermarks[0].startDate).toBe('string')
+  })
+
+  it('keeps an already pinned start date while still waiting', async () => {
+    const { ctx, watermarks } = makeCtx({
+      watermark: { startDate: '2026-12-01T00:00:00.000Z' },
+      hasMappings: async () => false,
+    })
+
+    await runMentionPoll(ctx)
+
+    expect(watermarks).toEqual([])
+    expect(mockedFetchMentionsPage).not.toHaveBeenCalled()
+  })
+})
+
+describe('runMentionPoll stored channels', () => {
+  const START = '2026-10-01T00:00:00.000Z'
+  const twoKeywords = mention({
+    keywordId: undefined,
+    keywords: [
+      { id: 101, keyword: 'kubernetes' },
+      { id: 102, keyword: 'k8s' },
+    ],
+  })
+  const storedKey = {
+    segmentId: 'segment-101',
+    platform: 'github',
+    type: 'mention',
+    sourceId: '1',
+    timestamp: '2026-10-12T08:00:00.000Z',
+  }
+
+  it('keeps the channel a re-fetched mention was first stored with', async () => {
+    mockedFetchMentionsPage.mockResolvedValueOnce(page([twoKeywords]))
+    const lookups: unknown[] = []
+    const { ctx, emitted } = makeCtx({
+      watermark: { startDate: START },
+      resolveKeywordTarget: async () => target('segment-101'),
+      findStoredChannels: async (keys) => {
+        lookups.push(keys)
+        return new Map([[storedChannelKey(storedKey), ['k8s']]])
+      },
+    })
+
+    await runMentionPoll(ctx)
+
+    expect(lookups).toEqual([[storedKey]])
+    expect(emitted[0].records).toEqual([expect.objectContaining({ channel: 'k8s' })])
+  })
+
+  it('keeps the computed channel when it is among the stored ones, or nothing is stored', async () => {
+    mockedFetchMentionsPage
+      .mockResolvedValueOnce(page([twoKeywords]))
+      .mockResolvedValueOnce(page([twoKeywords]))
+    const stored = (channels: string[]) => async () =>
+      new Map([[storedChannelKey(storedKey), channels]])
+
+    const first = makeCtx({
+      watermark: { startDate: START },
+      resolveKeywordTarget: async () => target('segment-101'),
+      findStoredChannels: stored(['k8s', 'kubernetes']),
+    })
+    await runMentionPoll(first.ctx)
+    expect(first.emitted[0].records).toEqual([expect.objectContaining({ channel: 'kubernetes' })])
+
+    const second = makeCtx({
+      watermark: { startDate: START },
+      resolveKeywordTarget: async () => target('segment-101'),
+    })
+    await runMentionPoll(second.ctx)
+    expect(second.emitted[0].records).toEqual([expect.objectContaining({ channel: 'kubernetes' })])
+  })
+
+  it('never replaces the computed channel with a stored null', async () => {
+    mockedFetchMentionsPage.mockResolvedValueOnce(page([twoKeywords]))
+    const { ctx, emitted } = makeCtx({
+      watermark: { startDate: START },
+      resolveKeywordTarget: async () => target('segment-101'),
+      findStoredChannels: async () => new Map([[storedChannelKey(storedKey), [null]]]),
+    })
+
+    await runMentionPoll(ctx)
+
+    expect(emitted[0].records).toEqual([expect.objectContaining({ channel: 'kubernetes' })])
+  })
+
+  it('looks stored channels up once per page, across project groups', async () => {
+    mockedFetchMentionsPage.mockResolvedValueOnce(
+      page([
+        mention({ id: 1, keywordId: 1 }),
+        mention({ id: 2, keywordId: 2 }),
+        mention({ id: 3, keywordId: 1 }),
+      ]),
+    )
+    const findStoredChannels = vi.fn(async (_keys: unknown[]) => new Map())
+    const { ctx } = makeCtx({ watermark: { startDate: START }, findStoredChannels })
+
+    await runMentionPoll(ctx)
+
+    expect(findStoredChannels).toHaveBeenCalledTimes(1)
+    expect(findStoredChannels.mock.calls[0][0]).toHaveLength(3)
+  })
+
+  it('fails the run when the lookup fails', async () => {
+    mockedFetchMentionsPage.mockResolvedValueOnce(page([mention()]))
+    const { ctx } = makeCtx({
+      watermark: { startDate: START },
+      findStoredChannels: async () => {
+        throw new Error('db down')
+      },
+    })
+
+    await expect(runMentionPoll(ctx)).rejects.toThrow('db down')
   })
 })

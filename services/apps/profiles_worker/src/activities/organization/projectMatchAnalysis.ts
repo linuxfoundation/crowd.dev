@@ -30,6 +30,16 @@ export async function getOrganizationProjectMatchEvidence(
   return findOrganizationProjectMatchEvidence(qx, match)
 }
 
+export async function getOrganizationProjectMatchEvidenceFromReplica(
+  match: Pick<OrganizationProjectMatchToAnalyze, 'organizationId' | 'segmentId'> & {
+    matchedSegmentName: string
+  },
+): Promise<OrganizationProjectMatchEvidence | null> {
+  const qx = pgpQx(svc.postgres.reader.connection())
+
+  return findOrganizationProjectMatchEvidence(qx, match)
+}
+
 export async function recordOrganizationProjectMatchRecommendation(
   matchId: string,
   recommendation: OrganizationProjectMatchRecommendationInput,

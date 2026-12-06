@@ -1,5 +1,6 @@
 import { assertCredentialKind } from '../../../types'
 import type { SyncContext, SyncOutcome } from '../../../types'
+import { storedChannelKey } from '../deps'
 import type { OctolensDeps, OctolensKeywordTarget } from '../deps'
 import { mapMentionToActivity, octolensActivitySchema, toIsoTimestamp } from '../mapper'
 import type { OctolensActivity } from '../mapper'
@@ -7,7 +8,7 @@ import { fetchMentionsPage } from '../mentionsClient'
 import type { OctolensMention } from '../mentionsClient'
 
 // Worst case per run is 20 + 8 = 28 pages, 336/hour at the 5-minute cadence before retries, against
-// Octolens's shared 500/hour budget; a regular cycle longer than 20 pages resumes next cadence.
+// each workspace key's own 500/hour; a cycle longer than 20 pages resumes next cadence.
 const MAX_POLL_PAGES_PER_RUN = 20
 const MAX_BACKFILL_PAGES_PER_RUN = 8
 
@@ -45,6 +46,21 @@ function readWatermark(raw: Record<string, unknown> | null): OctolensWatermark {
 }
 
 export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<SyncOutcome> {
+  // Polling before the workspace's first discovery would drop its mentions, so a new workspace only
+  // pins its start date and waits; its first real poll then covers the wait.
+  if (!(await ctx.deps.hasMappings())) {
+    if (!readWatermark(ctx.watermark).startDate) {
+      await ctx.commitWatermark({
+        startDate: firstRunStartDate(),
+        cursor: null,
+        pendingMaxTimestamp: null,
+        backfill: [],
+      })
+    }
+    ctx.log.info('octolens mention poll waiting: the workspace has no keyword mappings yet')
+    return { complete: true }
+  }
+
   const credential = await ctx.getCredential()
   assertCredentialKind(credential, 'octolens-token')
   const { token } = credential.data
@@ -147,6 +163,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
       byTarget.set(key, group)
     }
 
+    await keepStoredChannels(ctx.deps, [...byTarget.values()])
     for (const { target, activities } of byTarget.values()) {
       await ctx.emit(activities, { ...target, backfill })
     }
@@ -235,6 +252,35 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     'octolens mention poll complete',
   )
   return { complete: true }
+}
+
+// The channel is the routing keyword's text and part of the dedup key, so a re-fetched mention routed
+// by a keyword mapped since would be stored twice; it keeps the channel it was first stored with.
+async function keepStoredChannels(
+  deps: OctolensDeps,
+  groups: { target: OctolensKeywordTarget; activities: Record<string, unknown>[] }[],
+): Promise<void> {
+  const activities = groups.flatMap((group) => group.activities)
+  const keys = groups.flatMap(({ target, activities }) =>
+    activities.map((activity) => ({
+      segmentId: target.segmentId,
+      platform: String(activity.platform),
+      type: String(activity.type),
+      sourceId: String(activity.sourceId),
+      timestamp: String(activity.timestamp),
+    })),
+  )
+  if (keys.length === 0) {
+    return
+  }
+  const stored = await deps.findStoredChannels(keys)
+  activities.forEach((activity, i) => {
+    // emit rejects a null channel, so a stored null never replaces the computed one.
+    const channels = (stored.get(storedChannelKey(keys[i])) ?? []).filter((c) => c !== null)
+    if (channels.length > 0 && !channels.includes(activity.channel as string)) {
+      activity.channel = channels[0]
+    }
+  })
 }
 
 // Octolens lists a mention's keywords in keywords[]; the top-level keywordId is optional and in

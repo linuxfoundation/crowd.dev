@@ -2,6 +2,7 @@ import { Config } from '@crowd/archetype-standard'
 import { Options, ServiceWorker } from '@crowd/archetype-worker'
 import { IS_DEV_ENV } from '@crowd/common'
 
+import { scheduleAnalyzeOrganizationProjectMatches } from './schedules/analyzeOrganizationProjectMatches'
 import {
   scheduleInferMemberCountries,
   scheduleInferOrganizationCountries,
@@ -62,6 +63,7 @@ setImmediate(async () => {
   await scheduleInferMemberCountries()
   await scheduleInferOrganizationCountries()
   await scheduleResolveGitAuthorsToGithub()
+  await scheduleAnalyzeOrganizationProjectMatches()
 
   await svc.start()
 })

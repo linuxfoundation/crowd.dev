@@ -1,6 +1,9 @@
 import { IS_DEV_ENV, IS_PROD_ENV } from '@crowd/common'
 import { READ_DB_CONFIG, getDbConnection } from '@crowd/data-access-layer/src/database'
-import { findOrganizationProjectMatches } from '@crowd/data-access-layer/src/organizations'
+import {
+  countPendingOrganizationProjectMatchesByRecommendation,
+  findOrganizationProjectMatches,
+} from '@crowd/data-access-layer/src/organizations'
 import { pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/slack'
 
@@ -20,12 +23,16 @@ const job: IJobDefinition = {
 
     const dbConnection = await getDbConnection(READ_DB_CONFIG(), 3, 0)
 
-    const pending = await findOrganizationProjectMatches(pgpQx(dbConnection), {
-      limit: MAX_LISTED_MATCHES,
-      offset: 0,
-    })
+    const qx = pgpQx(dbConnection)
+    const [pending, recommendations] = await Promise.all([
+      findOrganizationProjectMatches(qx, { limit: MAX_LISTED_MATCHES, offset: 0 }),
+      countPendingOrganizationProjectMatchesByRecommendation(qx),
+    ])
 
-    const reminder = buildProjectNameMatchesReminder(pending, process.env.CROWD_API_FRONTEND_URL)
+    const reminder = buildProjectNameMatchesReminder(
+      { ...pending, recommendations },
+      process.env.CROWD_API_FRONTEND_URL,
+    )
 
     if (!reminder) {
       ctx.log.info('No company is waiting for a project name match decision, nothing to send.')

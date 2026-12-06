@@ -3,14 +3,19 @@ import { IntegrationState, PlatformType } from '@crowd/types'
 
 import { QueryExecutor } from '../queryExecutor'
 
+// The Octolens workspace a mapping was discovered in: its mention poll sync unit's channelId.
+export const DEFAULT_OCTOLENS_WORKSPACE = 'octolens-global'
+
 export interface IUpsertOctolensKeywordMapping {
+  workspace: string
   integrationId: string
   segmentId: string
   keywordId: number
   keyword: string
 }
 
-// lastSeenAt moves on every call so gaps in discovery show up; updatedAt only on a real change.
+// lastSeenAt moves on every call; updatedAt only on a real change. A mapping that is new,
+// reactivated or moved clears backfillQueuedAt, so discovery queues that keyword's history.
 export async function upsertOctolensKeywordMapping(
   qx: QueryExecutor,
   data: IUpsertOctolensKeywordMapping,
@@ -18,11 +23,17 @@ export async function upsertOctolensKeywordMapping(
   await qx.result(
     `
       INSERT INTO integration."octolensKeywordMappings" AS m
-        ("integrationId", "segmentId", "keywordId", keyword, "lastSeenAt")
-      VALUES ($(integrationId), $(segmentId), $(keywordId), $(keyword), now())
-      ON CONFLICT ("integrationId", "keywordId") DO UPDATE
+        (workspace, "integrationId", "segmentId", "keywordId", keyword, "lastSeenAt")
+      VALUES ($(workspace), $(integrationId), $(segmentId), $(keywordId), $(keyword), now())
+      ON CONFLICT (workspace, "integrationId", "keywordId") DO UPDATE
       SET "segmentId" = EXCLUDED."segmentId",
           keyword = EXCLUDED.keyword,
+          "backfillQueuedAt" = CASE
+            WHEN m."segmentId" IS DISTINCT FROM EXCLUDED."segmentId"
+              OR m."deactivatedAt" IS NOT NULL
+            THEN NULL
+            ELSE m."backfillQueuedAt"
+          END,
           "deactivatedAt" = NULL,
           "lastSeenAt" = now(),
           "updatedAt" = CASE
@@ -44,6 +55,7 @@ export interface IFoundOctolensIntegration {
 }
 
 export interface IActiveOctolensKeywordMapping {
+  workspace: string
   keywordId: number
   keyword: string
   integrationId: string
@@ -148,28 +160,33 @@ export async function findOrCreateOctolensAnchorIntegration(
   return findOrCreateOctolensIntegration(qx, null)
 }
 
+// Without a workspace, every workspace's mappings; keyword ids are only unique within one workspace.
 export async function listActiveOctolensKeywordMappings(
   qx: QueryExecutor,
+  workspace?: string,
 ): Promise<IActiveOctolensKeywordMapping[]> {
   return qx.select(
     `
-      SELECT m."keywordId", m.keyword, m."integrationId", m."segmentId"
+      SELECT m.workspace, m."keywordId", m.keyword, m."integrationId", m."segmentId"
       FROM integration."octolensKeywordMappings" m
       JOIN public.integrations i ON i.id = m."integrationId"
       WHERE m."deactivatedAt" IS NULL
+        AND ($(workspace)::text IS NULL OR m.workspace = $(workspace))
         AND i.platform = $(platform)
         AND i."deletedAt" IS NULL
         AND i."segmentId" IS NOT NULL
         AND ${OWNS_NO_ACTIVE_SYNC_UNITS}
-      ORDER BY m."keywordId", m."integrationId"
+      ORDER BY m.workspace, m."keywordId", m."integrationId"
     `,
-    { platform: PlatformType.OCTOLENS },
+    { platform: PlatformType.OCTOLENS, workspace: workspace ?? null },
   )
 }
 
-// An empty set deactivates nothing: a run that saw no mappings must never wipe them all.
+// An empty set deactivates nothing: a run that saw no mappings must never wipe them all. Only
+// the given workspace's mappings are touched, so one workspace's run never drops another's.
 export async function deactivateOctolensKeywordMappingsNotSeenAcross(
   qx: QueryExecutor,
+  workspace: string,
   seen: IOctolensKeywordMappingRef[],
 ): Promise<number> {
   if (seen.length === 0) {
@@ -187,6 +204,7 @@ export async function deactivateOctolensKeywordMappingsNotSeenAcross(
         AND i."segmentId" IS NOT NULL
         AND ${OWNS_NO_ACTIVE_SYNC_UNITS}
         AND m."deactivatedAt" IS NULL
+        AND m.workspace = $(workspace)
         AND NOT EXISTS (
           SELECT 1
           FROM unnest($(integrationIds)::uuid[], $(keywordIds)::int[]) AS s("integrationId", "keywordId")
@@ -195,14 +213,15 @@ export async function deactivateOctolensKeywordMappingsNotSeenAcross(
     `,
     {
       platform: PlatformType.OCTOLENS,
+      workspace,
       integrationIds: seen.map((s) => s.integrationId),
       keywordIds: seen.map((s) => s.keywordId),
     },
   )
 }
 
-// Run only after the same discovery run's mapping upserts and deactivation, and never
-// concurrently with another discovery run, or it deletes integrations that are still mapped.
+// Run once per discovery run, after every workspace reconciled, never concurrently with another run:
+// otherwise it drops subproject integrations that are still mapped (possibly in another workspace).
 export async function softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(
   qx: QueryExecutor,
 ): Promise<string[]> {
@@ -240,13 +259,13 @@ export interface IOctolensReconcileOutcome {
   deactivated: number
   created: string[]
   restored: string[]
-  softDeleted: string[]
 }
 
-// One transaction, so a poll never sees a moving keyword active under two subprojects, and the
-// soft-delete (last) never drops an integration this run just mapped.
+// One transaction per workspace, so a poll never sees a moving keyword active under two subprojects.
+// Empty subproject integrations are left for the caller to soft-delete once, after every workspace.
 export async function reconcileOctolensKeywordMappings(
   qx: QueryExecutor,
+  workspace: string,
   mappings: IOctolensKeywordMappingInput[],
 ): Promise<IOctolensReconcileOutcome> {
   return qx.tx(async (tx) => {
@@ -263,15 +282,68 @@ export async function reconcileOctolensKeywordMappings(
         integrationId = integration.id
         integrationBySegment.set(mapping.segmentId, integrationId)
       }
-      await upsertOctolensKeywordMapping(tx, { integrationId, ...mapping })
+      await upsertOctolensKeywordMapping(tx, { workspace, integrationId, ...mapping })
       seen.push({ integrationId, keywordId: mapping.keywordId })
     }
 
-    const deactivated = await deactivateOctolensKeywordMappingsNotSeenAcross(tx, seen)
-    const softDeleted = await softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings(tx)
+    const deactivated = await deactivateOctolensKeywordMappingsNotSeenAcross(tx, workspace, seen)
 
-    return { deactivated, created, restored, softDeleted }
+    return { deactivated, created, restored }
   })
+}
+
+export async function listOctolensKeywordsAwaitingBackfill(
+  qx: QueryExecutor,
+  workspace: string,
+): Promise<number[]> {
+  const rows: { keywordId: number }[] = await qx.select(
+    `
+      SELECT DISTINCT m."keywordId"
+      FROM integration."octolensKeywordMappings" m
+      JOIN public.integrations i ON i.id = m."integrationId"
+      WHERE m.workspace = $(workspace)
+        AND m."deactivatedAt" IS NULL
+        AND m."backfillQueuedAt" IS NULL
+        AND i.platform = $(platform)
+        AND i."deletedAt" IS NULL
+        AND i."segmentId" IS NOT NULL
+        AND ${OWNS_NO_ACTIVE_SYNC_UNITS}
+      ORDER BY m."keywordId"
+    `,
+    { workspace, platform: PlatformType.OCTOLENS },
+  )
+  return rows.map((r) => r.keywordId)
+}
+
+// Held for the queueing transaction, so an overlapping discovery attempt re-reads after this one.
+export async function lockOctolensKeywordBackfillQueue(
+  tx: QueryExecutor,
+  workspace: string,
+): Promise<void> {
+  await tx.select(`SELECT pg_advisory_xact_lock(hashtextextended($(key), 0))`, {
+    key: `octolensKeywordBackfill:${workspace}`,
+  })
+}
+
+export async function markOctolensKeywordsBackfillQueued(
+  qx: QueryExecutor,
+  workspace: string,
+  keywordIds: number[],
+): Promise<number> {
+  if (keywordIds.length === 0) {
+    return 0
+  }
+  return qx.result(
+    `
+      UPDATE integration."octolensKeywordMappings"
+      SET "backfillQueuedAt" = now()
+      WHERE workspace = $(workspace)
+        AND "keywordId" = ANY($(keywordIds)::int[])
+        AND "deactivatedAt" IS NULL
+        AND "backfillQueuedAt" IS NULL
+    `,
+    { workspace, keywordIds },
+  )
 }
 
 const MENTION_POLL_SYNC_NAME = 'mentionPoll'
@@ -279,6 +351,8 @@ const MENTION_POLL_SYNC_NAME = 'mentionPoll'
 export interface IOctolensMentionPollUnit {
   id: string
   integrationId: string
+  // The Octolens workspace the unit polls.
+  channelId: string
   status: string
   lockedAt: Date | null
   watermark: Record<string, unknown> | null
@@ -302,7 +376,7 @@ export async function listOctolensMentionPollUnits(
 ): Promise<IOctolensMentionPollUnit[]> {
   return qx.select(
     `
-      SELECT su.id, su."integrationId", su.status, su."lockedAt", su.watermark
+      SELECT su.id, su."integrationId", su."channelId", su.status, su."lockedAt", su.watermark
       FROM integration.sync_units su
       JOIN public.integrations i ON i.id = su."integrationId"
       WHERE su.platform = $(platform)
@@ -390,6 +464,38 @@ export async function queueOctolensKeywordBackfills(
               -- The poll drops entries whose cursor is missing or not a string, so they don't count.
               AND jsonb_typeof(e->'cursor') IN ('null', 'string')
           )
+        ),
+        '[]'::jsonb
+      )
+    )`,
+    { keywordIds: [...new Set(keywordIds)] },
+  )
+}
+
+// Unlike the manual queue, a pending entry for the keyword is replaced, not kept: after a move its
+// cursor points past pages already sent to the old project, so the history restarts from the start.
+export async function restartOctolensKeywordBackfills(
+  qx: QueryExecutor,
+  unitId: string,
+  keywordIds: number[],
+): Promise<IOctolensMentionPollWriteResult> {
+  return updateIdleMentionPollWatermark(
+    qx,
+    unitId,
+    `jsonb_set(
+      ${STORED_WATERMARK},
+      '{backfill}',
+      COALESCE(
+        (
+          SELECT jsonb_agg(e.entry ORDER BY e.ord)
+          FROM jsonb_array_elements(${STORED_BACKFILL}) WITH ORDINALITY AS e(entry, ord)
+          WHERE NOT (e.entry->'keywordId' IN (SELECT to_jsonb(id) FROM unnest($(keywordIds)::int[]) AS id))
+        ),
+        '[]'::jsonb
+      ) || COALESCE(
+        (
+          SELECT jsonb_agg(jsonb_build_object('keywordId', k.id, 'cursor', NULL) ORDER BY k.ord)
+          FROM unnest($(keywordIds)::int[]) WITH ORDINALITY AS k(id, ord)
         ),
         '[]'::jsonb
       )

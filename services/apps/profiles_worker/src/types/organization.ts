@@ -28,3 +28,8 @@ export interface OrganizationProjectMatchAnalysisInput {
 export interface AnalyzeOrganizationProjectMatchesInput {
   limit?: number
 }
+
+export type OrganizationProjectMatchPreviewInput = Omit<
+  OrganizationProjectMatchAnalysisInput,
+  'matchId'
+>

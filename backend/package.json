@@ -14,6 +14,7 @@
     "sequelize-cli:build": "sequelize --config database/sequelize-cli-config.js --migrations-compiled-path database/migrations",
     "script": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx",
     "script:analyze-organization-project-matches": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/analyze-organization-project-matches.ts",
+    "script:preview-organization-project-match-analysis": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/preview-organization-project-match-analysis.ts",
     "script:continue-run": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/continue-run.ts",
     "script:trigger-webhook": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/trigger-webhook.ts",
     "script:send-weekly-analytics-email": "SERVICE=script TS_NODE_TRANSPILE_ONLY=true tsx src/bin/scripts/send-weekly-analytics-email.ts",

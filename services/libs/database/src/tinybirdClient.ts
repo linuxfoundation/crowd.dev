@@ -11,7 +11,11 @@ export type QueryParams = Record<
   string | number | boolean | Date | (string | number | boolean)[] | undefined | null
 >
 
-export type PipeNames = 'activities_relations_filtered' | 'activities_daily_counts'
+export type PipeNames =
+  | 'activities_relations_filtered'
+  | 'activities_daily_counts'
+  | 'monitoring_copy_pipe_executions'
+  | 'monitoring_served_layer_freshness'
 
 export type ActivityRelations = {
   activityId: string

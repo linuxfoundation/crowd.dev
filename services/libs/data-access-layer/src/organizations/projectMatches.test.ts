@@ -9,6 +9,7 @@ import { OrganizationIdentityType } from '@crowd/types'
 import { findOrCreateOrganization } from './base'
 import {
   approvePendingOrganizationProjectMatches,
+  countPendingOrganizationProjectMatchesByRecommendation,
   findOrganizationProjectMatches,
   findOrganizationProjectMatchesWithoutRecommendation,
   insertOrganizationProjectMatches,
@@ -667,6 +668,67 @@ describe('saveOrganizationProjectMatchRecommendation', () => {
     const saved = await saveOrganizationProjectMatchRecommendation(qx, match.id, recommendation)
 
     expect(saved).toBe(false)
+  })
+})
+
+describe('countPendingOrganizationProjectMatchesByRecommendation', () => {
+  test('counts the pending matches by what the analysis recommended', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const blockOrganizationId = await createOrganization(qx, 'CHAOSS')
+    const unsureOrganizationId = await createOrganization(qx, 'chaoss')
+    const waitingOrganizationId = await createOrganization(qx, 'Chaoss Project')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf(
+        [blockOrganizationId, unsureOrganizationId, waitingOrganizationId],
+        [group.id],
+      ),
+      detectedBy: 'segment-created',
+    })
+    const matches = await pendingMatches(qx)
+    const matchIdOf = (organizationId: string) =>
+      matches.find((match) => match.organizationId === organizationId)?.id ?? ''
+    await saveOrganizationProjectMatchRecommendation(qx, matchIdOf(blockOrganizationId), {
+      recommendation: 'block',
+      reason: 'Same domain as the project.',
+      evidence: {},
+    })
+    await saveOrganizationProjectMatchRecommendation(qx, matchIdOf(unsureOrganizationId), {
+      recommendation: 'unsure',
+      reason: 'One person only.',
+      evidence: {},
+    })
+
+    expect(await countPendingOrganizationProjectMatchesByRecommendation(qx)).toEqual({
+      block: 1,
+      keep: 0,
+      unsure: 1,
+      notAnalyzed: 1,
+    })
+  })
+
+  test('leaves out decided matches and organizations that are already blocked', async ({ qx }) => {
+    const { group } = await createChaossProject(qx)
+    const rejectedOrganizationId = await createOrganization(qx, 'CHAOSS')
+    const blockedOrganizationId = await createOrganization(qx, 'chaoss')
+    await insertOrganizationProjectMatches(qx, {
+      pairs: pairsOf([rejectedOrganizationId, blockedOrganizationId], [group.id]),
+      detectedBy: 'segment-created',
+    })
+    const rejected = (await pendingMatches(qx)).find(
+      (match) => match.organizationId === rejectedOrganizationId,
+    )
+    await rejectOrganizationProjectMatch(qx, rejected?.id ?? '', null)
+    await qx.result(
+      `UPDATE organizations SET "isAffiliationBlocked" = TRUE WHERE id = $(blockedOrganizationId)`,
+      { blockedOrganizationId },
+    )
+
+    expect(await countPendingOrganizationProjectMatchesByRecommendation(qx)).toEqual({
+      block: 0,
+      keep: 0,
+      unsure: 0,
+      notAnalyzed: 0,
+    })
   })
 })
 

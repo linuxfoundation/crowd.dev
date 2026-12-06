@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { Credential } from '../../types'
-import { discoverOctolens, OCTOLENS_GLOBAL_CHANNEL_ID } from './discover'
+import { discoverOctolens } from './discover'
 
 const OCTOLENS_CREDENTIAL: Credential = {
   platform: 'octolens',
@@ -10,11 +10,22 @@ const OCTOLENS_CREDENTIAL: Credential = {
 }
 
 describe('discoverOctolens', () => {
-  it('returns a single global channel', async () => {
-    const channels = await discoverOctolens(OCTOLENS_CREDENTIAL)
+  const ORIGINAL_ENV = process.env
 
-    expect(channels).toEqual([
-      { channelId: OCTOLENS_GLOBAL_CHANNEL_ID, channelName: OCTOLENS_GLOBAL_CHANNEL_ID },
+  beforeEach(() => {
+    process.env = { ...ORIGINAL_ENV }
+  })
+
+  afterEach(() => {
+    process.env = ORIGINAL_ENV
+  })
+
+  it('returns one channel per configured workspace', async () => {
+    process.env.CROWD_OCTOLENS_API_KEYS = '{"octolens-global":"a","cncf":"b"}'
+
+    expect(await discoverOctolens(OCTOLENS_CREDENTIAL)).toEqual([
+      { channelId: 'cncf', channelName: 'cncf' },
+      { channelId: 'octolens-global', channelName: 'octolens-global' },
     ])
   })
 

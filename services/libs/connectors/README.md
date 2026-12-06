@@ -15,13 +15,13 @@ The [Integration Builder v2 architecture](https://linuxfoundation-dxwx.dsp.so/CQ
 
 ## Model
 
-| Concept     | Where                                  | What it is                                                                                                                                                              |
-| ----------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Destination | `public.integrations`                  | One live row per (platform, subproject segment). Every activity lands on one.                                                                                           |
-| Credential  | `getCredential(qx, integrationId)`     | Who we are at the provider. Resolved per platform, identical for every integration of that platform unless the provider issues per-install credentials.                 |
-| Channel     | `sync_units.channelId` / `channelName` | The smallest scope the provider API can filter by (repo, template, board, …). `channelId` is the provider's stable id; `channelName` is the human-readable name or URL. |
-| Sync        | `Manifest.syncs[]`                     | One kind of data pulled from a channel (issues, comments, badges, …), with its own cadence and watermark.                                                               |
-| Sync unit   | `integration.sync_units`               | One row per (integration, channel, sync). An integration owns channels × syncs units. Unique on `(integrationId, channelId, syncName)`.                                 |
+| Concept     | Where                                          | What it is                                                                                                                                                                                                                |
+| ----------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Destination | `public.integrations`                          | One live row per (platform, subproject segment). Every activity lands on one.                                                                                                                                             |
+| Credential  | `getCredential(qx, integrationId, channelId?)` | Who we are at the provider. Resolved per platform, identical for every integration of that platform unless the provider issues per-install credentials. Octolens picks the key by the unit's channel (one per workspace). |
+| Channel     | `sync_units.channelId` / `channelName`         | The smallest scope the provider API can filter by (repo, template, board, …). `channelId` is the provider's stable id; `channelName` is the human-readable name or URL.                                                   |
+| Sync        | `Manifest.syncs[]`                             | One kind of data pulled from a channel (issues, comments, badges, …), with its own cadence and watermark.                                                                                                                 |
+| Sync unit   | `integration.sync_units`                       | One row per (integration, channel, sync). An integration owns channels × syncs units. Unique on `(integrationId, channelId, syncName)`.                                                                                   |
 
 **The channel is the mapping.** A record goes to the integration and segment of the unit that fetched it. Onboarding a channel under an integration _is_ mapping it to that segment; there is nothing else to keep in step.
 

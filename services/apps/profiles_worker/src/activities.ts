@@ -43,6 +43,7 @@ import {
 } from './activities/organization/organizationUpdate'
 import {
   getOrganizationProjectMatchEvidence,
+  getOrganizationProjectMatchEvidenceFromReplica,
   getOrganizationProjectMatchesToAnalyze,
   recordOrganizationProjectMatchRecommendation,
 } from './activities/organization/projectMatchAnalysis'
@@ -58,6 +59,7 @@ export {
   createFakeOrganizationSuggestion,
   getOrganizationProjectMatchesToAnalyze,
   getOrganizationProjectMatchEvidence,
+  getOrganizationProjectMatchEvidenceFromReplica,
   recordOrganizationProjectMatchRecommendation,
   // Member aggregates
   getSegmentHierarchy,

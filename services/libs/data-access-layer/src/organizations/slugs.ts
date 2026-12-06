@@ -6,7 +6,6 @@ export interface IOrganizationSlug {
   isCanonical: boolean
 }
 
-// Must stay identical to organizations_populate_slug.pipe, or existing Insights URLs change.
 export function toBaseSlug(displayName: string | null | undefined, organizationId: string): string {
   const slug = (displayName ?? '')
     .toLowerCase()
@@ -259,12 +258,14 @@ export async function restoreAfterUnmerge(
   survivorOrganizationId: string,
   oldOrganizationId: string,
   restoredOrganizationId: string,
+  mergedAt: Date | string,
 ): Promise<number> {
   return qx.tx(async (tx) => {
-    const params = { survivorOrganizationId, oldOrganizationId, restoredOrganizationId }
+    const params = { survivorOrganizationId, oldOrganizationId, restoredOrganizationId, mergedAt }
     // An unmerge can overlap the merge workflow moving the same slugs: one of them waits.
     await lockOrganizationSlugs(tx, oldOrganizationId)
     await lockOrganizationSlugs(tx, restoredOrganizationId)
+    await lockOrganizationSlugs(tx, survivorOrganizationId)
 
     // The assigner may already have given the restored organization a fresh canonical slug.
     await tx.result(
@@ -315,6 +316,73 @@ export async function restoreAfterUnmerge(
       params,
     )
 
-    return fromSurvivor + fromOldId
+    const fromName = fromSurvivor + fromOldId === 0 ? await handBackNameSlugs(tx, params) : 0
+
+    return fromSurvivor + fromOldId + fromName
   })
+}
+
+// A merge before the hook where the survivor took the merged organization's name left the slugs of
+// that name with the survivor: the seed or a later rename created them after the merge.
+async function handBackNameSlugs(
+  tx: QueryExecutor,
+  params: {
+    survivorOrganizationId: string
+    restoredOrganizationId: string
+    mergedAt: Date | string
+  },
+): Promise<number> {
+  const names = await tx.select(
+    `SELECT id, "displayName" FROM organizations WHERE id IN ($(survivorOrganizationId), $(restoredOrganizationId))`,
+    params,
+  )
+  const nameOf = (id: string) => names.find((n) => n.id === id)?.displayName ?? null
+  const baseSlug = toBaseSlug(nameOf(params.restoredOrganizationId), params.restoredOrganizationId)
+  if (
+    toBaseSlug(nameOf(params.survivorOrganizationId), params.survivorOrganizationId) === baseSlug
+  ) {
+    return 0
+  }
+
+  const nameParams = { ...params, baseSlug, suffixPattern: `^${baseSlug}--[0-9]+$` }
+  const moved = await tx.result(
+    `
+    UPDATE "organizationSlugs"
+    SET "organizationId" = $(restoredOrganizationId), "updatedAt" = ${RESTORED_AT}
+    WHERE "organizationId" = $(survivorOrganizationId)
+      AND "mergedFromOrganizationId" IS NULL
+      AND "createdAt" > $(mergedAt)
+      AND (slug = $(baseSlug) OR slug ~ $(suffixPattern))
+      AND NOT EXISTS (
+        SELECT 1 FROM "organizationSlugs" WHERE "organizationId" = $(restoredOrganizationId)
+      )
+    `,
+    nameParams,
+  )
+
+  // Not promoteOwnSlug: its now() is older than RESTORED_AT, so Tinybird would keep the alias row.
+  if (moved > 0) {
+    await tx.result(
+      `
+      UPDATE "organizationSlugs"
+      SET "isCanonical" = TRUE, "updatedAt" = ${RESTORED_AT}
+      WHERE slug = (
+        SELECT slug
+        FROM "organizationSlugs"
+        WHERE "organizationId" = $(restoredOrganizationId)
+          AND (slug = $(baseSlug) OR slug ~ $(suffixPattern))
+        ORDER BY slug = $(baseSlug) DESC, length(slug), slug
+        LIMIT 1
+      )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "organizationSlugs"
+          WHERE "organizationId" = $(restoredOrganizationId) AND "isCanonical"
+        )
+      `,
+      nameParams,
+    )
+  }
+
+  return moved
 }
