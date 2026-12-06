@@ -92,7 +92,7 @@ This document explains the **Lambda Architecture** implementation used in our Ti
     What it does:
     ├─ Enriches: country codes, org names, gitChangedLines, buckets
     ├─ Does NOT filter: includes ALL activities (bots, disabled repos, etc.)
-    ├─ Attaches snapshot IDs to rows: toStartOfInterval(updatedAt, 1 hour) + 1 hour
+    ├─ Attaches snapshot IDs to rows: toStartOfInterval(updatedAt, 1 day) + 1 day
     └─ Runs: Immediately on new data
 
 
@@ -102,7 +102,7 @@ This document explains the **Lambda Architecture** implementation used in our Ti
     │  _snapshot_MV_ds                       │
     └────────────────────────────────────────┘
                      ↓
-    • TYPE: ReplacingMergeTree
+    • TYPE: ReplacingMergeTree, version updatedAt (merges keep the newest updatedAt per key)
     • Partitioned by: toYYYYMM(snapshotId)
     • TTL: snapshotId + 7 days
     • Purpose: Temporary real-time enriched snapshots
