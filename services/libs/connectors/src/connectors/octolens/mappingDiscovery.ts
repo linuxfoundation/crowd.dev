@@ -151,7 +151,9 @@ export async function runMappingDiscovery(
     deactivated = await ctx.reconcileMappings(mappings)
   }
 
-  if (complete) {
+  // Without a write, the previous mappings stay active, so this run cannot say what is mapped.
+  const saved = complete && mappings.length > 0
+  if (saved) {
     ctx.log.info(
       {
         webhookSlugs: webhookSlugs.size,
@@ -164,7 +166,7 @@ export async function runMappingDiscovery(
   } else {
     ctx.log.warn(
       { webhookSlugs: webhookSlugs.size, unresolvedSlugs },
-      'octolens discovery coverage unknown: incomplete snapshot, nothing was saved',
+      'octolens discovery coverage unknown: no mappings were saved this run',
     )
   }
 
@@ -185,6 +187,6 @@ export async function runMappingDiscovery(
     mappings: mappings.length,
     deactivated,
     webhookSlugs: webhookSlugs.size,
-    mappedSlugs: complete ? mappedSlugs.size : undefined,
+    mappedSlugs: saved ? mappedSlugs.size : undefined,
   }
 }
