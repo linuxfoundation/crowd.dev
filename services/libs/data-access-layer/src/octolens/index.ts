@@ -492,9 +492,12 @@ export async function restartOctolensKeywordBackfills(
           WHERE NOT (e.entry->'keywordId' IN (SELECT to_jsonb(id) FROM unnest($(keywordIds)::int[]) AS id))
         ),
         '[]'::jsonb
-      ) || (
-        SELECT jsonb_agg(jsonb_build_object('keywordId', k.id, 'cursor', NULL) ORDER BY k.ord)
-        FROM unnest($(keywordIds)::int[]) WITH ORDINALITY AS k(id, ord)
+      ) || COALESCE(
+        (
+          SELECT jsonb_agg(jsonb_build_object('keywordId', k.id, 'cursor', NULL) ORDER BY k.ord)
+          FROM unnest($(keywordIds)::int[]) WITH ORDINALITY AS k(id, ord)
+        ),
+        '[]'::jsonb
       )
     )`,
     { keywordIds: [...new Set(keywordIds)] },

@@ -230,6 +230,15 @@ describe('restartOctolensKeywordBackfills', () => {
     expect(await readWatermark(qx, unitId)).toEqual({ backfill: [{ keywordId: 5, cursor: null }] })
   })
 
+  test('keeps the watermark when no keywords are given', async ({ qx }) => {
+    const anchorId = await createAnchorIntegration(qx)
+    const unitId = await createMentionPollUnit(qx, anchorId, { watermark: MID_CYCLE })
+
+    await restartOctolensKeywordBackfills(qx, unitId, [])
+
+    expect(await readWatermark(qx, unitId)).toEqual(MID_CYCLE)
+  })
+
   test('refuses and writes nothing while the unit is claimed', async ({ qx }) => {
     const anchorId = await createAnchorIntegration(qx)
     const unitId = await createMentionPollUnit(qx, anchorId, { locked: true, watermark: MID_CYCLE })
