@@ -72,9 +72,9 @@ function listSection(title: string, items: string[]): SlackMessageSection {
 
 const job: IJobDefinition = {
   name: 'tinybird-health-reporting',
-  // cron_service runs jobs on Europe/Berlin time (main.ts); 15:00 Berlin trails the last daily copy
-  // (12:44 UTC) year-round, since monitoring_copy_pipe_executions only sees runs since 00:00 UTC.
-  cronTime: IS_DEV_ENV ? CronTime.every(15).minutes() : CronTime.everyDayAt(15, 0),
+  // Berlin time (main.ts): 18:00 trails the last daily copy (12:44 UTC, up to 2 h) year-round, and
+  // monitoring_copy_pipe_executions only sees runs started since 00:00 UTC.
+  cronTime: IS_DEV_ENV ? CronTime.every(15).minutes() : CronTime.everyDayAt(18, 0),
   timeout: 5 * 60,
   enabled: async () => IS_PROD_ENV && Boolean(process.env.CROWD_TINYBIRD_ACTIVITIES_TOKEN),
   process: async (ctx) => {
@@ -107,6 +107,8 @@ const job: IJobDefinition = {
     const failedPipes = pipesWithStatus('error')
     const rejectedPipes = pipesWithStatus('queued')
     const cancelledPipes = pipesWithStatus('cancelled')
+    const workingPipes = pipesWithStatus('working')
+    const noCopyRuns = latestStatus.length === 0
 
     const staleBuckets = freshness.data.filter(
       (row) =>
@@ -122,16 +124,23 @@ const job: IJobDefinition = {
       rejectedPipes.length > 0 ||
       cancelledPipes.length > 0 ||
       staleBuckets.length > 0 ||
-      missingBuckets
+      missingBuckets ||
+      noCopyRuns
 
     const sections: SlackMessageSection[] = [
       {
         title: unhealthy ? 'Tinybird Health Summary' : 'Tinybird Health Summary - all healthy',
         text: [
           `🔁 Copy pipes run today (UTC): *${latestStatus.length}*`,
+          ...(noCopyRuns
+            ? [
+                '⚠️ No copy pipe runs since 00:00 UTC: copies stalled or the monitoring endpoint is broken',
+              ]
+            : []),
           `❌ Latest run failed: *${failedPipes.length}*`,
           `⏳ Latest run rejected by the copy job limit: *${rejectedPipes.length}*`,
           `🛑 Latest run cancelled: *${cancelledPipes.length}*`,
+          `🏃 Still running at report time: *${workingPipes.length}*`,
           `🪣 Stale served buckets: *${staleBuckets.length}* of ${freshness.data.length}`,
           ...(missingBuckets
             ? [`⚠️ Expected ${EXPECTED_BUCKETS} served buckets, got *${freshness.data.length}*`]
