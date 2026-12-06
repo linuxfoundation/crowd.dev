@@ -14,7 +14,8 @@ export interface IUpsertOctolensKeywordMapping {
   keyword: string
 }
 
-// lastSeenAt moves on every call so gaps in discovery show up; updatedAt only on a real change.
+// lastSeenAt moves on every call; updatedAt only on a real change. A mapping that is new,
+// reactivated or moved clears backfillQueuedAt, so discovery queues that keyword's history.
 export async function upsertOctolensKeywordMapping(
   qx: QueryExecutor,
   data: IUpsertOctolensKeywordMapping,
@@ -27,6 +28,12 @@ export async function upsertOctolensKeywordMapping(
       ON CONFLICT (workspace, "integrationId", "keywordId") DO UPDATE
       SET "segmentId" = EXCLUDED."segmentId",
           keyword = EXCLUDED.keyword,
+          "backfillQueuedAt" = CASE
+            WHEN m."segmentId" IS DISTINCT FROM EXCLUDED."segmentId"
+              OR m."deactivatedAt" IS NOT NULL
+            THEN NULL
+            ELSE m."backfillQueuedAt"
+          END,
           "deactivatedAt" = NULL,
           "lastSeenAt" = now(),
           "updatedAt" = CASE
@@ -285,6 +292,60 @@ export async function reconcileOctolensKeywordMappings(
   })
 }
 
+export async function listOctolensKeywordsAwaitingBackfill(
+  qx: QueryExecutor,
+  workspace: string,
+): Promise<number[]> {
+  const rows: { keywordId: number }[] = await qx.select(
+    `
+      SELECT DISTINCT m."keywordId"
+      FROM integration."octolensKeywordMappings" m
+      JOIN public.integrations i ON i.id = m."integrationId"
+      WHERE m.workspace = $(workspace)
+        AND m."deactivatedAt" IS NULL
+        AND m."backfillQueuedAt" IS NULL
+        AND i.platform = $(platform)
+        AND i."deletedAt" IS NULL
+        AND i."segmentId" IS NOT NULL
+        AND ${OWNS_NO_ACTIVE_SYNC_UNITS}
+      ORDER BY m."keywordId"
+    `,
+    { workspace, platform: PlatformType.OCTOLENS },
+  )
+  return rows.map((r) => r.keywordId)
+}
+
+// Held for the queueing transaction, so an overlapping discovery attempt re-reads after this one.
+export async function lockOctolensKeywordBackfillQueue(
+  tx: QueryExecutor,
+  workspace: string,
+): Promise<void> {
+  await tx.select(`SELECT pg_advisory_xact_lock(hashtextextended($(key), 0))`, {
+    key: `octolensKeywordBackfill:${workspace}`,
+  })
+}
+
+export async function markOctolensKeywordsBackfillQueued(
+  qx: QueryExecutor,
+  workspace: string,
+  keywordIds: number[],
+): Promise<number> {
+  if (keywordIds.length === 0) {
+    return 0
+  }
+  return qx.result(
+    `
+      UPDATE integration."octolensKeywordMappings"
+      SET "backfillQueuedAt" = now()
+      WHERE workspace = $(workspace)
+        AND "keywordId" = ANY($(keywordIds)::int[])
+        AND "deactivatedAt" IS NULL
+        AND "backfillQueuedAt" IS NULL
+    `,
+    { workspace, keywordIds },
+  )
+}
+
 const MENTION_POLL_SYNC_NAME = 'mentionPoll'
 
 export interface IOctolensMentionPollUnit {
@@ -403,6 +464,38 @@ export async function queueOctolensKeywordBackfills(
               -- The poll drops entries whose cursor is missing or not a string, so they don't count.
               AND jsonb_typeof(e->'cursor') IN ('null', 'string')
           )
+        ),
+        '[]'::jsonb
+      )
+    )`,
+    { keywordIds: [...new Set(keywordIds)] },
+  )
+}
+
+// Unlike the manual queue, a pending entry for the keyword is replaced, not kept: after a move its
+// cursor points past pages already sent to the old project, so the history restarts from the start.
+export async function restartOctolensKeywordBackfills(
+  qx: QueryExecutor,
+  unitId: string,
+  keywordIds: number[],
+): Promise<IOctolensMentionPollWriteResult> {
+  return updateIdleMentionPollWatermark(
+    qx,
+    unitId,
+    `jsonb_set(
+      ${STORED_WATERMARK},
+      '{backfill}',
+      COALESCE(
+        (
+          SELECT jsonb_agg(e.entry ORDER BY e.ord)
+          FROM jsonb_array_elements(${STORED_BACKFILL}) WITH ORDINALITY AS e(entry, ord)
+          WHERE NOT (e.entry->'keywordId' IN (SELECT to_jsonb(id) FROM unnest($(keywordIds)::int[]) AS id))
+        ),
+        '[]'::jsonb
+      ) || COALESCE(
+        (
+          SELECT jsonb_agg(jsonb_build_object('keywordId', k.id, 'cursor', NULL) ORDER BY k.ord)
+          FROM unnest($(keywordIds)::int[]) WITH ORDINALITY AS k(id, ord)
         ),
         '[]'::jsonb
       )

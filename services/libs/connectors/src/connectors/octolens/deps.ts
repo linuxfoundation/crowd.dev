@@ -1,3 +1,5 @@
+import { findActivityRelationChannels } from '@crowd/data-access-layer/src/activityRelations'
+import type { IActivityRelationChannelKey } from '@crowd/data-access-layer/src/activityRelations'
 import {
   InsightsProjectField,
   queryInsightsProjects,
@@ -19,6 +21,18 @@ export interface OctolensDeps {
   resolveKeywordTarget(keywordId: number): Promise<OctolensKeywordTarget | null>
   // False until the workspace's first discovery has written mappings.
   hasMappings(): Promise<boolean>
+  // Channels already stored for these activity keys, oldest first per key.
+  findStoredChannels(keys: IActivityRelationChannelKey[]): Promise<Map<string, (string | null)[]>>
+}
+
+export function storedChannelKey(key: IActivityRelationChannelKey): string {
+  return [
+    key.segmentId,
+    key.platform,
+    key.type,
+    key.sourceId,
+    new Date(key.timestamp).toISOString(),
+  ].join('|')
 }
 
 // Activities only land on subproject segments, so a slug resolving to anything else is unusable.
@@ -64,6 +78,14 @@ export function createOctolensDeps({ qx, channelId }: DepsFactoryInput): Octolen
     },
     async hasMappings() {
       return (await loadTargets()).size > 0
+    },
+    async findStoredChannels(keys) {
+      const channels = new Map<string, (string | null)[]>()
+      for (const row of await findActivityRelationChannels(qx, keys)) {
+        const key = storedChannelKey(row)
+        channels.set(key, [...(channels.get(key) ?? []), row.channel])
+      }
+      return channels
     },
   }
 }
