@@ -12,6 +12,8 @@ DESCRIPTION >
     The snapshot reads take one granule; the yesterday check stops at its first match, so only a bucket with no rows for
     yesterday scans its whole `updatedAt` column.
 
+TOKEN "CM-activities-token" READ
+
 TAGS "Monitoring"
 
 NODE bucket_freshness
