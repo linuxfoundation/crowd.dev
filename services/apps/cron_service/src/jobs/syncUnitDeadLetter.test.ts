@@ -123,6 +123,25 @@ describe('runSyncUnitDeadLetterCheck', () => {
     expect(text(sent[1])).toContain('(`u21`)')
   })
 
+  it('marks only the units that fit the size cap, so the rest are named on the next run', async () => {
+    const units = Array.from({ length: 10 }, (_, i) =>
+      unit(`u${i}`, { channelName: `${'c'.repeat(400)}${i}`, lastErrorMessage: 'e'.repeat(300) }),
+    )
+    const { deps, sent, store } = setup(units)
+
+    const first = await runSyncUnitDeadLetterCheck(deps)
+    expect(first.alerted).toBeGreaterThan(0)
+    expect(first.alerted).toBeLessThan(10)
+    expect(text(sent[0])).toContain(`… and ${10 - first.alerted} more`)
+    units.forEach((u, i) =>
+      expect(store.has(`${ALERTED_KEY_PREFIX}${u.id}`)).toBe(i < first.alerted),
+    )
+
+    const second = await runSyncUnitDeadLetterCheck(deps)
+    expect(second.alerted).toBeGreaterThan(0)
+    expect(text(sent[1])).toContain(`(\`u${first.alerted}\`)`)
+  })
+
   it('keeps no state when the alert fails to send', async () => {
     const { deps, store, log } = setup([unit('u1')], { sendSucceeds: false })
 
