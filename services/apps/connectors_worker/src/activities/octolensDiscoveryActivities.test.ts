@@ -256,7 +256,21 @@ describe('discoverOctolensWorkspace', () => {
     await discoverOctolensWorkspace('anchor', 'cncf')
 
     expect(mocks.lockOctolensKeywordBackfillQueue).toHaveBeenCalledWith(expect.anything(), 'cncf')
+    expect(mocks.lockOctolensKeywordBackfillQueue.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.listOctolensKeywordsAwaitingBackfill.mock.invocationCallOrder[1],
+    )
     expect(mocks.restartOctolensKeywordBackfills).not.toHaveBeenCalled()
+    expect(mocks.markOctolensKeywordsBackfillQueued).not.toHaveBeenCalled()
+  })
+
+  it('still reports the reconcile when queueing fails, so the run cleanup goes ahead', async () => {
+    mocks.listOctolensMentionPollUnits.mockResolvedValue(UNITS)
+    mocks.listOctolensKeywordsAwaitingBackfill.mockResolvedValue([11])
+    mocks.restartOctolensKeywordBackfills.mockRejectedValue(new Error('db down'))
+
+    const result = await discoverOctolensWorkspace('anchor', 'cncf')
+
+    expect(result.reconciled).toBe(true)
     expect(mocks.markOctolensKeywordsBackfillQueued).not.toHaveBeenCalled()
   })
 

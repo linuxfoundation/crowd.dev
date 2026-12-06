@@ -228,8 +228,13 @@ export async function discoverOctolensWorkspace(
   }
 
   // An incomplete snapshot reconciles nothing, so its routing may be stale: queue only after a write.
+  // A failure leaves the keywords unmarked for the next run and must not hold up the run's cleanup.
   if (reconciled) {
-    await queueKeywordBackfills(qx, anchorId, workspace)
+    try {
+      await queueKeywordBackfills(qx, anchorId, workspace)
+    } catch (err) {
+      svc.log.error({ err, workspace }, 'octolens discovery: failed to queue keyword backfills')
+    }
   }
 
   return { workspace, ...result, reconciled }
