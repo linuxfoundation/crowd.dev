@@ -272,12 +272,12 @@ describe('runMappingDiscovery', () => {
     expect(deactivateCalls).toEqual([])
   })
 
-  it('logs webhook slugs that get no cdp mapping, with the unresolved ones apart', async () => {
+  it('logs webhook slugs that get no cdp mapping, resolving slugs no keyword reaches too', async () => {
     givenOctolens(
       [
         notification(),
         notification({ id: 2, feedId: 20, destinations: [webhook('k8s')] }),
-        notification({ id: 3, feedId: 30, destinations: [webhook('valkey')] }),
+        notification({ id: 3, feedId: 30, destinations: [webhook('retired')] }),
         notification({ id: 4, feedId: 10, enabled: false, destinations: [webhook('paused')] }),
       ],
       [
@@ -296,9 +296,30 @@ describe('runMappingDiscovery', () => {
       {
         webhookSlugs: 3,
         mappedSlugs: 1,
-        unmappedSlugs: ['k8s', 'valkey'],
-        unresolvedSlugs: ['k8s'],
+        unmappedSlugs: ['k8s', 'retired'],
+        unresolvedSlugs: ['k8s', 'retired'],
       },
+      'octolens discovery coverage: insights webhook slugs without a cdp mapping',
+    )
+  })
+
+  it('reports coverage as unknown when the snapshot is incomplete', async () => {
+    givenOctolens(
+      [notification(), notification({ id: 2, feedId: 99, destinations: [webhook('k8s')] })],
+      [keywordFeed(10, '1')],
+      [keyword(1)],
+    )
+    const { ctx, log } = makeCtx()
+
+    const outcome = await runMappingDiscovery(ctx)
+
+    expect(outcome).toMatchObject({ complete: false, webhookSlugs: 2, mappedSlugs: undefined })
+    expect(log.warn).toHaveBeenCalledWith(
+      { webhookSlugs: 2, unresolvedSlugs: ['k8s'] },
+      'octolens discovery coverage unknown: incomplete snapshot, nothing was saved',
+    )
+    expect(log.info).not.toHaveBeenCalledWith(
+      expect.anything(),
       'octolens discovery coverage: insights webhook slugs without a cdp mapping',
     )
   })

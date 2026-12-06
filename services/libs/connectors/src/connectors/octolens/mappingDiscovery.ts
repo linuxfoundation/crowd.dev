@@ -20,7 +20,6 @@ export interface OctolensMappingDiscoveryResult {
   complete: boolean
   mappings: number
   deactivated: number
-  // Insights webhook slugs of enabled notifications, and how many of them got a CDP mapping.
   webhookSlugs?: number
   mappedSlugs?: number
 }
@@ -124,22 +123,13 @@ export async function runMappingDiscovery(
     mappedSlugs.add(slug)
   }
 
-  // Coverage: Insights receives this workspace's webhooks for every slug here, but CDP only
-  // ingests mentions of the mapped ones.
-  const unresolvedSlugs = [...segmentBySlug]
-    .filter(([, segmentId]) => !segmentId)
-    .map(([slug]) => slug)
-    .sort()
+  for (const slug of webhookSlugs) {
+    if (!segmentBySlug.has(slug)) {
+      segmentBySlug.set(slug, await ctx.resolveProjectSegmentId(slug))
+    }
+  }
+  const unresolvedSlugs = [...webhookSlugs].filter((slug) => !segmentBySlug.get(slug)).sort()
   const unmappedSlugs = [...webhookSlugs].filter((slug) => !mappedSlugs.has(slug)).sort()
-  ctx.log.info(
-    {
-      webhookSlugs: webhookSlugs.size,
-      mappedSlugs: webhookSlugs.size - unmappedSlugs.length,
-      unmappedSlugs,
-      unresolvedSlugs,
-    },
-    'octolens discovery coverage: insights webhook slugs without a cdp mapping',
-  )
 
   const unreachedKeywords = [...keywords.values()]
     .filter((keyword) => !slugsByKeyword.has(keyword.id))
@@ -161,6 +151,23 @@ export async function runMappingDiscovery(
     deactivated = await ctx.reconcileMappings(mappings)
   }
 
+  if (complete) {
+    ctx.log.info(
+      {
+        webhookSlugs: webhookSlugs.size,
+        mappedSlugs: mappedSlugs.size,
+        unmappedSlugs,
+        unresolvedSlugs,
+      },
+      'octolens discovery coverage: insights webhook slugs without a cdp mapping',
+    )
+  } else {
+    ctx.log.warn(
+      { webhookSlugs: webhookSlugs.size, unresolvedSlugs },
+      'octolens discovery coverage unknown: incomplete snapshot, nothing was saved',
+    )
+  }
+
   ctx.log.info(
     {
       notifications: notifications.length,
@@ -178,6 +185,6 @@ export async function runMappingDiscovery(
     mappings: mappings.length,
     deactivated,
     webhookSlugs: webhookSlugs.size,
-    mappedSlugs: webhookSlugs.size - unmappedSlugs.length,
+    mappedSlugs: complete ? mappedSlugs.size : undefined,
   }
 }
