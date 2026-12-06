@@ -676,7 +676,6 @@ export interface IDeadLetteredSyncUnit {
   segmentSlug: string | null
 }
 
-// Dead-lettered units of live integrations; nothing retries them until someone acts.
 export async function listDeadLetteredSyncUnits(
   qx: QueryExecutor,
 ): Promise<IDeadLetteredSyncUnit[]> {
