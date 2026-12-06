@@ -77,8 +77,9 @@ describe('runSyncUnitDeadLetterCheck', () => {
     expect(sent[0].persona).toBe(SlackPersona.WARNING_PROPAGATOR)
     expect(sent[0].title).toBe('1 connector sync unit dead-lettered')
     expect(text(sent[0])).toContain(
-      '• `octolens` `mentionPoll` on `cncf`, no segment, 5 failures, provider.auth: `octolens mentions request failed`',
+      '• `octolens` `mentionPoll` on `cncf` (`u1`), no segment, 5 failures, provider.auth: `octolens mentions request failed`',
     )
+    expect(text(sent[0])).toContain('"consecutiveFailures" = 0')
     expect(store.get(`${ALERTED_KEY_PREFIX}u1`)).toBe(DEAD_AT.toISOString())
     expect(ttls.get(`${ALERTED_KEY_PREFIX}u1`)).toBe(7 * 24 * 60 * 60)
 
@@ -106,6 +107,20 @@ describe('runSyncUnitDeadLetterCheck', () => {
     expect(text(sent[0])).toContain('(2 dead-lettered in total)')
     expect(text(sent[0])).toContain('`octolens`')
     expect(text(sent[0])).not.toContain('`Kubernetes`')
+  })
+
+  it('marks only the listed units, so units past the cap are named on the next run', async () => {
+    const units = Array.from({ length: 22 }, (_, i) => unit(`u${i}`))
+    const { deps, sent, store } = setup(units)
+
+    expect(await runSyncUnitDeadLetterCheck(deps)).toMatchObject({ deadLettered: 22, alerted: 20 })
+    expect(text(sent[0])).toContain('… and 2 more')
+    expect(store.has(`${ALERTED_KEY_PREFIX}u19`)).toBe(true)
+    expect(store.has(`${ALERTED_KEY_PREFIX}u20`)).toBe(false)
+
+    expect(await runSyncUnitDeadLetterCheck(deps)).toMatchObject({ alerted: 2 })
+    expect(text(sent[1])).toContain('(`u20`)')
+    expect(text(sent[1])).toContain('(`u21`)')
   })
 
   it('keeps no state when the alert fails to send', async () => {

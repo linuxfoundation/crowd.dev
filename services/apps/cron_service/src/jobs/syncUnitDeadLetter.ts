@@ -2,10 +2,9 @@ import type { IDeadLetteredSyncUnit } from '@crowd/data-access-layer/src/connect
 import { Logger } from '@crowd/logging'
 import { SlackMessageSection, SlackPersona } from '@crowd/slack'
 
-import { MAX_SECTION_CHARS, capLines, formatName } from './octolensMappingHealth'
+import { MAX_SECTION_CHARS, capLines, countFittingLines, formatName } from './octolensMappingHealth'
 
 const MAX_LISTED_UNITS = 20
-// A unit still dead after this long is listed again, as a reminder.
 const REMINDER_DAYS = 7
 const MAX_ERROR_LENGTH = 160
 
@@ -45,13 +44,25 @@ function formatUnit(unit: IDeadLetteredSyncUnit): string {
     ? `: ${formatName(unit.lastErrorMessage.slice(0, MAX_ERROR_LENGTH))}`
     : ''
   return (
-    `• ${formatName(unit.platform)} ${formatName(unit.syncName)} on ${formatName(unit.channelName)}, ` +
+    `• ${formatName(unit.platform)} ${formatName(unit.syncName)} on ${formatName(unit.channelName)} ` +
+    `(\`${unit.id}\`), ` +
     `${where}, ${unit.consecutiveFailures} failures, ${unit.lastErrorClass ?? 'unknown'}${error}`
   )
 }
 
-function buildAlert(fresh: IDeadLetteredSyncUnit[], total: number): ISyncUnitDeadLetterAlert {
-  return {
+const REVIVE_SQL =
+  `UPDATE integration.sync_units SET status = 'active', "consecutiveFailures" = 0, ` +
+  `"lastErrorClass" = NULL, "lastErrorMessage" = NULL, "nextRunAt" = now(), "lockedAt" = NULL, ` +
+  `"updatedAt" = now() WHERE id = '<unit id>' AND status = 'dead_letter'`
+
+// Only the listed units count as alerted, so units cut by the line or size cap are named next run.
+function buildAlert(
+  fresh: IDeadLetteredSyncUnit[],
+  total: number,
+): { alert: ISyncUnitDeadLetterAlert; listed: number } {
+  const lines = fresh.map(formatUnit)
+  const listed = countFittingLines(lines, MAX_LISTED_UNITS, MAX_SECTION_CHARS)
+  const alert: ISyncUnitDeadLetterAlert = {
     persona: SlackPersona.WARNING_PROPAGATOR,
     title: `${fresh.length} connector sync unit${fresh.length === 1 ? '' : 's'} dead-lettered`,
     sections: [
@@ -60,17 +71,19 @@ function buildAlert(fresh: IDeadLetteredSyncUnit[], total: number): ISyncUnitDea
         text: [
           'These sync units failed too often in a row and stopped running; nothing retries them ' +
             `until someone acts (${total} dead-lettered in total).`,
-          'Fix the cause (usually a rejected or missing credential), then set the unit back to ' +
-            '`active` in `integration.sync_units`. Octolens discovery revives its own units by ' +
-            'itself once the workspace key works again.',
+          'Fix the cause (usually a rejected or missing credential), then revive the unit with its ' +
+            'failure count reset, or the next failure dead-letters it again:',
+          `\`${REVIVE_SQL}\``,
+          'Octolens discovery revives its own units by itself once the workspace key works again.',
         ].join('\n'),
       },
       {
         title: 'Units',
-        text: capLines(fresh.map(formatUnit), MAX_LISTED_UNITS, MAX_SECTION_CHARS),
+        text: capLines(lines, MAX_LISTED_UNITS, MAX_SECTION_CHARS),
       },
     ],
   }
+  return { alert, listed }
 }
 
 export async function runSyncUnitDeadLetterCheck(
@@ -89,19 +102,20 @@ export async function runSyncUnitDeadLetterCheck(
     return result
   }
 
-  if (!(await deps.sendAlert(buildAlert(fresh, units.length)))) {
+  const { alert, listed } = buildAlert(fresh, units.length)
+  if (!(await deps.sendAlert(alert))) {
     deps.log.warn(
       { units: fresh.length },
       'sync unit dead-letter alert failed to send, retrying next run',
     )
     return { ...result, failed: true }
   }
-  for (const unit of fresh) {
+  for (const unit of fresh.slice(0, listed)) {
     await deps.setKey(
       `${ALERTED_KEY_PREFIX}${unit.id}`,
       episodeOf(unit),
       REMINDER_DAYS * 24 * 60 * 60,
     )
   }
-  return { ...result, alerted: fresh.length }
+  return { ...result, alerted: listed }
 }

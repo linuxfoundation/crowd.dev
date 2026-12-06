@@ -145,17 +145,22 @@ function buildStaleAlert(
 
 // Capped because @crowd/slack silently prunes oversized messages while still reporting
 // success, which would move the cursor past deactivations nobody saw.
-export function capLines(lines: string[], maxLines: number, maxChars: number): string {
+export function countFittingLines(lines: string[], maxLines: number, maxChars: number): number {
   const budget = maxChars - OVERFLOW_NOTE_RESERVE
-  const kept: string[] = []
+  let kept = 0
   let length = 0
   for (const line of lines) {
-    if (kept.length === maxLines || length + line.length + 1 > budget) {
+    if (kept === maxLines || length + line.length + 1 > budget) {
       break
     }
-    kept.push(line)
+    kept += 1
     length += line.length + 1
   }
+  return kept
+}
+
+export function capLines(lines: string[], maxLines: number, maxChars: number): string {
+  const kept = lines.slice(0, countFittingLines(lines, maxLines, maxChars))
   const omitted = lines.length - kept.length
   return [...kept, ...(omitted > 0 ? [`… and ${omitted} more`] : [])].join('\n')
 }
