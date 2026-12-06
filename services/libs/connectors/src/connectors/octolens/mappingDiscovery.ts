@@ -20,6 +20,8 @@ export interface OctolensMappingDiscoveryResult {
   complete: boolean
   mappings: number
   deactivated: number
+  webhookSlugs?: number
+  mappedSlugs?: number
 }
 
 export async function runMappingDiscovery(
@@ -38,6 +40,7 @@ export async function runMappingDiscovery(
   let mappedFeeds = 0
   let skippedFeeds = 0
   const slugsByKeyword = new Map<number, Set<string>>()
+  const webhookSlugs = new Set<string>()
 
   for (const notification of notifications) {
     const slugs = (notification.destinations ?? [])
@@ -50,6 +53,7 @@ export async function runMappingDiscovery(
       pausedNotifications += 1
       continue
     }
+    slugs.forEach((slug) => webhookSlugs.add(slug))
 
     const feed = feeds.get(notification.feedId)
     if (!feed) {
@@ -82,6 +86,7 @@ export async function runMappingDiscovery(
   }
 
   const segmentBySlug = new Map<string, string | null>()
+  const mappedSlugs = new Set<string>()
   const mappings: OctolensKeywordMappingInput[] = []
   for (const [keywordId, slugs] of slugsByKeyword) {
     if (slugs.size > 1) {
@@ -115,7 +120,16 @@ export async function runMappingDiscovery(
     }
 
     mappings.push({ keywordId, keyword: keyword.keyword, segmentId })
+    mappedSlugs.add(slug)
   }
+
+  for (const slug of webhookSlugs) {
+    if (!segmentBySlug.has(slug)) {
+      segmentBySlug.set(slug, await ctx.resolveProjectSegmentId(slug))
+    }
+  }
+  const unresolvedSlugs = [...webhookSlugs].filter((slug) => !segmentBySlug.get(slug)).sort()
+  const unmappedSlugs = [...webhookSlugs].filter((slug) => !mappedSlugs.has(slug)).sort()
 
   const unreachedKeywords = [...keywords.values()]
     .filter((keyword) => !slugsByKeyword.has(keyword.id))
@@ -137,6 +151,25 @@ export async function runMappingDiscovery(
     deactivated = await ctx.reconcileMappings(mappings)
   }
 
+  // Without a write, the previous mappings stay active, so this run cannot say what is mapped.
+  const saved = complete && mappings.length > 0
+  if (saved) {
+    ctx.log.info(
+      {
+        webhookSlugs: webhookSlugs.size,
+        mappedSlugs: mappedSlugs.size,
+        unmappedSlugs,
+        unresolvedSlugs,
+      },
+      'octolens discovery coverage: insights webhook slugs without a cdp mapping',
+    )
+  } else {
+    ctx.log.warn(
+      { webhookSlugs: webhookSlugs.size, unresolvedSlugs },
+      'octolens discovery coverage unknown: no mappings were saved this run',
+    )
+  }
+
   ctx.log.info(
     {
       notifications: notifications.length,
@@ -149,5 +182,11 @@ export async function runMappingDiscovery(
     },
     'octolens mapping discovery complete',
   )
-  return { complete, mappings: mappings.length, deactivated }
+  return {
+    complete,
+    mappings: mappings.length,
+    deactivated,
+    webhookSlugs: webhookSlugs.size,
+    mappedSlugs: saved ? mappedSlugs.size : undefined,
+  }
 }
