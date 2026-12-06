@@ -19,8 +19,12 @@ import {
 } from '@crowd/data-access-layer/src/connectors'
 import {
   findOrCreateOctolensAnchorIntegration,
+  listOctolensKeywordsAwaitingBackfill,
+  lockOctolensKeywordBackfillQueue,
   listOctolensMentionPollUnits,
+  markOctolensKeywordsBackfillQueued,
   reconcileOctolensKeywordMappings,
+  restartOctolensKeywordBackfills,
   softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
 } from '@crowd/data-access-layer/src/octolens'
 import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
@@ -135,6 +139,64 @@ async function pauseAllMentionPolls(qx: QueryExecutor): Promise<void> {
   }
 }
 
+// New, reactivated and moved keywords get their history fetched by the workspace's own poll. The
+// watermark is only written while no run holds the unit, so a busy unit waits for the next hour.
+async function queueKeywordBackfills(
+  qx: QueryExecutor,
+  anchorId: string,
+  workspace: string,
+): Promise<void> {
+  const keywordIds = await listOctolensKeywordsAwaitingBackfill(qx, workspace)
+  if (keywordIds.length === 0) {
+    return
+  }
+
+  const unit = (await listOctolensMentionPollUnits(qx)).find(
+    (u) => u.integrationId === anchorId && u.channelId === workspace,
+  )
+  if (!unit) {
+    svc.log.warn(
+      { workspace, keywordIds },
+      'octolens discovery: no mention poll unit to backfill on',
+    )
+    return
+  }
+
+  // One transaction: the poll must never drain work that the mappings still show as unqueued. A
+  // stale attempt re-reads under the lock, so it never restarts keywords another attempt queued.
+  const { outcome, queued } = await qx.tx(async (tx) => {
+    await lockOctolensKeywordBackfillQueue(tx, workspace)
+    const pending = await listOctolensKeywordsAwaitingBackfill(tx, workspace)
+    if (pending.length === 0) {
+      return { outcome: null, queued: pending }
+    }
+    const write = await restartOctolensKeywordBackfills(tx, unit.id, pending)
+    if (write.outcome === 'applied') {
+      await markOctolensKeywordsBackfillQueued(tx, workspace, pending)
+    }
+    return { outcome: write.outcome, queued: pending }
+  })
+  if (outcome === null) {
+    return
+  }
+  if (outcome === 'applied') {
+    svc.log.info(
+      { workspace, keywordIds: queued },
+      'octolens discovery: queued keyword history backfills',
+    )
+  } else if (outcome === 'locked' || outcome === 'changed') {
+    svc.log.info(
+      { workspace, keywordIds, outcome },
+      'octolens discovery: mention poll busy, keyword backfills wait for the next run',
+    )
+  } else {
+    svc.log.warn(
+      { workspace, keywordIds, outcome, unitId: unit.id },
+      'octolens discovery: could not queue keyword backfills, the mention poll unit is not active',
+    )
+  }
+}
+
 // One activity per workspace, so one hanging or failing workspace never holds up the others.
 export async function discoverOctolensWorkspace(
   anchorId: string,
@@ -163,6 +225,16 @@ export async function discoverOctolensWorkspace(
       { anchorIntegrationId: anchorId, workspace },
       'octolens discovery: revived the dead-lettered mention poll sync unit',
     )
+  }
+
+  // An incomplete snapshot reconciles nothing, so its routing may be stale: queue only after a write.
+  // A failure leaves the keywords unmarked for the next run and must not hold up the run's cleanup.
+  if (reconciled) {
+    try {
+      await queueKeywordBackfills(qx, anchorId, workspace)
+    } catch (err) {
+      svc.log.error({ err, workspace }, 'octolens discovery: failed to queue keyword backfills')
+    }
   }
 
   return { workspace, ...result, reconciled }
