@@ -7,6 +7,8 @@ DESCRIPTION >
     This is because tinybird retries these again when possible but returns an error status. After 3 retries, if the copy pipe still gets the same limit error, we return an error state.
     Similarly, `'ok'` is mapped from the native `'done'` status for datadog color-scheme convention.
 
+TOKEN "CM-activities-token" READ
+
 TAGS "Monitoring"
 
 NODE copy_pipes_latest_executions
