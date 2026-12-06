@@ -1,5 +1,6 @@
 import { assertCredentialKind } from '../../../types'
 import type { SyncContext, SyncOutcome } from '../../../types'
+import { storedChannelKey } from '../deps'
 import type { OctolensDeps, OctolensKeywordTarget } from '../deps'
 import { mapMentionToActivity, octolensActivitySchema, toIsoTimestamp } from '../mapper'
 import type { OctolensActivity } from '../mapper'
@@ -162,6 +163,7 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
       byTarget.set(key, group)
     }
 
+    await keepStoredChannels(ctx.deps, [...byTarget.values()])
     for (const { target, activities } of byTarget.values()) {
       await ctx.emit(activities, { ...target, backfill })
     }
@@ -250,6 +252,35 @@ export async function runMentionPoll(ctx: SyncContext<OctolensDeps>): Promise<Sy
     'octolens mention poll complete',
   )
   return { complete: true }
+}
+
+// The channel is the routing keyword's text and part of the dedup key, so a re-fetched mention routed
+// by a keyword mapped since would be stored twice; it keeps the channel it was first stored with.
+async function keepStoredChannels(
+  deps: OctolensDeps,
+  groups: { target: OctolensKeywordTarget; activities: Record<string, unknown>[] }[],
+): Promise<void> {
+  const activities = groups.flatMap((group) => group.activities)
+  const keys = groups.flatMap(({ target, activities }) =>
+    activities.map((activity) => ({
+      segmentId: target.segmentId,
+      platform: String(activity.platform),
+      type: String(activity.type),
+      sourceId: String(activity.sourceId),
+      timestamp: String(activity.timestamp),
+    })),
+  )
+  if (keys.length === 0) {
+    return
+  }
+  const stored = await deps.findStoredChannels(keys)
+  activities.forEach((activity, i) => {
+    // emit rejects a null channel, so a stored null never replaces the computed one.
+    const channels = (stored.get(storedChannelKey(keys[i])) ?? []).filter((c) => c !== null)
+    if (channels.length > 0 && !channels.includes(activity.channel as string)) {
+      activity.channel = channels[0]
+    }
+  })
 }
 
 // Octolens lists a mention's keywords in keywords[]; the top-level keywordId is optional and in
