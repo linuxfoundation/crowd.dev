@@ -4,7 +4,8 @@ import * as path from 'path'
 import * as readline from 'readline'
 
 // GDPR erasure from every Tinybird datasource. Run after erase-member.ts once Kafka Connect has
-// caught up, and not 00:35-01:40 or 04:25-05:30 UTC, while the mergers and v2 aggregate copies run.
+// caught up, and not 23:05-23:40, 00:35-01:40 or 04:25-05:30 UTC, while ai_code_tracker_commits_copy,
+// the mergers and the v2 aggregate copies run.
 
 const TINYBIRD_API = 'https://api.us-west-2.aws.tinybird.co/v0'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
