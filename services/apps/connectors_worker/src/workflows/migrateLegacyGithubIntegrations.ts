@@ -19,10 +19,11 @@ const { disconnectLegacyGithubIntegration, connectGithubNangoIntegration } = pro
   typeof activities
 >({
   startToCloseTimeout: '15 minutes',
+  // A retry must not overlap a backend request that outlived its client: the activities see only committed rows.
   retry: {
-    initialInterval: '1 minute',
-    maximumAttempts: 5,
-    backoffCoefficient: 2,
+    initialInterval: '15 minutes',
+    maximumAttempts: 3,
+    backoffCoefficient: 1,
   },
 })
 

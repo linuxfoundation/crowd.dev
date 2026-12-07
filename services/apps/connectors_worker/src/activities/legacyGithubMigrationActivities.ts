@@ -3,6 +3,7 @@ import { ApplicationFailure } from '@temporalio/activity'
 import {
   type IPausedLegacyGithubIntegration,
   fetchGithubLifecycleIntegration,
+  findLegacyGithubMigrationBlockers,
   findSegmentIntegrationId,
   listPausedLegacyGithubIntegrations,
 } from '@crowd/data-access-layer/src/integrations'
@@ -25,12 +26,16 @@ import { svc } from '../main'
 const BACKEND_WRITE_TIMEOUT_MS = 10 * 60_000
 const MISSING_CONFIG = 'MissingBackendApiConfig'
 const BACKEND_REFUSED = 'BackendRefused'
+const HTTP_NOT_FOUND = 404
+const RETRYABLE_CLIENT_STATUSES = [408, 429]
 
 export type LegacyGithubMigrationSkipReason =
   | 'not_a_live_legacy_integration'
   | 'github_nango_already_connected'
   | 'no_repos'
   | 'repos_do_not_match_mapping'
+  | 'has_repos_disabled_on_insights'
+  | 'segment_without_lf_insights_project'
 
 export type IPreparedLegacyGithubMigration =
   | { status: 'ready'; segmentId: string; payload: Record<string, unknown> }
@@ -51,11 +56,25 @@ function backendApiConfig(): IBackendApiConfig {
   return config
 }
 
+function isRefusal(err: unknown): err is BackendRequestError {
+  return (
+    err instanceof BackendRequestError &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    !RETRYABLE_CLIENT_STATUSES.includes(err.status)
+  )
+}
+
+async function isDeleted(qx: QueryExecutor, integrationId: string): Promise<boolean> {
+  const integration = await fetchGithubLifecycleIntegration(qx, integrationId)
+  return !integration || integration.deletedAt !== null
+}
+
 async function failFastWhenRefused<T>(request: () => Promise<T>): Promise<T> {
   try {
     return await request()
   } catch (err) {
-    if (err instanceof BackendRequestError && err.status >= 400 && err.status < 500) {
+    if (isRefusal(err)) {
       throw ApplicationFailure.nonRetryable(err.message, BACKEND_REFUSED)
     }
     throw err
@@ -107,10 +126,22 @@ export async function prepareLegacyGithubMigration({
     return { status: 'skipped', reason: 'repos_do_not_match_mapping' }
   }
 
+  const mappedSegmentIds = [...new Set([segmentId, ...Object.values(mapping)])]
+  const blockers = await findLegacyGithubMigrationBlockers(qx, integrationId, mappedSegmentIds)
+  if (blockers.disabledRepos > 0) {
+    return { status: 'skipped', reason: 'has_repos_disabled_on_insights' }
+  }
+  if (blockers.segmentsWithoutLfProject > 0) {
+    return { status: 'skipped', reason: 'segment_without_lf_insights_project' }
+  }
+
   return {
     status: 'ready',
     segmentId,
-    payload: buildGithubIntegrationPayload({ orgs, segmentId, existingMapping: mapping }),
+    payload: {
+      ...buildGithubIntegrationPayload({ orgs, segmentId, existingMapping: mapping }),
+      skipInsightsEnrichment: true,
+    },
   }
 }
 
@@ -121,16 +152,26 @@ export async function disconnectLegacyGithubIntegration({
   integrationId: string
   segmentId: string
 }): Promise<void> {
+  const qx = writerQx()
   const config = backendApiConfig()
 
-  const integration = await fetchGithubLifecycleIntegration(writerQx(), integrationId)
-  if (!integration || integration.deletedAt !== null) {
+  if (await isDeleted(qx, integrationId)) {
     return
   }
 
-  await failFastWhenRefused(() =>
-    deleteIntegration(integrationId, segmentId, config, BACKEND_WRITE_TIMEOUT_MS),
-  )
+  await failFastWhenRefused(async () => {
+    try {
+      await deleteIntegration(integrationId, segmentId, config, BACKEND_WRITE_TIMEOUT_MS)
+    } catch (err) {
+      const alreadyDeleted =
+        err instanceof BackendRequestError &&
+        err.status === HTTP_NOT_FOUND &&
+        (await isDeleted(qx, integrationId))
+      if (!alreadyDeleted) {
+        throw err
+      }
+    }
+  })
   svc.log.info({ integrationId, segmentId }, 'legacy github integration disconnected')
 }
 

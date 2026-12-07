@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => {
     BackendRequestError,
     fetchGithubLifecycleIntegration: vi.fn(),
     findSegmentIntegrationId: vi.fn(),
+    findLegacyGithubMigrationBlockers: vi.fn(),
     listPausedLegacyGithubIntegrations: vi.fn(),
     readBackendApiConfig: vi.fn(),
     fetchGithubIntegration: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock('@crowd/data-access-layer/src/queryExecutor', () => ({ dbStoreQx: vi.fn(
 vi.mock('@crowd/data-access-layer/src/integrations', () => ({
   fetchGithubLifecycleIntegration: mocks.fetchGithubLifecycleIntegration,
   findSegmentIntegrationId: mocks.findSegmentIntegrationId,
+  findLegacyGithubMigrationBlockers: mocks.findLegacyGithubMigrationBlockers,
   listPausedLegacyGithubIntegrations: mocks.listPausedLegacyGithubIntegrations,
 }))
 vi.mock('@crowd/project-onboarding', () => ({
@@ -80,6 +82,10 @@ describe('legacy github migration activities', () => {
     mocks.readBackendApiConfig.mockReturnValue(CONFIG)
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(LEGACY)
     mocks.findSegmentIntegrationId.mockResolvedValue(null)
+    mocks.findLegacyGithubMigrationBlockers.mockResolvedValue({
+      disabledRepos: 0,
+      segmentsWithoutLfProject: 0,
+    })
     mocks.fetchGithubIntegration.mockResolvedValue({ id: LEGACY.id, orgs: ORGS })
     mocks.fetchGithubIntegrationMapping.mockResolvedValue({ [REPO_URL]: SEGMENT })
   })
@@ -91,6 +97,7 @@ describe('legacy github migration activities', () => {
         segmentId: SEGMENT,
         payload: {
           built: { orgs: ORGS, segmentId: SEGMENT, existingMapping: { [REPO_URL]: SEGMENT } },
+          skipInsightsEnrichment: true,
         },
       })
     })
@@ -128,6 +135,22 @@ describe('legacy github migration activities', () => {
             'https://github.com/dummy-org/other-repo': SEGMENT,
           }),
       ],
+      [
+        'has_repos_disabled_on_insights',
+        () =>
+          mocks.findLegacyGithubMigrationBlockers.mockResolvedValue({
+            disabledRepos: 1,
+            segmentsWithoutLfProject: 0,
+          }),
+      ],
+      [
+        'segment_without_lf_insights_project',
+        () =>
+          mocks.findLegacyGithubMigrationBlockers.mockResolvedValue({
+            disabledRepos: 0,
+            segmentsWithoutLfProject: 1,
+          }),
+      ],
     ])('skips with %s', async (reason, arrange) => {
       arrange()
 
@@ -162,9 +185,27 @@ describe('legacy github migration activities', () => {
       expect(mocks.deleteIntegration).not.toHaveBeenCalled()
     })
 
-    it('retries a backend failure but not a refusal', async () => {
-      mocks.deleteIntegration.mockRejectedValueOnce(new mocks.BackendRequestError('down', 503))
-      await expect(disconnectLegacyGithubIntegration(input)).rejects.not.toMatchObject({
+    it('succeeds when the delete answers 404 because an earlier attempt already deleted it', async () => {
+      mocks.fetchGithubLifecycleIntegration
+        .mockResolvedValueOnce(LEGACY)
+        .mockResolvedValueOnce({ ...LEGACY, deletedAt: '2026-01-01T00:00:00Z' })
+      mocks.deleteIntegration.mockRejectedValueOnce(new mocks.BackendRequestError('gone', 404))
+
+      await expect(disconnectLegacyGithubIntegration(input)).resolves.toBeUndefined()
+    })
+
+    it('retries a backend failure or a rate limit but not a refusal', async () => {
+      for (const status of [503, 429]) {
+        mocks.deleteIntegration.mockRejectedValueOnce(
+          new mocks.BackendRequestError('later', status),
+        )
+        await expect(disconnectLegacyGithubIntegration(input)).rejects.not.toMatchObject({
+          nonRetryable: true,
+        })
+      }
+
+      mocks.deleteIntegration.mockRejectedValueOnce(new mocks.BackendRequestError('gone', 404))
+      await expect(disconnectLegacyGithubIntegration(input)).rejects.toMatchObject({
         nonRetryable: true,
       })
 

@@ -762,6 +762,42 @@ export async function listPausedLegacyGithubIntegrations(
   )
 }
 
+export interface ILegacyGithubMigrationBlockers {
+  disabledRepos: number
+  segmentsWithoutLfProject: number
+}
+
+export async function findLegacyGithubMigrationBlockers(
+  qx: QueryExecutor,
+  integrationId: string,
+  segmentIds: string[],
+): Promise<ILegacyGithubMigrationBlockers> {
+  return qx.selectOne(
+    `
+    SELECT
+      (
+        SELECT count(*)
+        FROM public.repositories r
+        WHERE r."sourceIntegrationId" = $(integrationId)
+          AND r."deletedAt" IS NULL
+          AND r.enabled = false
+      )::int AS "disabledRepos",
+      (
+        SELECT count(*)
+        FROM unnest($(segmentIds)::uuid[]) AS s(id)
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM "insightsProjects" ip
+          WHERE ip."segmentId" = s.id
+            AND ip."deletedAt" IS NULL
+            AND ip."isLF" = true
+        )
+      )::int AS "segmentsWithoutLfProject"
+    `,
+    { integrationId, segmentIds },
+  )
+}
+
 export async function tryLockGithubRenames(
   qx: QueryExecutor,
   integrationId: string,
