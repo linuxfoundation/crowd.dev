@@ -34,6 +34,7 @@ export type LegacyGithubMigrationSkipReason =
   | 'github_nango_already_connected'
   | 'no_repos'
   | 'repos_do_not_match_mapping'
+  | 'maps_repos_to_another_segment'
   | 'has_repos_disabled_on_insights'
   | 'segment_without_lf_insights_project'
 
@@ -126,8 +127,11 @@ export async function prepareLegacyGithubMigration({
     return { status: 'skipped', reason: 'repos_do_not_match_mapping' }
   }
 
-  const mappedSegmentIds = [...new Set([segmentId, ...Object.values(mapping)])]
-  const blockers = await findLegacyGithubMigrationBlockers(qx, integrationId, mappedSegmentIds)
+  if (Object.values(mapping).some((mappedSegmentId) => mappedSegmentId !== segmentId)) {
+    return { status: 'skipped', reason: 'maps_repos_to_another_segment' }
+  }
+
+  const blockers = await findLegacyGithubMigrationBlockers(qx, integrationId, [segmentId])
   if (blockers.disabledRepos > 0) {
     return { status: 'skipped', reason: 'has_repos_disabled_on_insights' }
   }

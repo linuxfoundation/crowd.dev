@@ -136,6 +136,13 @@ describe('legacy github migration activities', () => {
           }),
       ],
       [
+        'maps_repos_to_another_segment',
+        () =>
+          mocks.fetchGithubIntegrationMapping.mockResolvedValue({
+            [REPO_URL]: '22222222-2222-4222-8222-222222222222',
+          }),
+      ],
+      [
         'has_repos_disabled_on_insights',
         () =>
           mocks.findLegacyGithubMigrationBlockers.mockResolvedValue({
