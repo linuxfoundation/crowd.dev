@@ -52,8 +52,7 @@ const IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]+$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 
-// 100,000 pages of 8 kB: each DELETE reads about 780 MB of the table
-const POSTGRES_PAGES_PER_BATCH = 100_000
+const POSTGRES_PAGES_PER_BATCH = 10_000
 const TINYBIRD_JOB_POLL_INTERVAL_MS = 60_000
 const TINYBIRD_JOB_TIMEOUT_MS = 6 * 60 * 60 * 1000 // 6h: bulk deletes can be slow
 
@@ -186,45 +185,60 @@ async function countPostgresPages(postgres: QueryExecutor): Promise<number> {
   return row.pages
 }
 
+interface PageRange {
+  condition: string
+  values: { fromTid: string; toTid: string }
+  fromPage: number
+  index: number
+  count: number
+}
+
 // "activityRelations" has no index on platform, type or segment, so the table is read once, one
-// page range per DELETE. The last range has no upper bound: the table can grow during the run.
+// page range per statement. The last range has no upper bound: the table can grow during the run.
+async function listPageRanges(
+  postgres: QueryExecutor,
+  pagesPerBatch = POSTGRES_PAGES_PER_BATCH,
+): Promise<PageRange[]> {
+  const pages = await countPostgresPages(postgres)
+  const count = Math.max(1, Math.ceil(pages / pagesPerBatch))
+
+  return Array.from({ length: count }, (_, index) => {
+    const fromPage = index * pagesPerBatch
+    return {
+      condition:
+        index === count - 1
+          ? `ctid >= $(fromTid)::tid`
+          : `ctid >= $(fromTid)::tid AND ctid < $(toTid)::tid`,
+      values: { fromTid: `(${fromPage},0)`, toTid: `(${fromPage + pagesPerBatch},0)` },
+      fromPage,
+      index,
+      count,
+    }
+  })
+}
+
 async function deletePostgresInChunks(
   postgres: QueryExecutor,
   filters: CleanupFilters,
-  pagesPerBatch = POSTGRES_PAGES_PER_BATCH,
 ): Promise<{ deleted: number; failedBatches: number }> {
   const { where, values } = buildPostgresFilter(filters)
-  const pages = await countPostgresPages(postgres)
-  const batches = Math.max(1, Math.ceil(pages / pagesPerBatch))
 
   let total = 0
 
-  for (let batch = 0; batch < batches; batch++) {
-    const fromPage = batch * pagesPerBatch
-    const isLast = batch === batches - 1
-    const range = isLast
-      ? `ctid >= $(fromTid)::tid`
-      : `ctid >= $(fromTid)::tid AND ctid < $(toTid)::tid`
-
+  for (const range of await listPageRanges(postgres)) {
+    const batch = `${range.index + 1}/${range.count}`
     try {
-      const deleted = await postgres.result(
-        `DELETE FROM "activityRelations" WHERE ${range} AND ${where}`,
-        {
-          ...values,
-          fromTid: `(${fromPage},0)`,
-          toTid: `(${fromPage + pagesPerBatch},0)`,
-        },
+      total += await postgres.result(
+        `DELETE FROM "activityRelations" WHERE ${range.condition} AND ${where}`,
+        { ...values, ...range.values },
       )
-      total += deleted
     } catch (error) {
-      log.error(`  Batch ${batch + 1}/${batches} (from page ${fromPage}) failed: ${error.message}`)
+      log.error(`  Batch ${batch} (from page ${range.fromPage}) failed: ${error.message}`)
       return { deleted: total, failedBatches: 1 }
     }
 
-    if ((batch + 1) % 10 === 0 || isLast) {
-      log.info(
-        `  … batch ${batch + 1}/${batches} done, ${total.toLocaleString()} rows deleted so far`,
-      )
+    if ((range.index + 1) % 100 === 0 || range.index === range.count - 1) {
+      log.info(`  … batch ${batch} done, ${total.toLocaleString()} rows deleted so far`)
     }
   }
 
@@ -236,11 +250,15 @@ async function postgresHasMatchingRows(
   filters: CleanupFilters,
 ): Promise<boolean> {
   const { where, values } = buildPostgresFilter(filters)
-  const rows = await postgres.select(
-    `SELECT 1 FROM "activityRelations" WHERE ${where} LIMIT 1`,
-    values,
-  )
-  return rows.length > 0
+
+  for (const range of await listPageRanges(postgres)) {
+    const rows = await postgres.select(
+      `SELECT 1 FROM "activityRelations" WHERE ${range.condition} AND ${where} LIMIT 1`,
+      { ...values, ...range.values },
+    )
+    if (rows.length > 0) return true
+  }
+  return false
 }
 
 // ---------------------------------------------------------------------------
@@ -581,6 +599,11 @@ async function runPostgresCleanup(
         success: false,
         error: `${pgResult.failedBatches} batch(es) failed`,
       }
+    } else if (await postgresHasMatchingRows(postgres, filters)) {
+      log.warn(
+        `  Deleted ${pgResult.deleted.toLocaleString()} rows, but matching rows were written during the run: run the cleanup again`,
+      )
+      result.deletions.postgres = { success: false, error: 'matching rows remain after the pass' }
     } else {
       log.info(`✓ Deleted ${pgResult.deleted.toLocaleString()} row(s) from PostgreSQL`)
     }
@@ -627,7 +650,7 @@ function readSegmentIdsFile(filePath: string): string[] {
   const segmentIds = fs
     .readFileSync(filePath, 'utf-8')
     .split('\n')
-    .map((line) => line.trim())
+    .map((line) => line.trim().toLowerCase())
     .filter(Boolean)
   const invalid = segmentIds.find((id) => !UUID_PATTERN.test(id))
   if (invalid) {
@@ -694,7 +717,7 @@ async function main() {
   const tbToken = getFlagValue(args, '--tb-token')
   const platform = getFlagValue(args, '--platform')
   const typesArg = getFlagValue(args, '--types')
-  const segmentId = getFlagValue(args, '--segment-id')
+  const segmentId = getFlagValue(args, '--segment-id')?.toLowerCase()
   const segmentIdsFile = getFlagValue(args, '--segment-ids-file')
   const before = getFlagValue(args, '--before')
 
