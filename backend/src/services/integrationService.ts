@@ -60,6 +60,7 @@ import {
   stripReposFromGithubSettings,
 } from '@crowd/data-access-layer/src/repositories'
 import {
+  findSegmentById,
   getMappedAllWithSegmentName,
   getMappedRepos,
   hasMappedRepos,
@@ -98,6 +99,7 @@ import {
   startDocsReadinessForProjects,
 } from './docsReadinessOnFirstRepoLink'
 import { mergeGithubInsightsIntoProject } from './githubInsightsMerge'
+import { becomesVisibleOnIntegrationConnect } from './insightsProjectVisibility'
 import { IServiceOptions } from './IServiceOptions'
 
 const CURATED_INSIGHTS_PROJECT_FIELDS = [
@@ -220,6 +222,16 @@ export default class IntegrationService {
 
       const { segmentId, id: insightsProjectId } = insightsProject
       const { platform } = data
+
+      if (!insightsProject.enabled) {
+        const segment = await findSegmentById(
+          SequelizeRepository.getQueryExecutor(txOptions),
+          segmentId,
+        )
+        if (becomesVisibleOnIntegrationConnect(insightsProject, segment)) {
+          await collectionService.updateInsightsProject(insightsProjectId, { enabled: true })
+        }
+      }
 
       // Skip for GITHUB_NANGO: repos aren't available at create time.
       // - GITHUB_NANGO: repos stripped from settings; githubNangoConnect calls updateInsightsProject after mapGithubRepos populates public.repositories.
