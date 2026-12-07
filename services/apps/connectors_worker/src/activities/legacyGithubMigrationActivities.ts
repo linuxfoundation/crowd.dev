@@ -1,0 +1,167 @@
+import { ApplicationFailure } from '@temporalio/activity'
+
+import {
+  type IPausedLegacyGithubIntegration,
+  fetchGithubLifecycleIntegration,
+  findSegmentIntegrationId,
+  listPausedLegacyGithubIntegrations,
+} from '@crowd/data-access-layer/src/integrations'
+import { type QueryExecutor, dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
+import {
+  BackendRequestError,
+  type IBackendApiConfig,
+  buildGithubIntegrationPayload,
+  deleteIntegration,
+  fetchGithubIntegration,
+  fetchGithubIntegrationMapping,
+  postGithubNangoConnect,
+  readBackendApiConfig,
+} from '@crowd/project-onboarding'
+import { PlatformType } from '@crowd/types'
+
+import { hydratedReposMatch } from '../githubRenames'
+import { svc } from '../main'
+
+const BACKEND_WRITE_TIMEOUT_MS = 10 * 60_000
+const MISSING_CONFIG = 'MissingBackendApiConfig'
+const BACKEND_REFUSED = 'BackendRefused'
+
+export type LegacyGithubMigrationSkipReason =
+  | 'not_a_live_legacy_integration'
+  | 'github_nango_already_connected'
+  | 'no_repos'
+  | 'repos_do_not_match_mapping'
+
+export type IPreparedLegacyGithubMigration =
+  | { status: 'ready'; segmentId: string; payload: Record<string, unknown> }
+  | { status: 'skipped'; reason: LegacyGithubMigrationSkipReason }
+
+function writerQx(): QueryExecutor {
+  return dbStoreQx(svc.postgres.writer)
+}
+
+function backendApiConfig(): IBackendApiConfig {
+  const config = readBackendApiConfig()
+  if (!config) {
+    throw ApplicationFailure.nonRetryable(
+      'CROWD_API_SERVICE_URL or CROWD_LF_AGENT_USER_TOKEN is not set',
+      MISSING_CONFIG,
+    )
+  }
+  return config
+}
+
+async function failFastWhenRefused<T>(request: () => Promise<T>): Promise<T> {
+  try {
+    return await request()
+  } catch (err) {
+    if (err instanceof BackendRequestError && err.status >= 400 && err.status < 500) {
+      throw ApplicationFailure.nonRetryable(err.message, BACKEND_REFUSED)
+    }
+    throw err
+  }
+}
+
+export async function listLegacyGithubIntegrationsToMigrate({
+  limit,
+  integrationIds,
+}: {
+  limit: number
+  integrationIds?: string[]
+}): Promise<IPausedLegacyGithubIntegration[]> {
+  return listPausedLegacyGithubIntegrations(writerQx(), limit, integrationIds)
+}
+
+export async function prepareLegacyGithubMigration({
+  integrationId,
+}: {
+  integrationId: string
+}): Promise<IPreparedLegacyGithubMigration> {
+  const qx = writerQx()
+  const config = backendApiConfig()
+
+  const integration = await fetchGithubLifecycleIntegration(qx, integrationId)
+  if (
+    !integration ||
+    integration.platform !== PlatformType.GITHUB ||
+    integration.deletedAt !== null ||
+    !integration.segmentId
+  ) {
+    return { status: 'skipped', reason: 'not_a_live_legacy_integration' }
+  }
+  const { segmentId } = integration
+
+  if (await findSegmentIntegrationId(qx, segmentId, PlatformType.GITHUB_NANGO)) {
+    return { status: 'skipped', reason: 'github_nango_already_connected' }
+  }
+
+  const [{ orgs }, mapping] = await Promise.all([
+    fetchGithubIntegration(integrationId, segmentId, config),
+    fetchGithubIntegrationMapping(integrationId, segmentId, config.apiUrl, config.apiToken),
+  ])
+
+  if (Object.keys(mapping).length === 0) {
+    return { status: 'skipped', reason: 'no_repos' }
+  }
+  if (!hydratedReposMatch(orgs, mapping)) {
+    return { status: 'skipped', reason: 'repos_do_not_match_mapping' }
+  }
+
+  return {
+    status: 'ready',
+    segmentId,
+    payload: buildGithubIntegrationPayload({ orgs, segmentId, existingMapping: mapping }),
+  }
+}
+
+export async function disconnectLegacyGithubIntegration({
+  integrationId,
+  segmentId,
+}: {
+  integrationId: string
+  segmentId: string
+}): Promise<void> {
+  const config = backendApiConfig()
+
+  const integration = await fetchGithubLifecycleIntegration(writerQx(), integrationId)
+  if (!integration || integration.deletedAt !== null) {
+    return
+  }
+
+  await failFastWhenRefused(() =>
+    deleteIntegration(integrationId, segmentId, config, BACKEND_WRITE_TIMEOUT_MS),
+  )
+  svc.log.info({ integrationId, segmentId }, 'legacy github integration disconnected')
+}
+
+export async function connectGithubNangoIntegration({
+  legacyIntegrationId,
+  segmentId,
+  payload,
+}: {
+  legacyIntegrationId: string
+  segmentId: string
+  payload: Record<string, unknown>
+}): Promise<string> {
+  const qx = writerQx()
+  const config = backendApiConfig()
+
+  const existing = await findSegmentIntegrationId(qx, segmentId, PlatformType.GITHUB_NANGO)
+  if (existing) {
+    return existing
+  }
+
+  await failFastWhenRefused(() =>
+    postGithubNangoConnect(payload, config.apiUrl, config.apiToken, BACKEND_WRITE_TIMEOUT_MS),
+  )
+
+  const integrationId = await findSegmentIntegrationId(qx, segmentId, PlatformType.GITHUB_NANGO)
+  if (!integrationId) {
+    throw new Error(`No github-nango integration in segment ${segmentId} after the connect`)
+  }
+  svc.log.info(
+    { legacyIntegrationId, integrationId, segmentId },
+    'legacy github integration reconnected as github-nango',
+  )
+  return integrationId
+}

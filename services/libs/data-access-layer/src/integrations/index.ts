@@ -726,6 +726,42 @@ export async function fetchGithubLifecycleIntegration(
   )
 }
 
+export interface IPausedLegacyGithubIntegration {
+  id: string
+  segmentId: string
+}
+
+export async function listPausedLegacyGithubIntegrations(
+  qx: QueryExecutor,
+  limit: number,
+  integrationIds?: string[],
+): Promise<IPausedLegacyGithubIntegration[]> {
+  return qx.select(
+    `
+    SELECT i.id, i."segmentId"
+    FROM integrations i
+    WHERE i.platform = $(platform)
+      AND i.status = $(status)
+      AND i."deletedAt" IS NULL
+      AND i."segmentId" IS NOT NULL
+      ${integrationIds ? 'AND i.id IN ($(integrationIds:csv))' : ''}
+    ORDER BY (
+      SELECT count(*)
+      FROM public.repositories r
+      WHERE r."sourceIntegrationId" = i.id
+        AND r."deletedAt" IS NULL
+    ), i.id
+    LIMIT $(limit)
+    `,
+    {
+      platform: PlatformType.GITHUB,
+      status: IntegrationState.NEEDS_RECONNECT,
+      integrationIds,
+      limit,
+    },
+  )
+}
+
 export async function tryLockGithubRenames(
   qx: QueryExecutor,
   integrationId: string,
