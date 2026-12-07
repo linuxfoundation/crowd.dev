@@ -8,7 +8,7 @@
  *   pnpm run cleanup-activities-by-platform-and-type -- \
  *     --platform <platform> \
  *     --types <type1,type2,...> \
- *     [--segment-id <uuid>] \
+ *     [--segment-id <uuid> | --segment-ids-file <path>] \
  *     [--before <YYYY-MM-DD>] \
  *     [--tinybird-only] \
  *     [--dry-run] \
@@ -21,6 +21,7 @@
  *
  * Optional:
  *   --segment-id Restrict deletion to a single segment (UUID)
+ *   --segment-ids-file  Restrict deletion to the segments listed in a file, one UUID per line
  *   --before     Only delete rows with "updatedAt" < this date (YYYY-MM-DD)
  *   --tinybird-only  Second run: delete from Tinybird only
  *   --dry-run    Report what would be deleted without deleting
@@ -51,14 +52,16 @@ const IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]+$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 
-const POSTGRES_BATCH_SIZE = 10000
+// 100,000 pages of 8 kB: each DELETE reads about 780 MB of the table
+const POSTGRES_PAGES_PER_BATCH = 100_000
 const TINYBIRD_JOB_POLL_INTERVAL_MS = 60_000
 const TINYBIRD_JOB_TIMEOUT_MS = 6 * 60 * 60 * 1000 // 6h: bulk deletes can be slow
 
 interface CleanupFilters {
   platform: string
   types: string[]
-  segmentId?: string
+  segmentIds?: string[]
+  segmentIdsFile?: string
   before?: string
 }
 
@@ -93,8 +96,8 @@ function buildTinybirdFilterClause(filters: CleanupFilters): string {
   const parts = [`platform = '${filters.platform}'`]
   const typesList = filters.types.map((t) => `'${t}'`).join(', ')
   parts.push(`type IN (${typesList})`)
-  if (filters.segmentId) {
-    parts.push(`segmentId = '${filters.segmentId}'`)
+  if (filters.segmentIds) {
+    parts.push(`segmentId IN (${filters.segmentIds.map((id) => `'${id}'`).join(', ')})`)
   }
   if (filters.before) {
     parts.push(`updatedAt < '${filters.before}'`)
@@ -116,9 +119,9 @@ function buildPostgresFilter(filters: CleanupFilters): {
     platform: filters.platform,
     types: filters.types,
   }
-  if (filters.segmentId) {
-    conditions.push(`"segmentId" = $(segmentId)`)
-    values.segmentId = filters.segmentId
+  if (filters.segmentIds) {
+    conditions.push(`"segmentId" IN ($(segmentIds:csv))`)
+    values.segmentIds = filters.segmentIds
   }
   if (filters.before) {
     conditions.push(`"updatedAt" < $(beforeDate)`)
@@ -176,51 +179,56 @@ async function confirmOrAbort(message: string): Promise<void> {
 // Postgres chunked delete
 // ---------------------------------------------------------------------------
 
-/**
- * Fetch matching IDs from `activityRelations` and delete by PK in batches.
- * PK deletes are cheap index lookups; the filter scan happens once per batch.
- * Returns { deleted, failedBatches }. Stops on the first failed batch so we
- * don't re-fetch the same undeleted rows forever.
- */
+async function countPostgresPages(postgres: QueryExecutor): Promise<number> {
+  const row = (await postgres.selectOne(
+    `SELECT (pg_relation_size('"activityRelations"') / current_setting('block_size')::bigint)::int AS pages`,
+  )) as { pages: number }
+  return row.pages
+}
+
+// "activityRelations" has no index on platform, type or segment, so the table is read once, one
+// page range per DELETE. The last range has no upper bound: the table can grow during the run.
 async function deletePostgresInChunks(
   postgres: QueryExecutor,
   filters: CleanupFilters,
-  batchSize = POSTGRES_BATCH_SIZE,
+  pagesPerBatch = POSTGRES_PAGES_PER_BATCH,
 ): Promise<{ deleted: number; failedBatches: number }> {
   const { where, values } = buildPostgresFilter(filters)
-  const fetchQuery = `SELECT "activityId" FROM "activityRelations" WHERE ${where} LIMIT ${batchSize}`
+  const pages = await countPostgresPages(postgres)
+  const batches = Math.max(1, Math.ceil(pages / pagesPerBatch))
 
   let total = 0
-  let batch = 0
-  let failedBatches = 0
-  let rows: Array<{ activityId: string }>
 
-  do {
-    rows = (await postgres.select(fetchQuery, values)) as Array<{ activityId: string }>
-    if (rows.length === 0) break
-
-    const ids = rows.map((r) => r.activityId)
-    batch++
+  for (let batch = 0; batch < batches; batch++) {
+    const fromPage = batch * pagesPerBatch
+    const isLast = batch === batches - 1
+    const range = isLast
+      ? `ctid >= $(fromTid)::tid`
+      : `ctid >= $(fromTid)::tid AND ctid < $(toTid)::tid`
 
     try {
-      await postgres.result(`DELETE FROM "activityRelations" WHERE "activityId" IN ($(ids:csv))`, {
-        ids,
-      })
-      total += ids.length
-    } catch (error) {
-      log.error(
-        `  Batch ${batch} delete failed (sample IDs: ${ids.slice(0, 3).join(', ')}): ${error.message}`,
+      const deleted = await postgres.result(
+        `DELETE FROM "activityRelations" WHERE ${range} AND ${where}`,
+        {
+          ...values,
+          fromTid: `(${fromPage},0)`,
+          toTid: `(${fromPage + pagesPerBatch},0)`,
+        },
       )
-      failedBatches++
-      break
+      total += deleted
+    } catch (error) {
+      log.error(`  Batch ${batch + 1}/${batches} (from page ${fromPage}) failed: ${error.message}`)
+      return { deleted: total, failedBatches: 1 }
     }
 
-    if (batch % 10 === 0) {
-      log.info(`  … deleted ${total.toLocaleString()} rows so far (batch ${batch})`)
+    if ((batch + 1) % 10 === 0 || isLast) {
+      log.info(
+        `  … batch ${batch + 1}/${batches} done, ${total.toLocaleString()} rows deleted so far`,
+      )
     }
-  } while (rows.length === batchSize)
+  }
 
-  return { deleted: total, failedBatches }
+  return { deleted: total, failedBatches: 0 }
 }
 
 async function postgresHasMatchingRows(
@@ -276,7 +284,7 @@ async function planTinybirdDatasources(
   filters: CleanupFilters,
 ): Promise<{ datasources: string[]; skipped: SkippedDatasource[] }> {
   const filterColumns = ['platform', 'type']
-  if (filters.segmentId) filterColumns.push('segmentId')
+  if (filters.segmentIds) filterColumns.push('segmentId')
   if (filters.before) filterColumns.push('updatedAt')
 
   const listed = await tinybird.listDatasources()
@@ -362,6 +370,12 @@ async function deleteFromTinybird(
   await tinybird.waitForJobs([resp.job_id], TINYBIRD_JOB_POLL_INTERVAL_MS, TINYBIRD_JOB_TIMEOUT_MS)
 }
 
+function describeFilters(filters: CleanupFilters): string {
+  if (!filters.segmentIdsFile) return buildTinybirdFilterClause(filters)
+  const { segmentIds, ...rest } = filters
+  return `${buildTinybirdFilterClause(rest)} AND segmentId IN (${segmentIds.length} segments from ${filters.segmentIdsFile})`
+}
+
 function tinybirdOnlyCommand(filters: CleanupFilters): string {
   const parts = [
     'pnpm run cleanup-activities-by-platform-and-type --',
@@ -369,7 +383,11 @@ function tinybirdOnlyCommand(filters: CleanupFilters): string {
     `--platform ${filters.platform}`,
     `--types ${filters.types.join(',')}`,
   ]
-  if (filters.segmentId) parts.push(`--segment-id ${filters.segmentId}`)
+  if (filters.segmentIdsFile) {
+    parts.push(`--segment-ids-file ${filters.segmentIdsFile}`)
+  } else if (filters.segmentIds) {
+    parts.push(`--segment-id ${filters.segmentIds[0]}`)
+  }
   if (filters.before) parts.push(`--before ${filters.before}`)
   return parts.join(' ')
 }
@@ -500,7 +518,7 @@ async function runPostgresCleanup(
 
   log.info(`\n${'='.repeat(80)}`)
   log.info(`${dryRun ? '[DRY RUN MODE] ' : ''}Activities Cleanup`)
-  log.info(`Filters: ${buildTinybirdFilterClause(filters)}`)
+  log.info(`Filters: ${describeFilters(filters)}`)
   log.info(`${'='.repeat(80)}`)
 
   const postgres = await initPostgresClient()
@@ -548,7 +566,9 @@ async function runPostgresCleanup(
   }
   const jsonFilePath = resultJsonPath(filters, startTime)
 
-  log.info(`\nDeleting matching rows from PostgreSQL in ${POSTGRES_BATCH_SIZE} batches...`)
+  log.info(
+    `\nDeleting matching rows from PostgreSQL, ${POSTGRES_PAGES_PER_BATCH} table pages per batch...`,
+  )
   try {
     const pgResult = await deletePostgresInChunks(postgres, filters)
     result.postgresDeleted = pgResult.deleted
@@ -603,13 +623,31 @@ function getFlagValue(args: string[], name: string): string | undefined {
   return args[idx + 1]
 }
 
+function readSegmentIdsFile(filePath: string): string[] {
+  const segmentIds = fs
+    .readFileSync(filePath, 'utf-8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const invalid = segmentIds.find((id) => !UUID_PATTERN.test(id))
+  if (invalid) {
+    log.error(`Error: ${filePath} holds a line that is not a UUID: '${invalid}'`)
+    process.exit(1)
+  }
+  if (segmentIds.length === 0) {
+    log.error(`Error: ${filePath} holds no segment id`)
+    process.exit(1)
+  }
+  return [...new Set(segmentIds)]
+}
+
 function printHelp(): void {
   log.info(`
     Usage:
       pnpm run cleanup-activities-by-platform-and-type -- \\
         --platform <platform> \\
         --types <type1,type2,...> \\
-        [--segment-id <uuid>] \\
+        [--segment-id <uuid> | --segment-ids-file <path>] \\
         [--before <YYYY-MM-DD>] \\
         [--tinybird-only] \\
         [--dry-run] \\
@@ -622,6 +660,8 @@ function printHelp(): void {
 
     Optional:
       --segment-id Restrict deletion to a single segment (UUID)
+      --segment-ids-file  Restrict deletion to the segments listed in a file,
+                   one UUID per line
       --before     Only delete rows with "updatedAt" < this date (YYYY-MM-DD)
       --tinybird-only  Second run, once Kafka Connect has caught up: delete
                    from every Tinybird copy of activities and relations
@@ -655,6 +695,7 @@ async function main() {
   const platform = getFlagValue(args, '--platform')
   const typesArg = getFlagValue(args, '--types')
   const segmentId = getFlagValue(args, '--segment-id')
+  const segmentIdsFile = getFlagValue(args, '--segment-ids-file')
   const before = getFlagValue(args, '--before')
 
   if (!platform) {
@@ -694,10 +735,15 @@ async function main() {
     }
   }
 
+  if (segmentId && segmentIdsFile) {
+    log.error('Error: use --segment-id or --segment-ids-file, not both')
+    process.exit(1)
+  }
   if (segmentId && !UUID_PATTERN.test(segmentId)) {
     log.error(`Error: --segment-id must be a UUID, got '${segmentId}'`)
     process.exit(1)
   }
+  const segmentIds = segmentIdsFile ? readSegmentIdsFile(segmentIdsFile) : segmentId && [segmentId]
 
   if (dryRun) {
     log.info(`\n${'='.repeat(80)}`)
@@ -706,7 +752,13 @@ async function main() {
   }
 
   try {
-    const filters = { platform, types, segmentId, before }
+    const filters: CleanupFilters = {
+      platform,
+      types,
+      segmentIds: segmentIds || undefined,
+      segmentIdsFile,
+      before,
+    }
     if (tinybirdOnly) {
       await runTinybirdCleanup(filters, dryRun, skipConfirm, tbToken)
     } else {
