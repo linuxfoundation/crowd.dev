@@ -192,7 +192,10 @@ ALTER PUBLICATION sequin_pub ADD TABLE "tableName";
 ALTER TABLE public."tableName" REPLICA IDENTITY FULL;
 ```
 
-3. (only for PROD) You need to create the topic in oracle kafka, it doesn't get created automaticly
+3. Create the Kafka topic in both staging and production through a pull request to the `crowd-kube` repository: add it to
+   `infra/envs/<env>/streaming.tf` and let the OpenTofu apply create it (see "Creating Kafka Topics" in
+   `crowd-kube/documentation/kafka_connect_sinks.md`). Topics aren't created automatically in either environment, and
+   a topic created in the OCI console isn't tracked.
 4. Add the topic to the Tinybird sink configuration of Kafka Connect, in the `crowd-kube` repository. That configuration lists the tracked topics.
 5. Restart kafka-connect
 6. Create tinybird datasource schema and push it to tinybird
