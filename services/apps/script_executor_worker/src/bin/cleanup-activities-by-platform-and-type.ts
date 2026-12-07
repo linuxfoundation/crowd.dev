@@ -13,6 +13,7 @@
  *     [--tinybird-only] \
  *     [--dry-run] \
  *     [--yes|-y] \
+ *     [--from-page <n>] \
  *     [--tb-token <token>]
  *
  * Required:
@@ -26,6 +27,7 @@
  *   --tinybird-only  Second run: delete from Tinybird only
  *   --dry-run    Report what would be deleted without deleting
  *   --yes / -y   Skip the interactive confirmation prompt
+ *   --from-page  Continue a failed PostgreSQL run from the table page its error printed
  *   --tb-token   Override CROWD_TINYBIRD_ACTIVITIES_TOKEN
  *
  * Environment Variables Required:
@@ -220,12 +222,14 @@ async function listPageRanges(
 async function deletePostgresInChunks(
   postgres: QueryExecutor,
   filters: CleanupFilters,
+  fromPage: number,
 ): Promise<{ deleted: number; failedBatches: number }> {
   const { where, values } = buildPostgresFilter(filters)
+  const ranges = (await listPageRanges(postgres)).filter((range) => range.fromPage >= fromPage)
 
   let total = 0
 
-  for (const range of await listPageRanges(postgres)) {
+  for (const range of ranges) {
     const batch = `${range.index + 1}/${range.count}`
     try {
       total += await postgres.result(
@@ -233,7 +237,9 @@ async function deletePostgresInChunks(
         { ...values, ...range.values },
       )
     } catch (error) {
-      log.error(`  Batch ${batch} (from page ${range.fromPage}) failed: ${error.message}`)
+      log.error(
+        `  Batch ${batch} failed: ${error.message}. Run again with --from-page ${range.fromPage} to continue from it`,
+      )
       return { deleted: total, failedBatches: 1 }
     }
 
@@ -530,6 +536,7 @@ async function runPostgresCleanup(
   filters: CleanupFilters,
   dryRun: boolean,
   skipConfirm: boolean,
+  fromPage: number,
   tbToken?: string,
 ): Promise<void> {
   const startTime = new Date().toISOString()
@@ -588,7 +595,7 @@ async function runPostgresCleanup(
     `\nDeleting matching rows from PostgreSQL, ${POSTGRES_PAGES_PER_BATCH} table pages per batch...`,
   )
   try {
-    const pgResult = await deletePostgresInChunks(postgres, filters)
+    const pgResult = await deletePostgresInChunks(postgres, filters, fromPage)
     result.postgresDeleted = pgResult.deleted
     result.postgresFailedBatches = pgResult.failedBatches
     if (pgResult.failedBatches > 0) {
@@ -601,7 +608,7 @@ async function runPostgresCleanup(
       }
     } else if (await postgresHasMatchingRows(postgres, filters)) {
       log.warn(
-        `  Deleted ${pgResult.deleted.toLocaleString()} rows, but matching rows were written during the run: run the cleanup again`,
+        `  Deleted ${pgResult.deleted.toLocaleString()} rows, but matching rows remain, written or moved by an update during the run: run the cleanup again`,
       )
       result.deletions.postgres = { success: false, error: 'matching rows remain after the pass' }
     } else {
@@ -639,7 +646,7 @@ async function runPostgresCleanup(
 function getFlagValue(args: string[], name: string): string | undefined {
   const idx = args.indexOf(name)
   if (idx === -1) return undefined
-  if (idx + 1 >= args.length) {
+  if (idx + 1 >= args.length || args[idx + 1] === '') {
     log.error(`Error: ${name} requires a value`)
     process.exit(1)
   }
@@ -675,6 +682,7 @@ function printHelp(): void {
         [--tinybird-only] \\
         [--dry-run] \\
         [--yes|-y] \\
+        [--from-page <n>] \\
         [--tb-token <token>]
 
     Required:
@@ -690,6 +698,8 @@ function printHelp(): void {
                    from every Tinybird copy of activities and relations
       --dry-run    Report what would be deleted without deleting
       --yes / -y   Skip the interactive confirmation prompt
+      --from-page  Continue a failed PostgreSQL run from the table page its
+                   error printed
       --tb-token   Override CROWD_TINYBIRD_ACTIVITIES_TOKEN
 
     Examples:
@@ -715,6 +725,7 @@ async function main() {
   const tinybirdOnly = args.includes('--tinybird-only')
   const skipConfirm = args.includes('--yes') || args.includes('-y')
   const tbToken = getFlagValue(args, '--tb-token')
+  const fromPageArg = getFlagValue(args, '--from-page')
   const platform = getFlagValue(args, '--platform')
   const typesArg = getFlagValue(args, '--types')
   const segmentId = getFlagValue(args, '--segment-id')?.toLowerCase()
@@ -766,7 +777,18 @@ async function main() {
     log.error(`Error: --segment-id must be a UUID, got '${segmentId}'`)
     process.exit(1)
   }
-  const segmentIds = segmentIdsFile ? readSegmentIdsFile(segmentIdsFile) : segmentId && [segmentId]
+  const segmentIds =
+    segmentIdsFile !== undefined ? readSegmentIdsFile(segmentIdsFile) : segmentId && [segmentId]
+
+  const fromPage = Number(fromPageArg ?? 0)
+  if (!Number.isInteger(fromPage) || fromPage < 0) {
+    log.error(`Error: --from-page must be a page number, got '${fromPageArg}'`)
+    process.exit(1)
+  }
+  if (fromPage > 0 && tinybirdOnly) {
+    log.error('Error: --from-page applies to the PostgreSQL run only')
+    process.exit(1)
+  }
 
   if (dryRun) {
     log.info(`\n${'='.repeat(80)}`)
@@ -785,7 +807,7 @@ async function main() {
     if (tinybirdOnly) {
       await runTinybirdCleanup(filters, dryRun, skipConfirm, tbToken)
     } else {
-      await runPostgresCleanup(filters, dryRun, skipConfirm, tbToken)
+      await runPostgresCleanup(filters, dryRun, skipConfirm, fromPage, tbToken)
     }
   } catch (error) {
     log.error(error, 'Failed to run cleanup script')
