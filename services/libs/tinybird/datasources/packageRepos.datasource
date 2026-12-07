@@ -12,6 +12,7 @@ DESCRIPTION >
     - `provenance` is the deps.dev RelationProvenance for source='deps_dev' rows and empty for every other source.
     - `verifiedAt` is when the link was last confirmed or upserted — serves as the updated_at watermark for sync.
     - `createdAt` is the row-insert timestamp — set once on first insert, never updated.
+    - `deletedAt` is set when Postgres soft-deletes the link (the manifest no longer declares it); NULL means live. A re-declared link clears it on the same row. Every write bumps `verifiedAt`. Pipes that should skip deleted links read `packageRepos_live` (see ADR-0001, packages/repos/package_repos soft delete).
 
 SCHEMA >
     `id` UInt64 `json:$.record.id`,
@@ -23,7 +24,8 @@ SCHEMA >
     `confidence` String `json:$.record.confidence`,
     `provenance` String `json:$.record.provenance` DEFAULT '',
     `verifiedAt` DateTime64(3) `json:$.record.verified_at`,
-    `createdAt` DateTime64(3) `json:$.record.created_at`
+    `createdAt` DateTime64(3) `json:$.record.created_at`,
+    `deletedAt` Nullable(DateTime64(3)) `json:$.record.deleted_at`
 
 ENGINE ReplacingMergeTree
 ENGINE_PARTITION_KEY toYear(createdAt)

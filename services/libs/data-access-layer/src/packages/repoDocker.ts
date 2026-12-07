@@ -66,7 +66,7 @@ export async function fetchPendingDockerRepos(
   return qx.select(
     `
     SELECT id, url, owner, name
-    FROM repos
+    FROM repos_live
     WHERE host = 'github'
       AND (docker_checked_at IS NULL
            OR docker_checked_at < NOW() - make_interval(days => $(discoveryIntervalDays)))

@@ -8,6 +8,7 @@ DESCRIPTION >
     - `signalCoverageHealth` is a JSON object mapping each health sub-signal to 'available' | 'partial' | 'blocked', so the UI can flag which scores reflect real data vs. gaps.
     - `impact` (carried verbatim from `ossPackages`) is the criticality impact score and serves as the Impact total score.
     - All other fields mirror `ossPackages`; see `ossPackages.datasource` for per-field documentation.
+    - Deleted packages are kept, with `deletedAt` set (NULL means live). They are still scored; pipes that should skip them read `ossPackages_enriched_live`.
 
 TAGS "OSS packages", "Enrichment"
 
@@ -47,6 +48,7 @@ SCHEMA >
     `ingestionSource` Nullable(String),
     `lastSyncedAt` DateTime64(3),
     `createdAt` DateTime64(3),
+    `deletedAt` Nullable(DateTime64(3)),
     `lifecycleLabel` String,
     `healthScore` UInt8,
     `healthLabel` String,

@@ -53,7 +53,7 @@ export async function listCriticalPackagesWithoutStewardship(
   const rows: Array<{ id: string | number }> = await qx.select(
     `
     SELECT p.id
-    FROM packages p
+    FROM packages_live p
     LEFT JOIN stewardships s ON s.package_id = p.id
     WHERE p.is_critical = true
       AND p.id > $(afterId)
@@ -414,7 +414,7 @@ export async function listStewardshipActivity(
       COUNT(*) OVER()::text              AS total
     FROM stewardship_activity sa
     JOIN stewardships s ON s.id = sa.stewardship_id
-    JOIN packages p ON p.id = s.package_id
+    JOIN packages_live p ON p.id = s.package_id
     ${STEWARD_MENTIONED_JOIN}
     ORDER BY sa.created_at DESC, sa.id DESC
     LIMIT $(limit) OFFSET $(offset)
@@ -430,7 +430,7 @@ export async function listStewardshipActivity(
       `SELECT COUNT(*)::text AS count
        FROM stewardship_activity sa
        JOIN stewardships s ON s.id = sa.stewardship_id
-       JOIN packages p ON p.id = s.package_id`,
+       JOIN packages_live p ON p.id = s.package_id`,
     )
     total = parseInt(countRow.count, 10)
   }
@@ -626,8 +626,8 @@ export async function listMyPackages(
   const filterLaterals = `
     LEFT JOIN LATERAL (
       SELECT r.scorecard_score
-      FROM package_repos pr
-      JOIN repos r ON r.id = pr.repo_id
+      FROM package_repos_live pr
+      JOIN repos_live r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
@@ -680,7 +680,7 @@ export async function listMyPackages(
         COUNT(*) OVER()::text          AS total
       FROM stewardship_stewards ss
       JOIN stewardships s ON s.id = ss.stewardship_id
-      JOIN packages p ON p.id = s.package_id
+      JOIN packages_live p ON p.id = s.package_id
       ${filterLaterals}
       ${displayLaterals}
       ${where}
@@ -694,6 +694,7 @@ export async function listMyPackages(
       SELECT s.status, COUNT(*)::int AS count
       FROM stewardship_stewards ss
       JOIN stewardships s ON s.id = ss.stewardship_id
+      JOIN packages_live p ON p.id = s.package_id
       WHERE ss.user_id = $(userId) AND ss.deleted_at IS NULL
         AND s.status IN ('assessing', 'active', 'needs_attention', 'escalated', 'blocked')
       GROUP BY s.status
@@ -711,7 +712,7 @@ export async function listMyPackages(
       SELECT COUNT(*)::text AS count
       FROM stewardship_stewards ss
       JOIN stewardships s ON s.id = ss.stewardship_id
-      JOIN packages p ON p.id = s.package_id
+      JOIN packages_live p ON p.id = s.package_id
       ${filterLaterals}
       ${where}
       `,
@@ -824,7 +825,7 @@ export async function listMyActivity(
         sa.created_at                      AS "createdAt"
       FROM stewardship_activity sa
       JOIN stewardships s ON s.id = sa.stewardship_id
-      JOIN packages p ON p.id = s.package_id
+      JOIN packages_live p ON p.id = s.package_id
       ${STEWARD_MENTIONED_JOIN}
       WHERE s.id IN (
         SELECT stewardship_id FROM stewardship_stewards
@@ -852,6 +853,7 @@ export async function listMyActivity(
       SELECT COUNT(DISTINCT sa.stewardship_id)::text AS count
       FROM stewardship_activity sa
       JOIN stewardships s ON s.id = sa.stewardship_id
+      JOIN packages_live p ON p.id = s.package_id
       WHERE s.id IN (
         SELECT stewardship_id FROM stewardship_stewards
         WHERE user_id = $(userId) AND deleted_at IS NULL

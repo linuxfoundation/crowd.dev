@@ -35,7 +35,7 @@ export async function countTiedPackageRepos(): Promise<number> {
     SELECT COUNT(*)::int AS tied_packages
     FROM (
       SELECT package_id
-      FROM package_repos
+      FROM package_repos_live
       GROUP BY package_id
       HAVING COUNT(*) <> COUNT(DISTINCT confidence)
     ) t

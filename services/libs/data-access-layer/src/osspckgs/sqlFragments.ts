@@ -27,12 +27,12 @@ export function bestRepoLinkOrderBy(alias: string): string {
 // Best repo link for a package. Expects a `packages p` in the outer FROM clause.
 export const BEST_REPO_LINK_JOIN = `LEFT JOIN LATERAL (
       SELECT pr2.repo_id, ROUND(pr2.confidence, 2) AS confidence
-      FROM package_repos pr2
+      FROM package_repos_live pr2
       WHERE pr2.package_id = p.id
       ${bestRepoLinkOrderBy('pr2')}
       LIMIT 1
     ) pr ON true
-    LEFT JOIN repos r ON r.id = pr.repo_id`
+    LEFT JOIN repos_live r ON r.id = pr.repo_id`
 
 // Expects a `packages p` in the outer FROM clause.
 export const MAINTAINER_COUNT_SUBQUERY = `(SELECT COUNT(*)::int FROM package_maintainers pm WHERE pm.package_id = p.id)`

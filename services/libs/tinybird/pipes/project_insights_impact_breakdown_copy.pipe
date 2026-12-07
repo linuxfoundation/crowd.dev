@@ -100,12 +100,12 @@ SQL >
                 AND rep.excluded = false
                 AND rep.deletedAt IS NULL
             LEFT JOIN
-                repos r
+                repos_live r
                 ON if(lower(domain(r.url)) IN ('github.com', 'gitlab.com'), lower(r.url), r.url)
                 = if(lower(domain(rep.url)) IN ('github.com', 'gitlab.com'), lower(rep.url), rep.url)
-            LEFT JOIN packageRepos pr ON pr.repoId = r.id
+            LEFT JOIN packageRepos_live pr ON pr.repoId = r.id
         ) AS project_packages
-    LEFT JOIN ossPackages_enriched_ds pk ON pk.id = project_packages.packageId
+    LEFT JOIN ossPackages_enriched_live pk ON pk.id = project_packages.packageId
     GROUP BY project_packages.projectId, project_packages.slug, project_packages.name
 
 NODE project_impact_ranked

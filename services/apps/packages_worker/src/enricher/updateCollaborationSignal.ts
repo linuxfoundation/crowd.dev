@@ -6,7 +6,9 @@ export async function updateCollaborationSignal(qx: QueryExecutor): Promise<numb
     WITH critical_repos AS (
       SELECT DISTINCT pr.repo_id
       FROM package_repos pr
-      JOIN packages p ON p.id = pr.package_id AND p.is_critical
+      JOIN packages p ON p.id = pr.package_id AND p.is_critical AND p.deleted_at IS NULL
+      JOIN repos lr   ON lr.id = pr.repo_id AND lr.deleted_at IS NULL
+      WHERE pr.deleted_at IS NULL
     ),
     advisory_repos AS (
       SELECT
@@ -20,7 +22,9 @@ export async function updateCollaborationSignal(qx: QueryExecutor): Promise<numb
         BOOL_OR(a.published_at < NOW() - INTERVAL '90 days')      AS any_old
       FROM advisory_packages ap
       JOIN advisories a     ON a.id = ap.advisory_id
-      JOIN package_repos pr ON pr.package_id = ap.package_id
+      JOIN package_repos pr ON pr.package_id = ap.package_id AND pr.deleted_at IS NULL
+      JOIN packages lp      ON lp.id = pr.package_id AND lp.deleted_at IS NULL
+      JOIN repos lr         ON lr.id = pr.repo_id AND lr.deleted_at IS NULL
       WHERE ap.package_id IS NOT NULL
       GROUP BY pr.repo_id
     ),

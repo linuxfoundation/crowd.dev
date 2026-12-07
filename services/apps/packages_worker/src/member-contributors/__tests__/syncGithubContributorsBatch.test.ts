@@ -64,7 +64,7 @@ describe('syncGithubContributorsBatch', () => {
   it('selects only critical github repos not covered by git activity', async () => {
     const { select } = stubQx([], '5')
     await syncGithubContributorsBatch({ runStartedAt, limit: 500 })
-    const selection = sqlCalls(select, 'SELECT').find((sql) => sql.includes('FROM repos r'))
+    const selection = sqlCalls(select, 'SELECT').find((sql) => sql.includes('FROM repos_live r'))
     expect(selection).toContain("r.host = 'github'")
     expect(selection).toContain('p.is_critical')
     expect(selection).toContain("rc.source = 'git_activity'")

@@ -1,0 +1,6 @@
+DESCRIPTION >
+    Live repos: `repos` without soft-deleted rows. Pipes that should skip deleted repos read this instead of `repos` (ADR-0001, packages/repos/package_repos soft delete). `FINAL` picks each row's latest version before the filter, as other soft-deleted datasources do.
+
+NODE repos_live_node
+SQL >
+    SELECT * FROM repos FINAL WHERE isNull (deletedAt)

@@ -1,3 +1,4 @@
+import { softDeletePackageReposSql } from '../packages/repoConfidence'
 import { QueryExecutor } from '../queryExecutor'
 import { IDbRepoScorecardCheckUpsert, IDbRepoScorecardUpdate, IDbRepoUpsert } from './types'
 
@@ -6,7 +7,7 @@ export async function findRepoIdsByUrl(
   urls: string[],
 ): Promise<Map<string, number>> {
   if (urls.length === 0) return new Map()
-  const rows = await qx.select(`SELECT id, url FROM repos WHERE url = ANY($(urls))`, { urls })
+  const rows = await qx.select(`SELECT id, url FROM repos_live WHERE url = ANY($(urls))`, { urls })
   return new Map(rows.map((r: { url: string; id: number }) => [r.url, r.id]))
 }
 
@@ -49,8 +50,7 @@ export async function deleteMavenPackageRepoLinks(
 ): Promise<void> {
   if (packageIds.length === 0) return
   await qx.result(
-    `DELETE FROM package_repos
-     WHERE package_id = ANY($(packageIds)::bigint[]) AND source = 'declared'`,
+    softDeletePackageReposSql(`package_id = ANY($(packageIds)::bigint[]) AND source = 'declared'`),
     { packageIds },
   )
 }

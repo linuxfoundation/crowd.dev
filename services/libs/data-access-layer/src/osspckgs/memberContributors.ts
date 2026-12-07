@@ -42,7 +42,7 @@ export async function findMemberContributorsPackage(
     SELECT p.id AS "packageId", p.purl, p.name, p.ecosystem,
            pr.repo_id AS "repoId", r.url AS "repoUrl", pr.confidence AS "repoMappingConfidence",
            EXISTS (SELECT 1 FROM repo_contributors rc WHERE rc.repo_id = pr.repo_id) AS "hasContributorRows"
-    FROM packages p
+    FROM packages_live p
     ${BEST_REPO_LINK_JOIN}
     WHERE p.purl = $(purl)
     `,

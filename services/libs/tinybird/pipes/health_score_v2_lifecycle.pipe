@@ -118,7 +118,7 @@ SQL >
                             lower(domain(url)) IN ('github.com', 'gitlab.com'), lower(url), url
                         ) AS urlKey,
                         argMax(lastCommitAt, updatedAt) AS lastCommitAt
-                    FROM repos
+                    FROM repos_live
                     GROUP BY urlKey
                 ) AS rc
                 ON rc.urlKey
@@ -207,8 +207,8 @@ SQL >
                     lower(domain(r2.url)) IN ('github.com', 'gitlab.com'), lower(r2.url), r2.url
                 ) AS repoUrl,
                 max(rd.releaseDay) AS latestReleaseDay
-            FROM repos r2
-            INNER JOIN packageRepos pr ON pr.repoId = r2.id
+            FROM repos_live r2
+            INNER JOIN packageRepos_live pr ON pr.repoId = r2.id
             INNER JOIN
                 (
                     SELECT DISTINCT packageId, toDate(publishedAt) AS releaseDay

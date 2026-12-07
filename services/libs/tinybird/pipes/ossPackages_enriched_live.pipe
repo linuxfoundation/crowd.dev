@@ -1,0 +1,6 @@
+DESCRIPTION >
+    Live packages from `ossPackages_enriched_ds`, which keeps soft-deleted packages with `deletedAt` set. Score pipes that should skip deleted packages read this (ADR-0001, packages/repos/package_repos soft delete).
+
+NODE ossPackages_enriched_live_node
+SQL >
+    SELECT * FROM ossPackages_enriched_ds WHERE isNull (deletedAt)

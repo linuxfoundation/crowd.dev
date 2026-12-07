@@ -214,7 +214,7 @@ export async function getTrackedNpmPackages(
   const rows: Array<{ id: string; name: string; purl: string; first_release_at: string | null }> =
     await qx.select(
       `SELECT id::text AS id, name, purl, first_release_at::text AS first_release_at
-         FROM packages
+         FROM packages_live
         WHERE ecosystem = 'npm' AND purl = ANY($(purls)::text[])`,
       { purls },
     )
@@ -352,7 +352,7 @@ export async function setPackageDeclaredRepositoryUrl(
 }
 
 export async function getPackageHomepage(qx: QueryExecutor, purl: string): Promise<string | null> {
-  const row = await qx.selectOneOrNone(`SELECT homepage FROM packages WHERE purl = $(purl)`, {
+  const row = await qx.selectOneOrNone(`SELECT homepage FROM packages_live WHERE purl = $(purl)`, {
     purl,
   })
   return row?.homepage ?? null
@@ -420,7 +420,7 @@ export async function getPackagistPackageIdsByNames(
   const purls = [...lowerByOriginal.values()].map((name) => `pkg:composer/${name}`)
 
   const rows: Array<{ purl: string; id: string }> = await qx.select(
-    `SELECT purl, id::text AS id FROM packages
+    `SELECT purl, id::text AS id FROM packages_live
       WHERE ecosystem = 'packagist' AND purl = ANY($(purls)::text[])`,
     { purls },
   )
@@ -441,7 +441,7 @@ export async function getPackagistPackageIdsByNames(
 
 export async function getCriticalPackagistPackageCount(qx: QueryExecutor): Promise<number> {
   const row: { count: string } = await qx.selectOne(
-    `SELECT COUNT(*)::text AS count FROM packages WHERE ecosystem = 'packagist' AND is_critical = TRUE`,
+    `SELECT COUNT(*)::text AS count FROM packages_live WHERE ecosystem = 'packagist' AND is_critical = TRUE`,
   )
   return Number(row.count)
 }
@@ -450,7 +450,7 @@ export async function getCriticalPackagistPackageCount(qx: QueryExecutor): Promi
 // skip its BigQuery scan entirely when there are none to ingest (the merge scopes to is_critical).
 export async function getCriticalPypiPackageCount(qx: QueryExecutor): Promise<number> {
   const row: { count: string } = await qx.selectOne(
-    `SELECT COUNT(*)::text AS count FROM packages WHERE ecosystem = 'pypi' AND is_critical = TRUE`,
+    `SELECT COUNT(*)::text AS count FROM packages_live WHERE ecosystem = 'pypi' AND is_critical = TRUE`,
   )
   return Number(row.count)
 }

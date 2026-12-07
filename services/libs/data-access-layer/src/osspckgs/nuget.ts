@@ -241,7 +241,7 @@ export async function listNuGetPackagesToSync(
       p.purl,
       p.name,
       p.latest_version AS "latestVersion"
-    FROM packages p
+    FROM packages_live p
     WHERE
       p.ecosystem = 'nuget'
       ${isCritical ? 'AND p.is_critical' : ''}

@@ -35,6 +35,7 @@ DESCRIPTION >
     - `ingestionSource` identifies which worker last wrote the row: 'npm-registry', 'deps_dev', etc. (empty string if unknown).
     - `lastSyncedAt` is when the row was last written by any worker — serves as the updated_at watermark for sync.
     - `createdAt` is the row-insert timestamp — set once on first insert, never updated.
+    - `deletedAt` is set when Postgres soft-deletes the package; NULL means live. No writer sets it yet. `ossPackages_enriched_ds` carries it through; score pipes read `ossPackages_enriched_live` (see ADR-0001, packages/repos/package_repos soft delete).
 
 SCHEMA >
     `id` UInt64 `json:$.record.id`,
@@ -71,7 +72,8 @@ SCHEMA >
     `rankInEcosystem` Nullable(UInt32) `json:$.record.rank_in_ecosystem`,
     `ingestionSource` Nullable(String) `json:$.record.ingestion_source`,
     `lastSyncedAt` DateTime64(3) `json:$.record.last_synced_at`,
-    `createdAt` DateTime64(3) `json:$.record.created_at`
+    `createdAt` DateTime64(3) `json:$.record.created_at`,
+    `deletedAt` Nullable(DateTime64(3)) `json:$.record.deleted_at`
 
 ENGINE ReplacingMergeTree
 ENGINE_PARTITION_KEY toYear(createdAt)

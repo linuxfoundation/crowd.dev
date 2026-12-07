@@ -62,7 +62,7 @@ export async function getNpmPackagesNeedingDailyBackfill(
     `SELECT p.id::text AS id, p.purl AS purl,
             CASE WHEN p.namespace IS NOT NULL THEN p.namespace || '/' || p.name ELSE p.name END AS name,
             p.first_release_at::text AS first_release_at
-       FROM packages p
+       FROM packages_live p
        LEFT JOIN npm_package_state s ON s.purl = p.purl
       WHERE p.ecosystem = 'npm'
         AND p.is_critical = TRUE

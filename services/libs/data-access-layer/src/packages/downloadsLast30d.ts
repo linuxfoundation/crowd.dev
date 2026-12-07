@@ -38,7 +38,7 @@ export async function getNpmPurlsDueForLatest30d(
   const rows: Array<{ purl: string; first_release_at: string | null }> = await qx.select(
     `WITH due AS (
          SELECT p.purl AS purl, p.first_release_at
-           FROM packages p
+           FROM packages_live p
            LEFT JOIN npm_package_state s ON s.purl = p.purl
           WHERE p.ecosystem = 'npm'
             AND (((hashtext(p.purl) % $(laneCount)) + $(laneCount)) % $(laneCount)) = $(laneIndex)
@@ -70,7 +70,7 @@ export async function getNpmPurlsDueForLast30dHistory(
   const rows: Array<{ purl: string; first_release_at: string | null }> = await qx.select(
     `WITH due AS (
          SELECT p.purl AS purl, p.first_release_at, s.downloads_30d_last_run_at AS last_run_at
-           FROM packages p
+           FROM packages_live p
            JOIN npm_package_state s ON s.purl = p.purl
           WHERE p.ecosystem = 'npm'
             AND (((hashtext(p.purl) % $(laneCount)) + $(laneCount)) % $(laneCount)) = $(laneIndex)

@@ -32,9 +32,9 @@ async function selectReposToAssemble(qx: QueryExecutor, limit: number): Promise<
   return qx.select(
     `WITH stale AS (
        SELECT DISTINCT r.id
-       FROM repos r
-       JOIN package_repos pr ON pr.repo_id = r.id
-       JOIN packages p ON p.id = pr.package_id AND p.is_critical
+       FROM repos_live r
+       JOIN package_repos_live pr ON pr.repo_id = r.id
+       JOIN packages_live p ON p.id = pr.package_id AND p.is_critical
        LEFT JOIN repo_reporting_protocols rp ON rp.repo_id = r.id
        WHERE rp.repo_id IS NULL
           OR r.contacts_last_refreshed > rp.assembled_at
@@ -67,7 +67,7 @@ async function selectReposToAssemble(qx: QueryExecutor, limit: number): Promise<
           FROM security_contacts sc
          WHERE sc.repo_id = r.id AND sc.deleted_at IS NULL
        ) AS fallback_contacts
-     FROM repos r
+     FROM repos_live r
      JOIN stale s ON s.id = r.id`,
     { limit },
   )

@@ -1,0 +1,11 @@
+DESCRIPTION >
+    Live package→repo links: a link is live only when it, its package (`ossPackages`) and its repo (`repos`) are all not soft-deleted, the same rule as the Postgres `package_repos_live` view (ADR-0001, packages/repos/package_repos soft delete). `FINAL` picks each row's latest version before filtering.
+
+NODE packageRepos_live_node
+SQL >
+    SELECT *
+    FROM packageRepos FINAL
+    WHERE
+        isNull (deletedAt)
+        AND repoId NOT IN (SELECT id FROM repos FINAL WHERE isNotNull(deletedAt))
+        AND packageId NOT IN (SELECT id FROM ossPackages FINAL WHERE isNotNull(deletedAt))

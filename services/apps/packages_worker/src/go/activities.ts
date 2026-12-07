@@ -83,7 +83,7 @@ async function getGoBatch(
 ): Promise<GoRow[]> {
   if (batchSize <= 0) return []
   return qx.select(
-    `SELECT id::text AS id, purl, name, declared_repository_url AS "declaredRepositoryUrl" FROM packages
+    `SELECT id::text AS id, purl, name, declared_repository_url AS "declaredRepositoryUrl" FROM packages_live
      WHERE ecosystem = 'go' AND is_critical = $(isCritical) AND purl > $(after)
      ORDER BY purl ASC
      LIMIT $(limit)`,

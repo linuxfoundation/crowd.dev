@@ -35,7 +35,7 @@ export async function getPackageMetrics(qx: QueryExecutor): Promise<PackageMetri
       COUNT(*) AS total,
       -- TODO: confirm with product whether "critical" here means health=critical, not has_critical_vulnerability
       COUNT(*) FILTER (WHERE has_critical_vulnerability = true) AS critical
-    FROM packages
+    FROM packages_live
     WHERE is_critical = true
   `)
   return {
@@ -65,7 +65,7 @@ export async function getPackagesByStewardshipPurls(
       p.ecosystem,
       p.impact AS "criticalityScore",
       s.status AS "stewardshipStatus"
-    FROM packages p
+    FROM packages_live p
     LEFT JOIN stewardships s ON s.package_id = p.id
     WHERE p.purl = ANY($(purls))
     `,
@@ -106,7 +106,7 @@ export async function getOsspreyMetrics(qx: QueryExecutor): Promise<OsspreyMetri
         COUNT(*) FILTER (WHERE s.status = 'needs_attention')::text                        AS "needsAttention",
         COUNT(*) FILTER (WHERE s.status = 'escalated')::text                              AS escalated,
         COUNT(*) FILTER (WHERE s.id IS NULL OR s.status IS NULL OR s.status IN ('unassigned','open','blocked','inactive'))::text AS "unassignedCritical"
-      FROM packages p
+      FROM packages_live p
       LEFT JOIN stewardships s ON s.package_id = p.id
       WHERE p.is_critical = true
     `),
@@ -114,6 +114,7 @@ export async function getOsspreyMetrics(qx: QueryExecutor): Promise<OsspreyMetri
       SELECT COUNT(DISTINCT ss.user_id)::text AS count
       FROM stewardship_stewards ss
       JOIN stewardships s ON s.id = ss.stewardship_id
+      JOIN packages_live p ON p.id = s.package_id
       WHERE ss.deleted_at IS NULL
         AND s.status != 'inactive'
     `),
@@ -321,7 +322,7 @@ export async function getPackageStatusCounts(
     SELECT
       COALESCE(s.status, 'unassigned') AS status,
       COUNT(*)::int AS count
-    FROM packages p
+    FROM packages_live p
     LEFT JOIN stewardships s ON s.package_id = p.id
     LEFT JOIN LATERAL (
       SELECT COUNT(*)::int AS cnt FROM advisory_packages WHERE package_id = p.id
@@ -337,8 +338,8 @@ export async function getPackageStatusCounts(
     ) ap_severity ON true
     LEFT JOIN LATERAL (
       SELECT r.scorecard_score
-      FROM package_repos pr
-      JOIN repos r ON r.id = pr.repo_id
+      FROM package_repos_live pr
+      JOIN repos_live r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
@@ -518,8 +519,8 @@ export async function listPackagesForApi(
     ) ap_severity ON true
     LEFT JOIN LATERAL (
       SELECT r.scorecard_score
-      FROM package_repos pr
-      JOIN repos r ON r.id = pr.repo_id
+      FROM package_repos_live pr
+      JOIN repos_live r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
@@ -594,7 +595,7 @@ export async function listPackagesForApi(
       ${opts.includeLastActivity === true ? `last_act.activity_type AS "lastActivityType", last_act.content AS "lastActivityContent", last_act.metadata AS "lastActivityMetadata", last_act.created_at AS "lastActivityAt",` : ''}
       ${opts.includeStewards === true ? 'ss_agg.stewards AS stewards,' : ''}
       COUNT(*) OVER() AS total
-    FROM packages p
+    FROM packages_live p
     ${laterals}
     ${where}
     ORDER BY ${[exactSort, `${sortExpr} ${sortDir} ${nullsDir}`, `p.purl ${sortDir}`].filter(Boolean).join(', ')}
@@ -612,7 +613,7 @@ export async function listPackagesForApi(
     // Use filterLaterals (not laterals) — stewards/last_act laterals are SELECT-only and not needed here.
     const countRow: { count: string } = await qx.selectOne(
       `SELECT COUNT(*)::text AS count
-       FROM packages p
+       FROM packages_live p
        ${filterLaterals}
        ${where}`,
       params,
@@ -751,13 +752,13 @@ export async function getPackageDetailByPurl(
       --   SELECT r.prank
       --   FROM (
       --     SELECT purl, PERCENT_RANK() OVER (PARTITION BY ecosystem ORDER BY transitive_dependent_count ASC NULLS FIRST) AS prank
-      --     FROM packages
+      --     FROM packages_live
       --     WHERE ecosystem = p.ecosystem
       --   ) r
       --   WHERE r.purl = p.purl
       -- ) AS "transitiveReach"
       NULL::float AS "transitiveReach"
-    FROM packages p
+    FROM packages_live p
     LEFT JOIN stewardships s ON s.package_id = p.id
     ${BEST_REPO_LINK_JOIN}
     WHERE p.purl = $(purl)
@@ -862,7 +863,7 @@ export async function getPackageDetailsByPurls(
       r.security_policy_url AS "securityPolicyUrl",
       r.vulnerability_reporting_url AS "vulnerabilityReportingUrl",
       r.bug_bounty_url AS "bugBountyUrl"
-    FROM packages p
+    FROM packages_live p
     ${BEST_REPO_LINK_JOIN}
     WHERE p.purl = ANY($(purls))
     `,
@@ -912,7 +913,7 @@ export async function getContactDetailsByPurls(
       r.pvr_enabled                 AS "pvrEnabled",
       r.contacts_last_refreshed     AS "contactsLastRefreshed",
       ${SECURITY_CONTACTS_SUBQUERY} AS "securityContacts"
-    FROM packages p
+    FROM packages_live p
     ${BEST_REPO_LINK_JOIN}
     WHERE p.purl = ANY($(purls))
     `,
@@ -967,15 +968,15 @@ export async function listPackagesForScatter(
       s.id::text                                           AS "stewardshipId",
       s.status                                             AS "stewardshipStatus",
       COALESCE(ap_counts.cnt, 0)                           AS "openVulns"
-    FROM packages p
+    FROM packages_live p
     LEFT JOIN stewardships s ON s.package_id = p.id
     LEFT JOIN LATERAL (
       SELECT COUNT(*)::int AS cnt FROM advisory_packages WHERE package_id = p.id
     ) ap_counts ON true
     LEFT JOIN LATERAL (
       SELECT r.scorecard_score
-      FROM package_repos pr
-      JOIN repos r ON r.id = pr.repo_id
+      FROM package_repos_live pr
+      JOIN repos_live r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
@@ -1023,7 +1024,7 @@ export async function getAdvisoriesByPackageId(
       FROM advisory_packages ap
       JOIN advisories a ON a.id = ap.advisory_id
       LEFT JOIN advisory_affected_ranges ar ON ar.advisory_package_id = ap.id AND ar.deleted_at IS NULL
-      JOIN packages p ON p.id = ap.package_id
+      JOIN packages_live p ON p.id = ap.package_id
       WHERE ap.package_id = $(packageId)::bigint
       GROUP BY a.osv_id, a.severity, a.is_critical, p.latest_version
     )
@@ -1127,7 +1128,7 @@ export async function getAdvisoriesByPurls(
         ) FILTER (WHERE ar.id IS NOT NULL),
         '[]'::jsonb
       ) AS ranges
-    FROM packages p
+    FROM packages_live p
     LEFT JOIN advisory_packages ap ON ap.package_id = p.id
     LEFT JOIN advisories a ON a.id = ap.advisory_id
     LEFT JOIN advisory_affected_ranges ar ON ar.advisory_package_id = ap.id AND ar.deleted_at IS NULL
@@ -1199,16 +1200,16 @@ export async function getReportingProtocolByPurl(
       rp.sources,
       r.bug_bounty_url AS "bugBountyUrl",
       rp.assembled_at AS "assembledAt"
-    FROM packages p
+    FROM packages_live p
     JOIN LATERAL (
       SELECT pr2.repo_id
-      FROM package_repos pr2
+      FROM package_repos_live pr2
       WHERE pr2.package_id = p.id
       ${bestRepoLinkOrderBy('pr2')}
       LIMIT 1
     ) pr ON true
     JOIN repo_reporting_protocols rp ON rp.repo_id = pr.repo_id
-    JOIN repos r ON r.id = pr.repo_id
+    JOIN repos_live r ON r.id = pr.repo_id
     WHERE p.purl = $(purl)
     `,
     { purl },
@@ -1231,16 +1232,16 @@ export async function getReportingProtocolsByPurls(
       rp.sources,
       r.bug_bounty_url AS "bugBountyUrl",
       rp.assembled_at AS "assembledAt"
-    FROM packages p
+    FROM packages_live p
     JOIN LATERAL (
       SELECT pr2.repo_id
-      FROM package_repos pr2
+      FROM package_repos_live pr2
       WHERE pr2.package_id = p.id
       ${bestRepoLinkOrderBy('pr2')}
       LIMIT 1
     ) pr ON true
     JOIN repo_reporting_protocols rp ON rp.repo_id = pr.repo_id
-    JOIN repos r ON r.id = pr.repo_id
+    JOIN repos_live r ON r.id = pr.repo_id
     WHERE p.purl = ANY($(purls))
     `,
     { purls },

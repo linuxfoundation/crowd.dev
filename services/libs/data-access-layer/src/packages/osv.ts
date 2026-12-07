@@ -109,7 +109,7 @@ export async function findPackageId(
   const row = await qx.selectOneOrNone(
     `
     SELECT id
-    FROM packages
+    FROM packages_live
     WHERE ecosystem = $(ecosystem)
       AND COALESCE(namespace, '') = COALESCE($(namespace), '')
       AND name = $(name)
@@ -128,7 +128,7 @@ export async function findPackageIdByPurl(qx: QueryExecutor, purl: string): Prom
   const row = await qx.selectOneOrNone(
     `
     SELECT id
-    FROM packages
+    FROM packages_live
     WHERE purl = $(purl)
     `,
     { purl },
@@ -150,7 +150,7 @@ export async function findPackageIdsByName(
   const rows: Array<{ id: string; name: string }> = await qx.select(
     `
     SELECT p.id, u.name
-    FROM packages p
+    FROM packages_live p
     JOIN unnest($(names)::text[]) AS u(name)
       ON (CASE WHEN p.namespace IS NOT NULL THEN p.namespace || '/' || p.name ELSE p.name END) = u.name
     WHERE p.ecosystem = $(ecosystem)
@@ -171,7 +171,7 @@ export async function findPackageIdsByGroupArtifact(
   const rows: Array<{ id: string; group_id: string; artifact_id: string }> = await qx.select(
     `
     SELECT p.id, u.group_id, u.artifact_id
-    FROM packages p
+    FROM packages_live p
     JOIN unnest($(groupIds)::text[], $(artifactIds)::text[]) AS u(group_id, artifact_id)
       ON p.namespace = u.group_id AND p.name = u.artifact_id
     WHERE p.ecosystem = $(ecosystem)
@@ -369,7 +369,7 @@ export async function getPackagePage(
   return qx.select(
     `
     SELECT id, ecosystem, latest_version
-    FROM packages
+    FROM packages_live
     WHERE id > $(cursor) AND latest_version IS NOT NULL
     ORDER BY id
     LIMIT $(batchSize)

@@ -6,7 +6,7 @@ export async function findPackageIdsByPurl(
   purls: string[],
 ): Promise<Map<string, number>> {
   if (purls.length === 0) return new Map()
-  const rows = await qx.select(`SELECT id, purl FROM packages WHERE purl = ANY($(purls))`, {
+  const rows = await qx.select(`SELECT id, purl FROM packages_live WHERE purl = ANY($(purls))`, {
     purls,
   })
   return new Map(rows.map((r: { purl: string; id: number }) => [r.purl, r.id]))
@@ -69,7 +69,7 @@ export async function listMavenPackagesToSync(
         p.dependent_repos_count    AS "dependentReposCount",
         p.latest_version           AS "latestVersion",
         p.ingestion_source         AS "ingestionSource"
-      FROM packages p
+      FROM packages_live p
       WHERE
         p.ecosystem = 'maven'
         AND p.is_critical
@@ -101,7 +101,7 @@ export async function listMavenPackagesToSync(
       p.latest_version            AS "latestVersion",
       p.ingestion_source          AS "ingestionSource"
     FROM packages_universe pu
-    LEFT JOIN packages p ON p.purl = pu.purl
+    LEFT JOIN packages_live p ON p.purl = pu.purl
     WHERE
       pu.ecosystem = 'maven'
       AND pu.is_critical = false
@@ -144,7 +144,7 @@ export async function listMavenCriticalPackagesById(
       p.dependent_repos_count    AS "dependentReposCount",
       p.latest_version           AS "latestVersion",
       p.ingestion_source         AS "ingestionSource"
-    FROM packages p
+    FROM packages_live p
     WHERE p.ecosystem = 'maven'
       AND p.is_critical
       AND p.namespace IS NOT NULL
@@ -187,7 +187,7 @@ export async function listMavenPackagesForRepoUrlRecompute(
       declared_repository_url AS "declaredRepositoryUrl",
       repository_url          AS "repositoryUrl",
       homepage
-    FROM packages
+    FROM packages_live
     WHERE ecosystem = 'maven'
       ${options.criticalOnly ? 'AND is_critical' : ''}
       AND id > $(afterId)
