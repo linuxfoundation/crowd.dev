@@ -45,6 +45,7 @@ import {
 } from './projectsMissingFromPcc'
 import { createSegment, readBackendApiConfig } from './segmentCreationClient'
 import type { BackendApiConfig } from './segmentCreationClient'
+import { showInsightsProjectOfSegment } from './showInsightsProject'
 import {
   isSingleFileExport,
   resolveSyncErrorsNotReportedByExport,
@@ -621,7 +622,7 @@ export class PccProjectConsumer {
         )
       }
       if (showsOnInsights) {
-        const shown = await showInsightsProject(tx, segment.id)
+        const shown = await showInsightsProjectOfSegment(pgpQx(tx), segment.id)
         log.info(
           { segmentId: segment.id, from: segment.status, to: project.status, shown },
           'PCC moved the project out of formation or prospect',
@@ -732,19 +733,6 @@ async function findSegmentBySourceId(
   if (rows.length === 0) return null
   if (rows.length === 1) return rows[0]
   return { ambiguous: true, candidates: rows.map((r) => ({ id: r.id, name: r.name })) }
-}
-
-async function showInsightsProject(db: DbConnOrTx, segmentId: string): Promise<boolean> {
-  const result = await db.result(
-    `UPDATE "insightsProjects"
-     SET enabled = TRUE,
-         "updatedAt" = NOW()
-     WHERE "segmentId" = $(segmentId)
-       AND "deletedAt" IS NULL
-       AND NOT enabled`,
-    { segmentId },
-  )
-  return result.rowCount > 0
 }
 
 function detectHierarchyMismatch(segment: SegmentRow, cdpTarget: CdpHierarchyTarget): string[] {
