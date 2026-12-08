@@ -20,6 +20,12 @@ vi.mock('@crowd/common', async (importOriginal) => ({
 }))
 
 const WEBHOOK_TOKEN = 'webhook-token'
+
+function requestError(status: number, description: string) {
+  return new Error(description, {
+    cause: { description, response: new Response(null, { status }) },
+  })
+}
 const merger = { id: 5, username: 'merger' }
 
 function buildContext(action: string) {
@@ -87,7 +93,7 @@ describe('GitLab merge request webhook', () => {
     ['403 Forbidden', 403],
     ['404 Not Found', 404],
   ])('skips a merge request the token cannot read (%s)', async (message, status) => {
-    showMergeRequest.mockRejectedValue({ message, response: { status, data: { message } } })
+    showMergeRequest.mockRejectedValue(requestError(status, message))
     const { ctx, processData, publishStream } = buildContext('close')
 
     await expect(handler(ctx)).resolves.toBeUndefined()
@@ -97,10 +103,7 @@ describe('GitLab merge request webhook', () => {
   })
 
   it('rethrows a rate limit that GitLab reports as a 403', async () => {
-    showMergeRequest.mockRejectedValue({
-      message: '403 Forbidden',
-      response: { status: 403, data: { message: 'Rate limit exceeded' }, headers: {} },
-    })
+    showMergeRequest.mockRejectedValue(requestError(403, 'Rate limit exceeded'))
     const { ctx, processData } = buildContext('merge')
 
     await expect(handler(ctx)).rejects.toBeInstanceOf(RateLimitError)
@@ -108,10 +111,7 @@ describe('GitLab merge request webhook', () => {
   })
 
   it('rethrows any other error', async () => {
-    showMergeRequest.mockRejectedValue({
-      message: '500 Internal Server Error',
-      response: { status: 500, data: {} },
-    })
+    showMergeRequest.mockRejectedValue(requestError(500, '500 Internal Server Error'))
     const { ctx, processData } = buildContext('close')
 
     await expect(handler(ctx)).rejects.toMatchObject({ message: '500 Internal Server Error' })
