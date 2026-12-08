@@ -60,8 +60,6 @@ const handleRootStream: GitlabRootStreamHandler = async (ctx, data) => {
     await ctx.updateIntegrationRefreshToken(newTokens.refresh_token)
   }
 
-  // Every run polls issues and merge requests: data that only arrives by webhook stops
-  // silently when GitLab disables a hook.
   const streamTypes = [
     GitlabStreamType.ISSUES,
     GitlabStreamType.MERGE_REQUESTS,
