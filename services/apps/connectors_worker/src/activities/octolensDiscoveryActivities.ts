@@ -260,29 +260,3 @@ export async function prepareOctolensDiscovery(): Promise<IOctolensDiscoveryPlan
 export async function finishOctolensDiscovery(): Promise<void> {
   await softDeleteEmptyOctolensSubprojects(dbStoreQx(svc.postgres.writer))
 }
-
-// The single-activity form, kept registered for discovery runs started before the per-workspace
-// activities shipped (their history replays it); remove once no such run can be in flight.
-export async function runOctolensDiscovery(): Promise<void> {
-  const { anchorId, workspaces } = await prepareOctolensDiscovery()
-  if (!anchorId) {
-    return
-  }
-  let reconciled = false
-  const failures: unknown[] = []
-  for (const workspace of workspaces) {
-    try {
-      const result = await discoverOctolensWorkspace(anchorId, workspace)
-      reconciled ||= result.reconciled
-    } catch (err) {
-      failures.push(err)
-      svc.log.error({ err, workspace }, 'octolens discovery: workspace failed, skipping it')
-    }
-  }
-  if (reconciled) {
-    await finishOctolensDiscovery()
-  }
-  if (failures.length === workspaces.length) {
-    throw failures[0]
-  }
-}
