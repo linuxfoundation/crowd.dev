@@ -11,12 +11,6 @@ interface SegmentTarget {
   grandparentId: string | null;
 }
 
-export interface GithubConnectPayload {
-  code: QueryParam;
-  installId: QueryParam;
-  setupAction: QueryParam;
-}
-
 export interface GitlabConnectPayload extends SegmentTarget {
   code: QueryParam;
   state: QueryParam;

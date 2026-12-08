@@ -16,9 +16,6 @@
         alt="GitHub logo"
       />
     </template>
-    <template #afterTitle>
-      <lf-github-version-tag version="v2" tooltip-content="New integration" class="ml-2" />
-    </template>
     <template #belowTitle>
       <drawer-description integration-key="github" />
     </template>
@@ -106,7 +103,6 @@ import { Platform } from '@/shared/modules/platform/types/Platform';
 import { showIntegrationProgressNotification } from '@/modules/integration/helpers/integration-progress-notification';
 import { dateHelper } from '@/shared/date-helper/date-helper';
 import { parseDuplicateRepoError, customRepoErrorMessage } from '@/shared/helpers/error-message.helper';
-import LfGithubVersionTag from '@/config/integrations/github/components/github-version-tag.vue';
 import DrawerDescription from '@/modules/admin/modules/integration/components/drawer-description.vue';
 import DrawerFooterButtons from '@/modules/admin/modules/integration/components/drawer-footer-buttons.vue';
 import ChangesConfirmationModal from '@/modules/admin/modules/integration/components/changes-confirmation-modal.vue';

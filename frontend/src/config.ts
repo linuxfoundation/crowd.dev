@@ -7,7 +7,6 @@ interface AppConfig {
   websocketsUrl?: string;
   tenantMode: string;
   isPlanEnabled: boolean;
-  gitHubInstallationUrl?: string;
   discordInstallationUrl?: string;
   edition?: string;
   communityPremium?: string;
@@ -79,7 +78,6 @@ const defaultConfig: AppConfig = {
   websocketsUrl: import.meta.env.VUE_APP_WEBSOCKETS_URL,
   tenantMode,
   isPlanEnabled,
-  gitHubInstallationUrl: import.meta.env.VUE_APP_GITHUB_INSTALLATION_URL,
   discordInstallationUrl: import.meta.env.VUE_APP_DISCORD_INSTALLATION_URL,
   edition: import.meta.env.VUE_APP_EDITION,
   communityPremium: import.meta.env.VUE_APP_COMMUNITY_PREMIUM,
@@ -133,7 +131,6 @@ const composedConfig: AppConfig = {
   websocketsUrl: 'CROWD_VUE_APP_WEBSOCKETS_URL',
   tenantMode,
   isPlanEnabled,
-  gitHubInstallationUrl: 'CROWD_VUE_APP_GITHUB_INSTALLATION_URL',
   discordInstallationUrl: 'CROWD_VUE_APP_DISCORD_INSTALLATION_URL',
   edition: 'CROWD_VUE_APP_EDITION',
   communityPremium: 'CROWD_VUE_APP_COMMUNITY_PREMIUM',

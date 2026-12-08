@@ -33,12 +33,3 @@ export interface MappedRepos {
     url: string;
   }[];
 }
-
-export interface GithubInstallation {
-  id: string;
-  installationId: string;
-  type: string;
-  numRepos: number;
-  login: string;
-  avatarUrl: string;
-}
