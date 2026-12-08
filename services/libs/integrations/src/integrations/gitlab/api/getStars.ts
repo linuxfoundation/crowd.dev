@@ -9,11 +9,13 @@ import { getUser } from './getUser'
 export const getStars = async ({
   api,
   projectId,
+  updatedAfter,
   ctx,
 }: {
   api: InstanceType<typeof Gitlab>
   projectId: string
   page: number
+  updatedAfter?: string
   ctx: IProcessStreamContext
 }): Promise<GitlabApiResult<GitlabStarData[]>> => {
   const semaphore = new RedisSemaphore({
@@ -40,13 +42,19 @@ export const getStars = async ({
     await semaphore.release()
   }
 
+  // The starrers API can't filter by date and lists oldest first, so drop stars already ingested.
+  if (updatedAfter) {
+    const cutoff = new Date(updatedAfter).getTime()
+    stars = stars.filter((star) => new Date(star.starred_since).getTime() >= cutoff)
+  }
+
   const users = []
   for (const star of stars) {
     const user = await getUser(api, star.user.id, ctx)
     users.push(user)
   }
 
-  ctx.log.info({ stars, users }, 'stars')
+  ctx.log.debug({ stars, users }, 'stars')
 
   return {
     data: stars.map((star, index) => ({

@@ -431,7 +431,13 @@ export const handleMergeRequestCommitsStream: GitlabStreamHandler = async (ctx, 
 }
 
 const handleStarsStream: GitlabStreamHandler = async (ctx, api, data) => {
-  const result = await getStars({ api, projectId: data.projectId, page: data.page, ctx })
+  const result = await getStars({
+    api,
+    projectId: data.projectId,
+    page: data.page,
+    updatedAfter: data.updatedAfter,
+    ctx,
+  })
   await handleApiResult({
     ctx,
     result,
