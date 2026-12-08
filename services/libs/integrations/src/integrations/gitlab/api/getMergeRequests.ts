@@ -10,16 +10,15 @@ export const getMergeRequests = async ({
   api,
   projectId,
   page,
+  updatedAfter,
   ctx,
 }: {
   api: InstanceType<typeof Gitlab>
   projectId: string
   page: number
+  updatedAfter?: string
   ctx: IProcessStreamContext
 }): Promise<GitlabApiResult<GitlabMergeRequestData[]>> => {
-  const since = ctx.onboarding
-    ? undefined
-    : new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
   const perPage = 20
 
   const semaphore = new RedisSemaphore({
@@ -38,7 +37,7 @@ export const getMergeRequests = async ({
       projectId,
       page,
       perPage,
-      updatedAfter: since,
+      updatedAfter,
       showExpanded: true,
     })
 

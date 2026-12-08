@@ -1,4 +1,4 @@
-import { Gitlab, UserSchema } from '@gitbeaker/rest'
+import { Gitlab, MergeRequestSchema, UserSchema } from '@gitbeaker/rest'
 
 import { timeout } from '@crowd/common'
 
@@ -7,10 +7,12 @@ import {
   IProcessWebhookStreamContext,
   ProcessWebhookStreamHandler,
 } from '../../types'
+import { handleGitlabError } from './api/errorHandler'
 import { getUser } from './api/getUser'
 import {
   handleMergeRequestCommitsStream,
   handleMergeRequestDiscussionsAndEvents,
+  processMergeRequestStateChanges,
 } from './processStream'
 import {
   GitlabApiData,
@@ -103,30 +105,41 @@ const handleMergeRequestWebhook: GitlabWebhookHandler = async (ctx, api, payload
       pathWithNamespace: data.project.path_with_namespace,
       isWebhook: true,
     })
-  } else if (data.object_attributes.action === 'close') {
-    user = await getUser(api, data.user.id, ctx as IProcessStreamContext)
-    await ctx.processData<GitlabApiData<typeof data>>({
-      data: {
-        data: data,
-        user: user,
-      },
-      type: GitlabWebhookType.MERGE_REQUEST_CLOSED,
-      projectId: data.project.id.toString(),
-      pathWithNamespace: data.project.path_with_namespace,
-      isWebhook: true,
-    })
-  } else if (data.object_attributes.action === 'merge') {
-    user = await getUser(api, data.user.id, ctx as IProcessStreamContext)
-    await ctx.processData<GitlabApiData<typeof data>>({
-      data: {
-        data: data,
-        user: user,
-      },
-      type: GitlabWebhookType.MERGE_REQUEST_MERGED,
-      projectId: data.project.id.toString(),
-      pathWithNamespace: data.project.path_with_namespace,
-      isWebhook: true,
-    })
+  } else if (
+    data.object_attributes.action === 'close' ||
+    data.object_attributes.action === 'merge'
+  ) {
+    // Read the merge request from the API and emit it the way polling does, so the activity gets
+    // the sourceId polling builds (from merged_at / closed_at) and the two paths dedupe.
+    const projectId = data.project.id.toString()
+    let mergeRequest: MergeRequestSchema
+    try {
+      mergeRequest = (await api.MergeRequests.show(
+        projectId,
+        data.object_attributes.iid,
+      )) as MergeRequestSchema
+    } catch (error) {
+      if (/^40[34]\b/.test(error?.message ?? '')) {
+        ctx.log.warn(
+          { projectId, mergeRequestIId: data.object_attributes.iid, error: error.message },
+          'Merge request not readable with the integration token, skipping webhook',
+        )
+        return
+      }
+      throw handleGitlabError(
+        error,
+        `getMergeRequest:${projectId}:${data.object_attributes.iid}`,
+        ctx.log,
+      )
+    }
+
+    await processMergeRequestStateChanges(
+      ctx as IProcessStreamContext,
+      api,
+      mergeRequest,
+      projectId,
+      data.project.path_with_namespace,
+    )
   } else if (data.object_attributes.action === 'approved') {
     // do nothing - go on to trigger merge request events and commits
   } else if (data.object_attributes.action === 'update') {

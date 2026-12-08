@@ -4,6 +4,7 @@ import {
   AUTO_MANAGED_INTEGRATION_PLATFORMS,
   IGithubIntegrationSettings,
   IIntegration,
+  IntegrationRunState,
   IntegrationState,
   PlatformType,
 } from '@crowd/types'
@@ -965,4 +966,22 @@ export async function listGithubIntegrationsNeedingReconcile(qx: QueryExecutor):
     },
   )
   return rows.map((row) => row.id)
+}
+
+// A run is processed only when every one of its streams was, so it bounds what has been fetched.
+export async function findLastProcessedRunStartedAt(
+  qx: QueryExecutor,
+  runId: string,
+): Promise<string | null> {
+  const row = await qx.selectOneOrNone(
+    `SELECT "createdAt"
+     FROM integration.runs
+     WHERE "integrationId" = (SELECT "integrationId" FROM integration.runs WHERE id = $(runId))
+       AND id != $(runId)
+       AND state = $(state)
+     ORDER BY "createdAt" DESC
+     LIMIT 1`,
+    { runId, state: IntegrationRunState.PROCESSED },
+  )
+  return row ? new Date(row.createdAt).toISOString() : null
 }

@@ -42,6 +42,7 @@ export interface IGenerateStreamsContext extends IIntegrationContext {
   isManualRun?: boolean
   manualSettings?: unknown
   additionalInfo?: unknown
+  getLastSuccessfulRunStartedAt: () => Promise<string | undefined>
 }
 
 export interface IProcessStreamContext extends IIntegrationContext {
