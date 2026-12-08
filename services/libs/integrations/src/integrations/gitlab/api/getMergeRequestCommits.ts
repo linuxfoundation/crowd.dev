@@ -5,7 +5,7 @@ import { timeout } from '@crowd/common'
 import { IProcessStreamContext } from '../../../types'
 import { GitlabApiResult, GitlabMergeRequestCommitData } from '../types'
 import { RedisSemaphore } from '../utils/lock'
-import { handleGitlabError } from './errorHandler'
+import { getGitlabErrorStatus, handleGitlabError, isGitlabRateLimitError } from './errorHandler'
 
 export const getMergeRequestCommits = async ({
   api,
@@ -49,16 +49,29 @@ export const getMergeRequestCommits = async ({
         extendedCommits.push(extendedCommit as ExpandedCommitSchema)
         await timeout(500)
       } catch (error) {
-        const handledError = handleGitlabError(
-          error,
-          `getMergeRequestCommits:getCommit:${projectId}:${commit.id}`,
-          ctx.log,
-        )
-        // Only rethrow if it's a rate limit error
-        if (handledError.name === 'RateLimitError') {
-          throw handledError
+        const endpoint = `getMergeRequestCommits:getCommit:${projectId}:${commit.id}`
+        const status = getGitlabErrorStatus(error)
+
+        if (!isGitlabRateLimitError(error) && status === 404) {
+          ctx.log.warn({ projectId, commitId: commit.id }, 'Commit no longer exists, skipping it')
+          continue
         }
-        ctx.log.error(`Failed to fetch extended commit for ${commit.id}: ${error}`)
+
+        if (isGitlabRateLimitError(error) || status === undefined || status < 500) {
+          throw handleGitlabError(error, endpoint, ctx.log)
+        }
+
+        // GitLab can fail to compute stats for very large diffs; without them the commit loads.
+        try {
+          const commitWithoutStats = await api.Commits.show(projectId, commit.id)
+          extendedCommits.push(commitWithoutStats as ExpandedCommitSchema)
+          ctx.log.warn(
+            { projectId, commitId: commit.id, status },
+            'Commit stats failed, ingesting the commit without line counts',
+          )
+        } catch (retryError) {
+          throw handleGitlabError(retryError, endpoint, ctx.log)
+        }
       }
     }
 
@@ -73,7 +86,7 @@ export const getMergeRequestCommits = async ({
     await semaphore.release()
   }
 
-  ctx.log.info({ extendedCommits }, 'extended commits')
+  ctx.log.debug({ extendedCommits }, 'extended commits')
 
   return {
     data: extendedCommits.map((commit) => ({

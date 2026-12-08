@@ -26,6 +26,9 @@ const getHeader = (headers: HeaderSource, name: string): string | undefined => {
 const getErrorResponse = (err: any) => err?.cause?.response ?? err?.response
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const getGitlabErrorStatus = (err: any): number | undefined => getErrorResponse(err)?.status
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const getErrorMessage = (err: any): string =>
   err?.cause?.description || getErrorResponse(err)?.data?.message || err?.message || ''
 
@@ -41,7 +44,7 @@ export const isGitlabRateLimitError = (err: any): boolean => {
   if (!err) return false
   if (isRetriedOut429(err)) return true
 
-  const status = getErrorResponse(err)?.status
+  const status = getGitlabErrorStatus(err)
   if (status === 429) return true
   return status === 403 && getErrorMessage(err).toLowerCase().includes('rate limit')
 }
