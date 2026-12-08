@@ -137,6 +137,7 @@
                     hide-details
                     :segment-id="integration.segmentId"
                     :grandparent-id="integration.grandparentId"
+                    @connected="reloadIntegrations"
                   >
                     Connect {{ integrationConfig(integration.platform)?.name }}
                   </component>
@@ -367,6 +368,12 @@ watch(() => query.value, () => {
   offset.value = 0;
   fetchGlobalIntegrations();
 });
+
+const reloadIntegrations = () => {
+  offset.value = 0;
+  fetchGlobalIntegrations();
+  fetchGlobalIntegrationStatusCount();
+};
 
 onMounted(() => {
   fetchGlobalIntegrations();

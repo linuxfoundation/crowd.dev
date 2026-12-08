@@ -26,6 +26,7 @@ import type { CdpSegmentIndex, CreationPlan } from './creationPlan'
 import type { ProjectToCreate } from './creationRun'
 import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existingProjects'
 import type { CdpSubprojectIndex } from './existingProjects'
+import { becomesVisibleOnStatusChange } from './insightsVisibility'
 import {
   PROJECT_CREATION_BLOCKED,
   PROJECT_CREATION_FAILED,
@@ -44,6 +45,7 @@ import {
 } from './projectsMissingFromPcc'
 import { createSegment, readBackendApiConfig } from './segmentCreationClient'
 import type { BackendApiConfig } from './segmentCreationClient'
+import { showInsightsProjectOfSegment } from './showInsightsProject'
 import {
   isSingleFileExport,
   resolveSyncErrorsNotReportedByExport,
@@ -594,6 +596,8 @@ export class PccProjectConsumer {
       })
     }
 
+    const showsOnInsights = becomesVisibleOnStatusChange(segment.status, project.status)
+
     if (!this.dryRun) {
       await upsertSegment(tx, project.pccProjectId, project)
       const nameConflict = await upsertInsightsProject(
@@ -617,6 +621,13 @@ export class PccProjectConsumer {
           },
         )
       }
+      if (showsOnInsights) {
+        const shown = await showInsightsProjectOfSegment(pgpQx(tx), segment.id)
+        log.info(
+          { segmentId: segment.id, from: segment.status, to: project.status, shown },
+          'PCC moved the project out of formation or prospect',
+        )
+      }
     } else {
       log.info(
         {
@@ -626,6 +637,7 @@ export class PccProjectConsumer {
           status: project.status,
           maturity: project.maturity,
           hierarchyMismatch: hasHierarchyMismatch,
+          showsOnInsights,
         },
         '[dry-run] Would upsert segment',
       )
@@ -682,6 +694,7 @@ interface SegmentRow {
   id: string
   name: string
   slug: string | null
+  status: string | null
   parentName: string | null
   grandparentName: string | null
 }
@@ -699,7 +712,7 @@ function isAmbiguousMatch(
 
 async function findSegmentById(db: DbConnOrTx, segmentId: string): Promise<SegmentRow | null> {
   return db.oneOrNone<SegmentRow>(
-    `SELECT id, name, slug, "parentName", "grandparentName"
+    `SELECT id, name, slug, status, "parentName", "grandparentName"
      FROM segments
      WHERE id = $(segmentId) AND "tenantId" = $(tenantId)`,
     { segmentId, tenantId: DEFAULT_TENANT_ID },
@@ -711,7 +724,7 @@ async function findSegmentBySourceId(
   sourceId: string,
 ): Promise<SegmentRow | null | AmbiguousSegmentMatch> {
   const rows = await db.manyOrNone<SegmentRow>(
-    `SELECT id, name, slug, "parentName", "grandparentName"
+    `SELECT id, name, slug, status, "parentName", "grandparentName"
      FROM segments
      WHERE "sourceId" = $(sourceId) AND type = 'subproject' AND "tenantId" = $(tenantId)
      LIMIT 2`,

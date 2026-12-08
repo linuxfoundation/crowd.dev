@@ -1,5 +1,4 @@
 import type { Component } from 'vue';
-import config from '@/config';
 import github from './github/config';
 import githubNango from './github-nango/config';
 import git from './git/config';
@@ -43,20 +42,10 @@ export interface IntegrationConfig {
   autoManaged?: boolean; // Configured automatically by the platform; never offered for users to connect
 }
 
-export const getGithubIntegration = () => {
-  if (config.env === 'staging') {
-    const useGitHubNango = localStorage.getItem('useGitHubNango') === 'true';
-
-    return useGitHubNango ? githubNango : github;
-  }
-
-  return github;
-};
-
 export const lfIntegrations: (useGitHubNango?: boolean) => Record<string, IntegrationConfig> = (
   useGitHubNango?: boolean,
 ) => ({
-  github: useGitHubNango ? githubNango : getGithubIntegration(),
+  github: useGitHubNango ? githubNango : github,
   git,
   gitlab,
   gerrit,

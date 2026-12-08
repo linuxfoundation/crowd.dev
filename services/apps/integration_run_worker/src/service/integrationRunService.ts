@@ -5,6 +5,7 @@ import {
   SearchSyncWorkerEmitter,
 } from '@crowd/common_services'
 import { DbStore } from '@crowd/data-access-layer/src/database'
+import { findLastProcessedRunStartedAt } from '@crowd/data-access-layer/src/integrations'
 import IntegrationRunRepository from '@crowd/data-access-layer/src/old/apps/integration_run_worker/integrationRun.repo'
 import MemberAttributeSettingsRepository from '@crowd/data-access-layer/src/old/apps/integration_run_worker/memberAttributeSettings.repo'
 import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
@@ -333,6 +334,9 @@ export default class IntegrationRunService extends LoggerBase {
 
       // this is mainly for github when we add new repos
       additionalInfo,
+
+      getLastSuccessfulRunStartedAt: async () =>
+        (await findLastProcessedRunStartedAt(dbStoreQx(this.store), runId)) ?? undefined,
 
       log: this.log,
       cache,
