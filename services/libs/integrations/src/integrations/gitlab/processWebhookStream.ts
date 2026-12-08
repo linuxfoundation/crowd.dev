@@ -7,7 +7,7 @@ import {
   IProcessWebhookStreamContext,
   ProcessWebhookStreamHandler,
 } from '../../types'
-import { handleGitlabError } from './api/errorHandler'
+import { handleGitlabError, isGitlabRateLimitError } from './api/errorHandler'
 import { getUser } from './api/getUser'
 import {
   handleMergeRequestCommitsStream,
@@ -119,7 +119,7 @@ const handleMergeRequestWebhook: GitlabWebhookHandler = async (ctx, api, payload
         data.object_attributes.iid,
       )) as MergeRequestSchema
     } catch (error) {
-      if (/^40[34]\b/.test(error?.message ?? '')) {
+      if (!isGitlabRateLimitError(error) && /^40[34]\b/.test(error?.message ?? '')) {
         ctx.log.warn(
           { projectId, mergeRequestIId: data.object_attributes.iid, error: error.message },
           'Merge request not readable with the integration token, skipping webhook',

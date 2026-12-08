@@ -3,7 +3,7 @@ import { Gitlab, IssueSchema, OffsetPagination } from '@gitbeaker/rest'
 import { IProcessStreamContext } from '../../../types'
 import { GitlabApiResult, GitlabIssueData } from '../types'
 import { RedisSemaphore } from '../utils/lock'
-import { handleGitlabError } from './errorHandler'
+import { handleGitlabError, isGitlabRateLimitError } from './errorHandler'
 import { getUser } from './getUser'
 
 export const getIssues = async ({
@@ -43,7 +43,10 @@ export const getIssues = async ({
     issues = response.data as IssueSchema[]
     pagination = response.paginationInfo
   } catch (error) {
-    if (error.message === '403 Forbidden' || error.message === '404 Project Not Found') {
+    if (
+      !isGitlabRateLimitError(error) &&
+      (error.message === '403 Forbidden' || error.message === '404 Project Not Found')
+    ) {
       return {
         data: [],
         nextPage: null,

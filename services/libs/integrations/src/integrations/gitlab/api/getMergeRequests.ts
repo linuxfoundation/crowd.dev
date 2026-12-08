@@ -3,7 +3,7 @@ import { Gitlab, MergeRequestSchema, OffsetPagination } from '@gitbeaker/rest'
 import { IProcessStreamContext } from '../../../types'
 import { GitlabApiResult, GitlabMergeRequestData } from '../types'
 import { RedisSemaphore } from '../utils/lock'
-import { handleGitlabError } from './errorHandler'
+import { handleGitlabError, isGitlabRateLimitError } from './errorHandler'
 import { getUser } from './getUser'
 
 export const getMergeRequests = async ({
@@ -44,7 +44,10 @@ export const getMergeRequests = async ({
     mergeRequests = response.data as MergeRequestSchema[]
     pagination = response.paginationInfo
   } catch (error) {
-    if (error.message === '403 Forbidden' || error.message === '404 Project Not Found') {
+    if (
+      !isGitlabRateLimitError(error) &&
+      (error.message === '403 Forbidden' || error.message === '404 Project Not Found')
+    ) {
       return {
         data: [],
         nextPage: null,

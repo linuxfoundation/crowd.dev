@@ -16,6 +16,19 @@ const getHeader = (
   return headerKey ? headers[headerKey] : undefined
 }
 
+// GitLab throttles with a 429, or with a 403 whose message mentions the rate limit.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const isGitlabRateLimitError = (err: any): boolean => {
+  if (!err) return false
+  if (err.message?.includes('Error 429')) return true
+  if (err.response?.status === 429) return true
+  if (err.response?.status === 403) {
+    const errorMessage = err.response.data?.message || err.message || ''
+    return errorMessage.toLowerCase().includes('rate limit')
+  }
+  return false
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const handleGitlabError = (err: any, endpoint: string, logger: Logger) => {
   // we get no headers in this case, so we need to handle it differently
