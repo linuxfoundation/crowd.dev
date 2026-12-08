@@ -16,7 +16,8 @@ const getHeader = (
   return headerKey ? headers[headerKey] : undefined
 }
 
-// GitLab throttles with a 429, or with a 403 whose message mentions the rate limit.
+// GitLab throttles with a 429, or a 403 whose message mentions the rate limit:
+// https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const isGitlabRateLimitError = (err: any): boolean => {
   if (!err) return false

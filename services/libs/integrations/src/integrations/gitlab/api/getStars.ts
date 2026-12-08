@@ -42,7 +42,8 @@ export const getStars = async ({
     await semaphore.release()
   }
 
-  // The starrers API can't filter by date and lists oldest first, so drop stars already ingested.
+  // Starrers can't be filtered by date and come oldest first; drop stars already ingested.
+  // https://docs.gitlab.com/api/project_starring/#list-users-who-starred-a-project
   if (updatedAfter) {
     const cutoff = new Date(updatedAfter).getTime()
     stars = stars.filter((star) => new Date(star.starred_since).getTime() >= cutoff)
