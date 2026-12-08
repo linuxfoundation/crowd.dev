@@ -122,7 +122,7 @@ const props = defineProps<{
   grandparentId: string | null;
 }>();
 
-const emit = defineEmits<{(e: 'update:modelValue', value: boolean): void }>();
+const emit = defineEmits<{(e: 'update:modelValue', value: boolean): void; (e: 'connected'): void }>();
 
 const integrationStore = useIntegrationStore();
 const { trackEvent } = useProductTracking();
@@ -257,6 +257,7 @@ const connect = () => {
       }
 
       isDrawerVisible.value = false;
+      emit('connected');
     })
     .catch((error) => {
       errorHandler(error);

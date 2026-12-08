@@ -118,8 +118,6 @@ import LfxTab from '@/ui-kit/lfx/tabs/tab.vue';
 import AppIntegrationProgressWrapper from '@/modules/integration/components/integration-progress-wrapper.vue';
 import { storeToRefs } from 'pinia';
 import { useIntegrationStore } from '@/modules/integration/store/integration.store';
-import { useAuthStore } from '@/modules/auth/store/auth.store';
-import config from '@/config';
 import { links } from '@/config/links';
 import type { Integration } from '@/modules/admin/modules/integration/types/Integration';
 import type { Project } from '@/modules/lf/segments/types/Segments';
@@ -136,21 +134,11 @@ const { array, loadingFetch } = storeToRefs(integrationStore);
 
 const { id, grandparentId } = route.params;
 
-const authStore = useAuthStore();
-const userId = computed(() => authStore.user?.id);
-const teamUserIds = computed(() => config.permissions.teamUserIds);
-const env = computed(() => config.env);
-
-const isTeamUser = computed(() => env.value !== 'production' || teamUserIds.value?.includes(userId.value!));
-
 const useGitHubNango = computed(() => {
   const githubIntegration = array.value.find(
     (integration: Integration<unknown>) => integration.platform === 'github',
   );
-  if (githubIntegration) {
-    return !!githubIntegration.isNango;
-  }
-  return !!isTeamUser.value;
+  return !githubIntegration || !!githubIntegration.isNango;
 });
 
 const subproject = ref<Pick<Project, 'name' | 'grandparentName'>>();
