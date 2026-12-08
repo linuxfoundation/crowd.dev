@@ -259,30 +259,6 @@ class IntegrationRepository {
     return integrations as any[]
   }
 
-  /**
-   * Find an integration using the integration identifier and a platform.
-   * @param identifier The integration identifier
-   * @returns The integration object
-   */
-  // TODO: Test
-  static async findByIdentifier(identifier: string, platform: string): Promise<Array<object>> {
-    const options = await SequelizeRepository.getDefaultIRepositoryOptions()
-
-    const record = await options.database.integration.findOne({
-      where: {
-        integrationIdentifier: identifier,
-        platform,
-        deletedAt: null,
-      },
-    })
-
-    if (!record) {
-      throw new Error404()
-    }
-
-    return this._populateRelations(record, SequelizeRepository.getQueryExecutor(options))
-  }
-
   static async findById(id, options: IRepositoryOptions) {
     const transaction = SequelizeRepository.getTransaction(options)
 
