@@ -10,16 +10,14 @@ import { getUser } from './getUser'
 export const getForks = async ({
   api,
   projectId,
+  updatedAfter,
   ctx,
 }: {
   api: InstanceType<typeof Gitlab>
   projectId: string
+  updatedAfter?: string
   ctx: IProcessStreamContext
 }): Promise<GitlabApiResult<GitlabForkData[]>> => {
-  const since = ctx.onboarding
-    ? undefined
-    : new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-
   const semaphore = new RedisSemaphore({
     integrationId: ctx.integration.id,
     apiCallType: 'getForks',
@@ -32,7 +30,7 @@ export const getForks = async ({
   try {
     await semaphore.acquire()
     forks = (await api.Projects.allForks(projectId, {
-      updatedAfter: since,
+      updatedAfter,
     })) as ProjectSchema[]
   } catch (error) {
     if (error.message === '404 Project Not Found') {

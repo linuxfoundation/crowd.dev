@@ -85,6 +85,7 @@ export interface GitlabRootStream {
     id: string
     path_with_namespace: string
   }[]
+  updatedAfter?: string
 }
 
 export interface GitlabBasicStream {
@@ -92,6 +93,7 @@ export interface GitlabBasicStream {
   pathWithNamespace: string
   page: number
   meta?: Record<string, unknown>
+  updatedAfter?: string
 }
 interface GitlabWebhookBase {
   object_kind: string
