@@ -74,7 +74,7 @@ const LEGACY = {
   deletedAt: null,
 }
 const REPO_URL = 'https://github.com/dummy-org/dummy-repo'
-const ORGS = [{ name: 'dummy-org', repos: [{ name: 'dummy-repo', url: REPO_URL }] }]
+const ORGS = [{ name: 'dummy-org', fullSync: true, repos: [{ name: 'dummy-repo', url: REPO_URL }] }]
 
 describe('legacy github migration activities', () => {
   beforeEach(() => {
@@ -91,12 +91,16 @@ describe('legacy github migration activities', () => {
   })
 
   describe('prepareLegacyGithubMigration', () => {
-    it('returns the connect payload built from the legacy repos and their segments', async () => {
+    it('returns the connect payload for the legacy repos and their segments, without following the whole org', async () => {
       await expect(prepareLegacyGithubMigration({ integrationId: LEGACY.id })).resolves.toEqual({
         status: 'ready',
         segmentId: SEGMENT,
         payload: {
-          built: { orgs: ORGS, segmentId: SEGMENT, existingMapping: { [REPO_URL]: SEGMENT } },
+          built: {
+            orgs: [{ ...ORGS[0], fullSync: false }],
+            segmentId: SEGMENT,
+            existingMapping: { [REPO_URL]: SEGMENT },
+          },
           skipInsightsEnrichment: true,
         },
       })
@@ -201,7 +205,7 @@ describe('legacy github migration activities', () => {
       await expect(disconnectLegacyGithubIntegration(input)).resolves.toBeUndefined()
     })
 
-    it('retries a backend failure or a rate limit but not a refusal', async () => {
+    it('retries a backend failure, a rate limit or a 404 for a live integration, but not a refusal', async () => {
       for (const status of [503, 429]) {
         mocks.deleteIntegration.mockRejectedValueOnce(
           new mocks.BackendRequestError('later', status),
@@ -212,7 +216,7 @@ describe('legacy github migration activities', () => {
       }
 
       mocks.deleteIntegration.mockRejectedValueOnce(new mocks.BackendRequestError('gone', 404))
-      await expect(disconnectLegacyGithubIntegration(input)).rejects.toMatchObject({
+      await expect(disconnectLegacyGithubIntegration(input)).rejects.not.toMatchObject({
         nonRetryable: true,
       })
 

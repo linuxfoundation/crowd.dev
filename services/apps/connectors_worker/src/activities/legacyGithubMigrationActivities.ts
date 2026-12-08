@@ -143,7 +143,11 @@ export async function prepareLegacyGithubMigration({
     status: 'ready',
     segmentId,
     payload: {
-      ...buildGithubIntegrationPayload({ orgs, segmentId, existingMapping: mapping }),
+      ...buildGithubIntegrationPayload({
+        orgs: orgs.map((org) => ({ ...org, fullSync: false })),
+        segmentId,
+        existingMapping: mapping,
+      }),
       skipInsightsEnrichment: true,
     },
   }
@@ -167,12 +171,13 @@ export async function disconnectLegacyGithubIntegration({
     try {
       await deleteIntegration(integrationId, segmentId, config, BACKEND_WRITE_TIMEOUT_MS)
     } catch (err) {
-      const alreadyDeleted =
-        err instanceof BackendRequestError &&
-        err.status === HTTP_NOT_FOUND &&
-        (await isDeleted(qx, integrationId))
-      if (!alreadyDeleted) {
+      if (!(err instanceof BackendRequestError) || err.status !== HTTP_NOT_FOUND) {
         throw err
+      }
+      if (!(await isDeleted(qx, integrationId))) {
+        throw new Error(
+          `Backend answered 404 for live integration ${integrationId}: ${err.message}`,
+        )
       }
     }
   })
