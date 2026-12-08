@@ -43,16 +43,21 @@ describe('migrateLegacyGithubIntegrations', () => {
     )
   })
 
-  it('disconnects then reconnects each integration in turn, pausing between them and leaving skipped ones connected', async () => {
+  it('checks each integration right before it disconnects and reconnects it, pausing after a migration and leaving skipped ones connected', async () => {
     mocks.listLegacyGithubIntegrationsToMigrate.mockResolvedValue([
       { id: 'i1', segmentId: 's1' },
       { id: 'i2', segmentId: 's2' },
       { id: 'i3', segmentId: 's3' },
     ])
-    mocks.prepareLegacyGithubMigration
-      .mockResolvedValueOnce(ready('s1'))
-      .mockResolvedValueOnce({ status: 'skipped', reason: 'no_repos' })
-      .mockResolvedValueOnce(ready('s3'))
+    const prepared: Record<string, unknown> = {
+      i1: ready('s1'),
+      i2: { status: 'skipped', reason: 'no_repos' },
+      i3: ready('s3'),
+    }
+    mocks.prepareLegacyGithubMigration.mockImplementation(async ({ integrationId }) => {
+      mocks.calls.push(`prepare ${integrationId}`)
+      return prepared[integrationId]
+    })
 
     await expect(
       migrateLegacyGithubIntegrations({ limit: 3, delaySeconds: 30, integrationIds: ['i1'] }),
@@ -67,9 +72,12 @@ describe('migrateLegacyGithubIntegrations', () => {
       integrationIds: ['i1'],
     })
     expect(mocks.calls).toEqual([
+      'prepare i1',
       'disconnect i1',
       'connect i1',
       'sleep 30000',
+      'prepare i2',
+      'prepare i3',
       'disconnect i3',
       'connect i3',
     ])

@@ -63,7 +63,13 @@ export async function migrateLegacyGithubIntegrations(
     skipped: [],
   }
 
+  let pauseBeforeNext = false
   for (const { id: integrationId } of integrations) {
+    if (pauseBeforeNext) {
+      await sleep(delaySeconds * 1000)
+      pauseBeforeNext = false
+    }
+
     const prepared = await prepareLegacyGithubMigration({ integrationId })
     if (prepared.status === 'skipped') {
       log.warn('legacy github integration skipped', { integrationId, reason: prepared.reason })
@@ -71,14 +77,11 @@ export async function migrateLegacyGithubIntegrations(
       continue
     }
 
-    if (summary.migrated > 0) {
-      await sleep(delaySeconds * 1000)
-    }
-
     const { segmentId, payload } = prepared
     await disconnectLegacyGithubIntegration({ integrationId, segmentId })
     await connectGithubNangoIntegration({ legacyIntegrationId: integrationId, segmentId, payload })
     summary.migrated += 1
+    pauseBeforeNext = true
   }
 
   log.info('legacy github integrations migration complete', {
