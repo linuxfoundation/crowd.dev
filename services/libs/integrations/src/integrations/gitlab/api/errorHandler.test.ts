@@ -6,7 +6,7 @@ import { handleGitlabError, isGitlabRateLimitError } from './errorHandler'
 
 // Shaped like @gitbeaker/rest's GitbeakerRequestError: the fetch Response sits on error.cause.
 function requestError(status: number, description: string, headers: Record<string, string> = {}) {
-  const error = new Error(description, {
+  const error = Object.assign(new Error(description), {
     cause: { description, response: new Response(null, { status, headers }) },
   })
   error.name = 'GitbeakerRequestError'

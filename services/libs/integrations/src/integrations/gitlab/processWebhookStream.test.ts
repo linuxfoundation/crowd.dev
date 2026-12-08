@@ -22,7 +22,7 @@ vi.mock('@crowd/common', async (importOriginal) => ({
 const WEBHOOK_TOKEN = 'webhook-token'
 
 function requestError(status: number, description: string) {
-  return new Error(description, {
+  return Object.assign(new Error(description), {
     cause: { description, response: new Response(null, { status }) },
   })
 }
