@@ -886,7 +886,12 @@ export default class IntegrationService {
     }
   }
 
-  async githubNangoConnect(settings, mapping, integrationId?: string) {
+  async githubNangoConnect(
+    settings,
+    mapping,
+    integrationId?: string,
+    skipInsightsEnrichment = false,
+  ) {
     const existingTransaction = SequelizeRepository.getTransaction(this.options)
 
     const transaction =
@@ -945,7 +950,7 @@ export default class IntegrationService {
           if (insightsProject) {
             await txService.updateInsightsProject({
               insightsProjectId: insightsProject.id,
-              isFirstUpdate: true,
+              isFirstUpdate: !skipInsightsEnrichment,
               platform: PlatformType.GITHUB_NANGO,
               segmentId: insightsProject.segmentId,
               transaction,

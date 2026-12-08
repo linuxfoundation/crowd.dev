@@ -8,6 +8,7 @@ export default async (req, res) => {
     req.body.settings,
     req.body.mapping,
     req.body.integrationId,
+    req.body.skipInsightsEnrichment === true,
   )
   await req.responseHandler.success(req, res, payload)
 }
