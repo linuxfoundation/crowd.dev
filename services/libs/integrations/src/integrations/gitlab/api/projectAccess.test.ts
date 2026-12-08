@@ -39,6 +39,12 @@ describe('isProjectFeatureDisabled', () => {
     expect(isProjectFeatureDisabled({ issues_access_level: 'enabled' }, 'issues')).toBe(false)
     expect(isProjectFeatureDisabled({ issues_access_level: 'disabled' }, 'stars')).toBe(false)
   })
+
+  it('does not trust the per-user flag when the access level says the feature is on', () => {
+    expect(
+      isProjectFeatureDisabled({ issues_access_level: 'private', issues_enabled: false }, 'issues'),
+    ).toBe(false)
+  })
 })
 
 describe('handleProjectListingError', () => {

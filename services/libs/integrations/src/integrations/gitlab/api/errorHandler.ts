@@ -25,8 +25,8 @@ const getHeader = (headers: HeaderSource, name: string): string | undefined => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const getErrorResponse = (err: any) => err?.cause?.response ?? err?.response
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const getGitlabErrorStatus = (err: any): number | undefined => getErrorResponse(err)?.status
+export const getGitlabErrorStatus = (err: unknown): number | undefined =>
+  getErrorResponse(err)?.status
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const getErrorMessage = (err: any): string =>

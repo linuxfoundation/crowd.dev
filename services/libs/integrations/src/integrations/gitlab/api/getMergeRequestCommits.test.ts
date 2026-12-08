@@ -68,14 +68,31 @@ describe('getMergeRequestCommits', () => {
     expect(result.data).toEqual([{ data: commit, user: null }])
   })
 
-  it('fails when the commit still cannot be read without stats', async () => {
-    const error = requestError(500, '500 Internal Server Error')
-    showCommit.mockRejectedValue(error)
+  it('skips the commit when it cannot be read without stats either', async () => {
+    showCommit.mockRejectedValue(requestError(500, '500 Internal Server Error'))
 
-    await expect(fetchCommits()).rejects.toBe(error)
+    const result = await fetchCommits()
+
+    expect(result.data).toEqual([])
+    expect(showCommit).toHaveBeenCalledTimes(2)
   })
 
-  it('fails on a permission error instead of skipping the commit', async () => {
+  it('retries without stats when gitbeaker already retried a 502', async () => {
+    const commit = { id: 'sha-1' }
+    showCommit
+      .mockRejectedValueOnce(
+        new Error(
+          'Could not successfully complete this request after 10 retries, last status code: 502. Verify the status of the endpoint.',
+        ),
+      )
+      .mockResolvedValueOnce(commit)
+
+    const result = await fetchCommits()
+
+    expect(result.data).toEqual([{ data: commit, user: null }])
+  })
+
+  it('fails on a token or permission error instead of skipping the commit', async () => {
     const error = requestError(403, '403 Forbidden')
     showCommit.mockRejectedValue(error)
 

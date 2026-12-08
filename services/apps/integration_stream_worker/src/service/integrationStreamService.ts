@@ -143,16 +143,25 @@ export default class IntegrationStreamService extends LoggerBase {
       return
     }
 
-    await this.repo.markStreamError(stream.id, {
-      location,
-      message,
-      metadata,
-      errorMessage: err?.message,
-      errorStack: err?.stack,
-      errorString: err ? JSON.stringify(err) : undefined,
-    })
+    // An error that sets retryable: false won't succeed on retry. Recording it as out of retries
+    // fails the run now instead of after hours of retries, and lets the run finish as error.
+    const retryable = (err as { retryable?: boolean } | undefined)?.retryable !== false
+    const maxRetries = WORKER_SETTINGS().maxStreamRetries
 
-    if (stream.retries + 1 <= WORKER_SETTINGS().maxStreamRetries) {
+    await this.repo.markStreamError(
+      stream.id,
+      {
+        location,
+        message,
+        metadata,
+        errorMessage: err?.message,
+        errorStack: err?.stack,
+        errorString: err ? JSON.stringify(err) : undefined,
+      },
+      retryable ? undefined : maxRetries,
+    )
+
+    if (retryable && stream.retries + 1 <= maxRetries) {
       // delay for #retries * 15 minutes
       const until = addSeconds(new Date(), (stream.retries + 1) * 15 * 60)
       this.log.warn({ until: until.toISOString() }, 'Retrying stream!')

@@ -52,25 +52,30 @@ export const getMergeRequestCommits = async ({
         const endpoint = `getMergeRequestCommits:getCommit:${projectId}:${commit.id}`
         const status = getGitlabErrorStatus(error)
 
-        if (!isGitlabRateLimitError(error) && status === 404) {
+        if (isGitlabRateLimitError(error) || status === 401 || status === 403) {
+          throw handleGitlabError(error, endpoint, ctx.log)
+        }
+
+        if (status === 404) {
           ctx.log.warn({ projectId, commitId: commit.id }, 'Commit no longer exists, skipping it')
           continue
         }
 
-        if (isGitlabRateLimitError(error) || status === undefined || status < 500) {
-          throw handleGitlabError(error, endpoint, ctx.log)
-        }
-
-        // GitLab can fail to compute stats for very large diffs; without them the commit loads.
         try {
           const commitWithoutStats = await api.Commits.show(projectId, commit.id)
           extendedCommits.push(commitWithoutStats as ExpandedCommitSchema)
           ctx.log.warn(
-            { projectId, commitId: commit.id, status },
-            'Commit stats failed, ingesting the commit without line counts',
+            { projectId, commitId: commit.id, status, error: error?.message },
+            'Commit with stats failed, ingesting it without line counts',
           )
         } catch (retryError) {
-          throw handleGitlabError(retryError, endpoint, ctx.log)
+          if (isGitlabRateLimitError(retryError)) {
+            throw handleGitlabError(retryError, endpoint, ctx.log)
+          }
+          ctx.log.warn(
+            { projectId, commitId: commit.id, status, error: retryError?.message },
+            'Commit not readable with or without stats, skipping it',
+          )
         }
       }
     }

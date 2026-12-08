@@ -17,22 +17,28 @@ export const isProjectFeatureDisabled = (
   listing: GitlabProjectListing,
 ): boolean => {
   const { accessLevel, enabled } = FEATURE_SWITCHES[listing]
-  return (
-    (accessLevel !== undefined && project[accessLevel] === 'disabled') ||
-    (enabled !== undefined && project[enabled] === false)
-  )
+  // *_enabled is computed for the token's user (false when it only lost access), so prefer
+  // *_access_level: https://docs.gitlab.com/api/projects/
+  if (accessLevel !== undefined && typeof project[accessLevel] === 'string') {
+    return project[accessLevel] === 'disabled'
+  }
+  return enabled !== undefined && project[enabled] === false
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const isAccessError = (error: any): boolean => {
+const getErrorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
+const isAccessError = (error: unknown): boolean => {
   const status = getGitlabErrorStatus(error)
   if (status !== undefined) {
     return status === 403 || status === 404
   }
-  return /^40[34]\b/.test(error?.message ?? '')
+  return /^40[34]\b/.test(getErrorMessage(error))
 }
 
 export class GitlabProjectNotReadableError extends Error {
+  readonly retryable = false
+
   constructor(projectId: string, listing: GitlabProjectListing, reason: string) {
     super(
       `GitLab project ${projectId}: ${listing} not readable with the integration token (${reason}). ` +
@@ -48,8 +54,7 @@ export const handleProjectListingError = async (
   api: InstanceType<typeof Gitlab>,
   projectId: string,
   listing: GitlabProjectListing,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  error: any,
+  error: unknown,
   ctx: IProcessStreamContext,
 ): Promise<void> => {
   const endpoint = `${listing}:${projectId}`
@@ -65,7 +70,7 @@ export const handleProjectListingError = async (
     if (isGitlabRateLimitError(projectError) || !isAccessError(projectError)) {
       throw handleGitlabError(projectError, `project:${projectId}`, ctx.log)
     }
-    throw new GitlabProjectNotReadableError(projectId, listing, projectError.message)
+    throw new GitlabProjectNotReadableError(projectId, listing, getErrorMessage(projectError))
   }
 
   if (isProjectFeatureDisabled(project, listing)) {
@@ -73,5 +78,5 @@ export const handleProjectListingError = async (
     return
   }
 
-  throw new GitlabProjectNotReadableError(projectId, listing, error.message)
+  throw new GitlabProjectNotReadableError(projectId, listing, getErrorMessage(error))
 }

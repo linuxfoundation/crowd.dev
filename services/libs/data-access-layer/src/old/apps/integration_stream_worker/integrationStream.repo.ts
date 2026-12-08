@@ -309,19 +309,24 @@ export default class IntegrationStreamRepository extends RepositoryBase<Integrat
     this.checkUpdateRowCount(result.rowCount, 1)
   }
 
-  public async markStreamError(streamId: string, error: unknown): Promise<void> {
+  public async markStreamError(
+    streamId: string,
+    error: unknown,
+    minRetries?: number,
+  ): Promise<void> {
     const result = await this.db().result(
       `update integration.streams
          set state = $(state),
              "processedAt" = now(),
              error = $(error),
-             retries = coalesce(retries, 0) + 1,
+             retries = greatest(coalesce(retries, 0) + 1, $(minRetries)),
              "updatedAt" = now()
        where id = $(streamId)`,
       {
         streamId,
         state: IntegrationStreamState.ERROR,
         error: JSON.stringify(error),
+        minRetries: minRetries ?? 0,
       },
     )
 
