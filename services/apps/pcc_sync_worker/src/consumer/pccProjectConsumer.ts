@@ -16,6 +16,13 @@ import { MetadataStore, S3Service, SnowflakeExportJob, buildPlatformFilter } fro
 import { parsePccRow } from '../parser'
 import type { CdpHierarchyTarget, ParsedPccProject, PccParentMetadata } from '../parser'
 import {
+  applyContributionVisibility,
+  loadFormationProjects,
+  planContributionVisibility,
+  readContributionVisibilityMode,
+} from './contributionVisibility'
+import type { ContributionVisibilityMode } from './contributionVisibility'
+import {
   addToCreationSummary,
   creationSummaryCounts,
   emptyCreationSummary,
@@ -91,6 +98,7 @@ export class PccProjectConsumer {
     private readonly creation: CreationSettings = { mode: 'off', maxProjectsPerRun: 0 },
     private readonly backendApi: BackendApiConfig | null = null,
     private readonly parentMetadataMode: ParentMetadataMode = 'off',
+    private readonly contributionVisibilityMode: ContributionVisibilityMode = 'off',
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -329,6 +337,7 @@ export class PccProjectConsumer {
         // it up later. Otherwise dry-run jobs are permanently stuck.
         await this.releaseClaimBestEffort(job.id)
         await this.syncParentMetadata(job, parentsByPccProjectId)
+        await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
       } else {
         await this.metadataStore.markCompleted(job.id, {
@@ -341,6 +350,7 @@ export class PccProjectConsumer {
         })
         const createdPccProjectIds = await this.createMissingProjects(job, projectsToCreate)
         await this.syncParentMetadata(job, parentsByPccProjectId)
+        await this.syncContributionVisibility(job)
         await this.resolveCreationFailuresOfProjectsInCdp(job, [
           ...syncedPccProjectIds,
           ...createdPccProjectIds,
@@ -368,6 +378,43 @@ export class PccProjectConsumer {
           log.error({ jobId: job.id, updateErr }, 'Failed to mark job as failed')
         }
       }
+    }
+  }
+
+  // Runs after the parent metadata, which can move a parent into formation, and never throws.
+  private async syncContributionVisibility(job: SnowflakeExportJob): Promise<void> {
+    const mode = effectiveParentMetadataMode(this.contributionVisibilityMode, this.dryRun)
+    if (mode === 'off') return
+
+    try {
+      const qx = pgpQx(this.db)
+      const projects = await loadFormationProjects(qx)
+      const changes = planContributionVisibility(projects)
+
+      if (mode === 'on') {
+        await applyContributionVisibility(qx, changes)
+      }
+      for (const change of changes) {
+        log.info(
+          change,
+          mode === 'on'
+            ? 'Changed the visibility of a formation or prospect project'
+            : '[dry-run] Would change the visibility of a formation or prospect project',
+        )
+      }
+
+      log.info(
+        {
+          jobId: job.id,
+          mode,
+          projects: projects.length,
+          toShow: changes.filter((change) => change.action === 'show').length,
+          toHide: changes.filter((change) => change.action === 'hide').length,
+        },
+        'PCC contribution visibility sync completed',
+      )
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC contribution visibility sync failed')
     }
   }
 
@@ -1021,6 +1068,9 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   const parentMetadataMode = readParentMetadataMode()
   log.info({ parentMetadataMode }, 'PCC parent metadata sync settings')
 
+  const contributionVisibilityMode = readContributionVisibilityMode()
+  log.info({ contributionVisibilityMode }, 'PCC contribution visibility sync settings')
+
   return new PccProjectConsumer(
     metadataStore,
     s3Service,
@@ -1030,5 +1080,6 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     creation,
     backendApi,
     parentMetadataMode,
+    contributionVisibilityMode,
   )
 }
