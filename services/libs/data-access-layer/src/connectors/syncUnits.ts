@@ -68,7 +68,6 @@ export interface IRunningUnitCounts {
   backfill: number
 }
 
-// A watermark may state its phase; without one, a unit is a backfill until its first successful run.
 const isBackfill = (unit: string): string =>
   `COALESCE(${unit}.watermark->>'phase' = 'backfill', ${unit}."lastSuccessAt" IS NULL)`
 
