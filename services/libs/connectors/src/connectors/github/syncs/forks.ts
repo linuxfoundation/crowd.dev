@@ -37,7 +37,11 @@ async function runForksSync(ctx: SyncContext): Promise<SyncOutcome> {
     }
 
     cursor = pageInfo.endCursor ?? cursor
-    await ctx.commitWatermark({ phase: 'incremental', since, cursor })
+    await ctx.commitWatermark({
+      phase: pageInfo.hasNextPage ? watermark.phase : 'incremental',
+      since,
+      cursor,
+    })
 
     if (!pageInfo.hasNextPage) {
       return { complete: true }

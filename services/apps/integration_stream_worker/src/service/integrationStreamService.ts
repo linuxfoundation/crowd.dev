@@ -135,7 +135,10 @@ export default class IntegrationStreamService extends LoggerBase {
       )
       if (stream.runId) {
         await this.repo.resetStream(stream.id)
-        await this.repo.delayRun(stream.runId, until)
+        if (!(await this.repo.delayRun(stream.runId, until))) {
+          // The run already failed, so no delayed run will pick this stream up again.
+          await this.repo.delayStream(stream.id, until, false)
+        }
       } else {
         await this.repo.delayStream(stream.id, until)
       }
@@ -143,16 +146,24 @@ export default class IntegrationStreamService extends LoggerBase {
       return
     }
 
-    await this.repo.markStreamError(stream.id, {
-      location,
-      message,
-      metadata,
-      errorMessage: err?.message,
-      errorStack: err?.stack,
-      errorString: err ? JSON.stringify(err) : undefined,
-    })
+    // Stored as out of retries so the run worker counts the stream as final.
+    const retryable = (err as { retryable?: boolean } | undefined)?.retryable !== false
+    const maxRetries = WORKER_SETTINGS().maxStreamRetries
 
-    if (stream.retries + 1 <= WORKER_SETTINGS().maxStreamRetries) {
+    await this.repo.markStreamError(
+      stream.id,
+      {
+        location,
+        message,
+        metadata,
+        errorMessage: err?.message,
+        errorStack: err?.stack,
+        errorString: err ? JSON.stringify(err) : undefined,
+      },
+      retryable ? undefined : maxRetries,
+    )
+
+    if (retryable && stream.retries + 1 <= maxRetries) {
       // delay for #retries * 15 minutes
       const until = addSeconds(new Date(), (stream.retries + 1) * 15 * 60)
       this.log.warn({ until: until.toISOString() }, 'Retrying stream!')
@@ -170,15 +181,21 @@ export default class IntegrationStreamService extends LoggerBase {
 
     // stop run because of stream error
     if (stream.runId) {
-      this.log.warn('Reached maximum retries for stream! Stopping the run!')
+      this.log.warn(
+        retryable
+          ? 'Reached maximum retries for stream! Stopping the run!'
+          : 'Stream failed with an error that retrying cannot fix! Stopping the run!',
+      )
       await this.triggerRunError(
         stream.runId,
         'stream-run-stop',
-        'Stream reached maximum retries!',
+        retryable ? 'Stream reached maximum retries!' : `Stream failed: ${err?.message}`,
         {
           retries: stream.retries + 1,
-          maxRetries: WORKER_SETTINGS().maxStreamRetries,
+          maxRetries,
+          retryable,
         },
+        err,
       )
     }
   }

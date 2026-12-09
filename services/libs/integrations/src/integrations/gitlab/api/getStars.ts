@@ -3,17 +3,19 @@ import { Gitlab, ProjectStarrerSchema } from '@gitbeaker/rest'
 import { IProcessStreamContext } from '../../../types'
 import { GitlabApiResult, GitlabStarData } from '../types'
 import { RedisSemaphore } from '../utils/lock'
-import { handleGitlabError } from './errorHandler'
 import { getUser } from './getUser'
+import { handleProjectListingError } from './projectAccess'
 
 export const getStars = async ({
   api,
   projectId,
+  updatedAfter,
   ctx,
 }: {
   api: InstanceType<typeof Gitlab>
   projectId: string
   page: number
+  updatedAfter?: string
   ctx: IProcessStreamContext
 }): Promise<GitlabApiResult<GitlabStarData[]>> => {
   const semaphore = new RedisSemaphore({
@@ -29,15 +31,20 @@ export const getStars = async ({
     await semaphore.acquire()
     stars = (await api.Projects.allStarrers(projectId)) as ProjectStarrerSchema[]
   } catch (error) {
-    if (error.message === '404 Project Not Found') {
-      return {
-        data: [],
-        nextPage: null,
-      }
+    await handleProjectListingError(api, projectId, 'stars', error, ctx)
+    return {
+      data: [],
+      nextPage: null,
     }
-    throw handleGitlabError(error, `getStars:${projectId}`, ctx.log)
   } finally {
     await semaphore.release()
+  }
+
+  // Starrers can't be filtered by date and come oldest first; drop stars already ingested.
+  // https://docs.gitlab.com/api/project_starring/#list-users-who-starred-a-project
+  if (updatedAfter) {
+    const cutoff = new Date(updatedAfter).getTime()
+    stars = stars.filter((star) => new Date(star.starred_since).getTime() >= cutoff)
   }
 
   const users = []
@@ -46,7 +53,7 @@ export const getStars = async ({
     users.push(user)
   }
 
-  ctx.log.info({ stars, users }, 'stars')
+  ctx.log.debug({ stars, users }, 'stars')
 
   return {
     data: stars.map((star, index) => ({

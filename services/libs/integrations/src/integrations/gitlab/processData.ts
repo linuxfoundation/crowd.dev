@@ -459,9 +459,9 @@ const parseAuthoredCommit = ({
     channel: `https://gitlab.com/${pathWithNamespace}`,
     score: GITLAB_GRID[GitlabActivityType.AUTHORED_COMMIT].score,
     attributes: {
-      insertions: data.stats.additions,
-      deletions: data.stats.deletions,
-      lines: data.stats.total,
+      insertions: data.stats?.additions,
+      deletions: data.stats?.deletions,
+      lines: data.stats?.total,
       isMerge: data.parent_ids.length > 0,
     },
   }
