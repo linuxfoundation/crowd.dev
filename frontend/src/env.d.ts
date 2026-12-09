@@ -3,7 +3,6 @@ interface ImportMetaEnv {
   readonly VUE_APP_FRONTEND_PROTOCOL?: string;
   readonly VUE_APP_BACKEND_URL?: string;
   readonly VUE_APP_WEBSOCKETS_URL?: string;
-  readonly VUE_APP_GITHUB_INSTALLATION_URL?: string;
   readonly VUE_APP_DISCORD_INSTALLATION_URL?: string;
   readonly VUE_APP_EDITION?: string;
   readonly VUE_APP_COMMUNITY_PREMIUM?: string;

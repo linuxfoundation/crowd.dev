@@ -4,12 +4,9 @@ import type { IntegrationConfig } from '@/config/integrations';
 const LfGithubSettingsDrawer = defineAsyncComponent(
   () => import('@/config/integrations/github-nango/components/settings/github-settings-drawer.vue'),
 );
-// For now we will be referencing the connect component from the github (old) integration
-const GithubConnect = defineAsyncComponent(
-  () => import('@/config/integrations/github/components/github-connect.vue'),
-);
+const GithubConnect = defineAsyncComponent(() => import('./components/github-connect.vue'));
 const GithubMappedRepos = defineAsyncComponent(
-  () => import('@/config/integrations/github/components/github-mapped-repos.vue'),
+  () => import('./components/github-mapped-repos.vue'),
 );
 const GithubParams = defineAsyncComponent(() => import('./components/github-params.vue'));
 const GithubDropdown = defineAsyncComponent(() => import('./components/github-dropdown.vue'));
@@ -18,7 +15,7 @@ const image = new URL('@/assets/images/integrations/github.png', import.meta.url
 
 const github: IntegrationConfig = {
   key: 'github',
-  name: 'GitHub (v2)',
+  name: 'GitHub',
   image,
   description:
     'Sync profile information, star counts, forks, pull requests, issues, and discussions.',

@@ -13,8 +13,7 @@
         </div>
         <div>
           <h6 class="mb-0.5 flex items-center gap-2">
-            {{ props.config.name.replace(' (v2)', '') }}
-            <lf-github-version-tag v-if="isV2" version="v2" tooltip-content="New integration" />
+            {{ props.config.name }}
           </h6>
           <p class="text-neutral-600 text-small">
             {{ props.config.description }}
@@ -161,7 +160,6 @@ import AppIntegrationProgressBar from '@/modules/integration/components/integrat
 import type { IntegrationProgress } from '@/modules/integration/types/IntegrationProgress';
 import { useRoute } from 'vue-router';
 import { dateHelper } from '@/shared/date-helper/date-helper';
-import LfGithubVersionTag from '@/config/integrations/github/components/github-version-tag.vue';
 import IntegrationConfirmationModal from '@/modules/admin/modules/integration/components/integration-confirmation-modal.vue';
 import LfTooltip from '@/ui-kit/tooltip/Tooltip.vue';
 import { IntegrationService } from '@/modules/integration/services/integration.api.service';
@@ -187,7 +185,6 @@ const integration = computed(() => findByPlatform.value(props.config.key));
 
 // shortcut: an unconnected platform passes undefined, as before. revisit: when the status config accepts a missing integration.
 const status = computed(() => getIntegrationStatus(integration.value as IntegrationStatusSource));
-const isV2 = computed(() => integration.value?.isNango && integration.value?.status);
 
 const lastDataCheckCompleted = computed(() => {
   if (['github', 'gerrit', 'jira', 'confluence'].includes(integration.value?.platform ?? '')) {
