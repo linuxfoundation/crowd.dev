@@ -4,20 +4,11 @@ import type { QueryExecutor } from '@crowd/database'
 import type { PccParentMetadata } from '../parser'
 import { becomesVisibleOnStatusChange } from './insightsVisibility'
 import { showInsightsProjectOfSegment } from './showInsightsProject'
+import { readSyncStepMode } from './syncStepMode'
+import type { SyncStepMode } from './syncStepMode'
 
-export type ParentMetadataMode = 'off' | 'dry-run' | 'on'
-
-export function readParentMetadataMode(env: NodeJS.ProcessEnv = process.env): ParentMetadataMode {
-  const raw = env.PCC_PARENT_METADATA_SYNC
-  return raw === 'on' || raw === 'dry-run' ? raw : 'off'
-}
-
-export function effectiveParentMetadataMode(
-  mode: ParentMetadataMode,
-  syncIsDryRun: boolean,
-): ParentMetadataMode {
-  if (mode === 'off') return 'off'
-  return syncIsDryRun ? 'dry-run' : mode
+export function readParentMetadataMode(env: NodeJS.ProcessEnv = process.env): SyncStepMode {
+  return readSyncStepMode(env.PCC_PARENT_METADATA_SYNC)
 }
 
 export interface CdpParentSegment {
