@@ -80,7 +80,7 @@ describe('dispatcher', () => {
     await tick
 
     expect(mocks.claimDue.mock.calls).toEqual([[300], [300], [300], [300], [300]])
-    expect(mocks.sleep.mock.calls).toEqual(Array(4).fill(['5 seconds']))
+    expect(mocks.sleep.mock.calls).toEqual(Array(4).fill([5_000]))
     expect(mocks.touchHeartbeat).toHaveBeenCalledTimes(1)
     expect(mocks.admitByBudget).toHaveBeenCalledTimes(2)
     expect(mocks.startRun.mock.calls.map(([started]) => started.id)).toEqual(
@@ -103,5 +103,19 @@ describe('dispatcher', () => {
       failed: 1,
       durationMs: expect.any(Number),
     })
+  })
+
+  it('starts no refill round that would begin more than 20 seconds into the tick', async () => {
+    mocks.claimDue.mockResolvedValue([])
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValueOnce(0).mockReturnValueOnce(9_000).mockReturnValue(15_001)
+
+    await dispatcher()
+    now.mockRestore()
+
+    expect(mocks.claimDue).toHaveBeenCalledTimes(2)
+    expect(mocks.logDispatchSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ claimed: 0, durationMs: 15_001 }),
+    )
   })
 })

@@ -747,43 +747,54 @@ describe('claiming by kind', () => {
     const integrationId = await createIntegration(qx)
     const due = async (
       channelName: string,
-      platform: string,
       nextRunAgo: string,
-      lastRunComplete: boolean | null,
-      lockedAgo: string | null = null,
+      state: { phase?: string; succeeded?: boolean; complete?: boolean; lockedAgo?: string },
     ) => {
       const id = await createSyncUnit(qx, integrationId, {
         channelName,
         syncName: 'issues',
-        platform,
+        platform: 'github',
       })
-      await setClaimState(qx, id, { lockedAgo, nextRunAgo })
+      await setClaimState(qx, id, { lockedAgo: state.lockedAgo ?? null, nextRunAgo })
       await qx.result(
-        `UPDATE integration.sync_units SET "lastRunComplete" = $(lastRunComplete) WHERE id = $(id)`,
-        { id, lastRunComplete },
+        `UPDATE integration.sync_units
+         SET watermark = $(watermark)::jsonb,
+             "lastSuccessAt" = CASE WHEN $(succeeded) THEN now() END,
+             "lastRunComplete" = $(complete)
+         WHERE id = $(id)`,
+        {
+          id,
+          watermark: state.phase ? JSON.stringify({ phase: state.phase }) : null,
+          succeeded: state.succeeded ?? false,
+          complete: state.complete ?? null,
+        },
       )
       return id
     }
-    const older = await due('older', 'github', '3 minutes', true)
-    const oldest = await due('oldest', 'octolens', '9 minutes', true)
-    const newest = await due('newest', 'github', '1 minute', true)
-    const neverRun = await due('never-run', 'github', '8 minutes', null)
-    const resuming = await due('resuming', 'github', '4 minutes', false)
-    const lapsed = await due('lapsed', 'github', '2 minutes', true, '6 minutes')
-    await due('stale', 'github', '-10 minutes', false, '70 minutes')
+    const older = await due('older', '3 minutes', { phase: 'incremental', succeeded: true })
+    const interrupted = await due('interrupted', '9 minutes', {
+      phase: 'incremental',
+      succeeded: true,
+      complete: false,
+    })
+    const noPhase = await due('no-phase', '1 minute', { succeeded: true, complete: true })
+    const neverRun = await due('never-run', '8 minutes', {})
+    const resuming = await due('resuming', '4 minutes', { phase: 'backfill', succeeded: true })
+    const lapsed = await due('lapsed', '2 minutes', { phase: 'backfill', lockedAgo: '6 minutes' })
+    await due('stale', '-10 minutes', { lockedAgo: '70 minutes' })
     const claimedIds = (units: { id: string; leaseLapsed: boolean }[]) =>
       units.map((u) => `${u.id}:${u.leaseLapsed}`).sort()
 
-    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 1, backfill: 0 })
+    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 0, backfill: 1 })
     expect(claimedIds(await claimDueUnits(qx, 100, 'lapsed'))).toEqual([`${lapsed}:true`])
     expect(await claimDueUnits(qx, 0, 'incremental')).toEqual([])
     expect(await claimDueUnits(qx, -3, 'backfill')).toEqual([])
     expect(claimedIds(await claimDueUnits(qx, 2, 'incremental'))).toEqual(
-      [`${oldest}:false`, `${older}:false`].sort(),
+      [`${interrupted}:false`, `${older}:false`].sort(),
     )
     expect(claimedIds(await claimDueUnits(qx, 1, 'backfill'))).toEqual([`${neverRun}:false`])
-    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 3, backfill: 1 })
-    expect(claimedIds(await claimDueUnits(qx, 5, 'incremental'))).toEqual([`${newest}:false`])
+    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 2, backfill: 2 })
+    expect(claimedIds(await claimDueUnits(qx, 5, 'incremental'))).toEqual([`${noPhase}:false`])
     expect(claimedIds(await claimDueUnits(qx, 5, 'backfill'))).toEqual([`${resuming}:false`])
   })
 })

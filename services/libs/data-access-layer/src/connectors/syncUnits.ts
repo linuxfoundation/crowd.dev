@@ -68,12 +68,15 @@ export interface IRunningUnitCounts {
   backfill: number
 }
 
-// A unit is incremental once its last run completed; until then it is a backfill.
+// A watermark may state its phase; without one, a unit is a backfill until its first successful run.
+const isBackfill = (unit: string): string =>
+  `COALESCE(${unit}.watermark->>'phase' = 'backfill', ${unit}."lastSuccessAt" IS NULL)`
+
 const CLAIM_KIND_FILTER: Record<ClaimKind, string> = {
   any: 'TRUE',
   lapsed: 'su2."lockedAt" IS NOT NULL',
-  incremental: 'su2."lockedAt" IS NULL AND su2."lastRunComplete" IS TRUE',
-  backfill: 'su2."lockedAt" IS NULL AND su2."lastRunComplete" IS NOT TRUE',
+  incremental: `su2."lockedAt" IS NULL AND NOT ${isBackfill('su2')}`,
+  backfill: `su2."lockedAt" IS NULL AND ${isBackfill('su2')}`,
 }
 
 export async function claimDueUnits(
@@ -114,11 +117,11 @@ export async function countRunningUnitsByKind(
   maxRunMinutes: number,
 ): Promise<IRunningUnitCounts> {
   return qx.selectOne(
-    `SELECT (count(*) FILTER (WHERE "lastRunComplete" IS TRUE))::int AS incremental,
-            (count(*) FILTER (WHERE "lastRunComplete" IS NOT TRUE))::int AS backfill
-     FROM integration.sync_units
-     WHERE "lockedAt" IS NOT NULL
-       AND "lockedAt" >= now() - $(maxRunMinutes) * interval '1 minute'`,
+    `SELECT (count(*) FILTER (WHERE NOT ${isBackfill('su')}))::int AS incremental,
+            (count(*) FILTER (WHERE ${isBackfill('su')}))::int AS backfill
+     FROM integration.sync_units su
+     WHERE su."lockedAt" IS NOT NULL
+       AND su."lockedAt" >= now() - $(maxRunMinutes) * interval '1 minute'`,
     { maxRunMinutes },
   )
 }

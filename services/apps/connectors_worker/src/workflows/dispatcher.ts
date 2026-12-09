@@ -14,7 +14,7 @@ const activity = proxyActivities<typeof activities>({
 const CLAIM_LIMIT = 300
 const START_CONCURRENCY = 25
 const REFILL_ROUNDS = 5
-const REFILL_INTERVAL = '5 seconds'
+const REFILL_INTERVAL_MS = 5_000
 const LAST_REFILL_START_MS = 20_000
 
 type StartOutcome = StartRunResult | 'failed'
@@ -27,10 +27,11 @@ export async function dispatcher(): Promise<void> {
 
   for (let round = 1; round <= REFILL_ROUNDS; round += 1) {
     await dispatchRound(counts)
-    if (round === REFILL_ROUNDS || Date.now() - startedAt >= LAST_REFILL_START_MS) {
+    const nextRoundStartMs = Date.now() - startedAt + REFILL_INTERVAL_MS
+    if (round === REFILL_ROUNDS || nextRoundStartMs > LAST_REFILL_START_MS) {
       break
     }
-    await sleep(REFILL_INTERVAL)
+    await sleep(REFILL_INTERVAL_MS)
   }
 
   await activity.logDispatchSummary({ ...counts, durationMs: Date.now() - startedAt })

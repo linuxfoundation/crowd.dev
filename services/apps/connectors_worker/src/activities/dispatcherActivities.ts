@@ -33,8 +33,7 @@ const BUDGET_PROBE_CONCURRENCY = 10
 const CHANNEL_LABEL_MAX_LENGTH = 80
 const LIVE_RUN_STATUSES: WorkflowExecutionStatusName[] = ['RUNNING', 'PAUSED']
 
-// Lapsed leases are always claimed, so a live run keeps its claim and an orphan is restarted.
-// New runs start only into the free slots of their own cap; the rest stay queued.
+// Lapsed leases are claimed before the count, so the runs they belong to hold their slots.
 export async function claimDue(limit: number): Promise<IClaimedUnit[]> {
   const qx = dbStoreQx(svc.postgres.writer)
 
