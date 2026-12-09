@@ -99,13 +99,17 @@ export async function applyContributionVisibility(
       if (ids.length === 0) continue
       await tx.result(
         `
-        UPDATE "insightsProjects"
+        UPDATE "insightsProjects" ip
         SET enabled = $(enabled),
             "updatedAt" = NOW()
-        WHERE id = ANY($(ids)::uuid[])
-          AND "deletedAt" IS NULL
+        FROM segments s
+        WHERE ip.id = ANY($(ids)::uuid[])
+          AND ip."deletedAt" IS NULL
+          AND s.id = ip."segmentId"
+          AND s."isLF"
+          AND s.status::text = ANY($(statuses)::text[])
         `,
-        { enabled, ids },
+        { enabled, ids, statuses: [...STATUSES_HIDDEN_ON_INSIGHTS] },
       )
     }
   })

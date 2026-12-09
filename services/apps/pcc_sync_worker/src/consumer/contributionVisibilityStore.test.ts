@@ -205,6 +205,22 @@ describe('applyContributionVisibility', () => {
     expect(await enabledOf(qx, untouched.insightsProjectId)).toBe(true)
   })
 
+  test('leaves alone a project that became active after the plan was made', async ({ qx }) => {
+    const promoted = await createProject(qx, 'kmesh', {
+      status: SegmentStatus.FORMATION,
+      enabled: true,
+    })
+    await qx.result(`UPDATE segments SET status = 'active' WHERE id = $(segmentId)`, {
+      segmentId: promoted.segmentId,
+    })
+
+    await applyContributionVisibility(qx, [
+      { ...promoted, segmentName: 'n', slug: 's', status: SegmentStatus.FORMATION, action: 'hide' },
+    ])
+
+    expect(await enabledOf(qx, promoted.insightsProjectId)).toBe(true)
+  })
+
   test('does nothing when no change is planned', async ({ qx }) => {
     const project = await createProject(qx, 'kmesh', {
       status: SegmentStatus.FORMATION,
