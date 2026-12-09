@@ -211,4 +211,4 @@ SQL >
 TYPE COPY
 TARGET_DATASOURCE agentic_ai_momentum_glance_ds
 COPY_MODE replace
-COPY_SCHEDULE 0 2 * * *
+COPY_SCHEDULE 45 2 * * *

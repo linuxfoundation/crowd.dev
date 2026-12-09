@@ -5,7 +5,7 @@ DESCRIPTION >
     counted until the erasure or cleanup scripts remove them from the served layer. Activity types
     are platform-qualified (platform:type), as the member filter sends them, and -1 (no score) is
     left out of the sentiment average.
-    Runs daily at 04:30 UTC: after the 01:30 served-layer merger, and outside the
+    Runs daily at 04:30 UTC: after the 00:40-00:48 served-layer merges, and outside the
     01:00-03:00 peak of concurrent copy jobs (linuxfoundation/lfx-cdp-insights-ops#1182).
 
 NODE cdp_member_segment_aggregates_v2_copy_0

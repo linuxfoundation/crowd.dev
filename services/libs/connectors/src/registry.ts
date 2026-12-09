@@ -6,6 +6,10 @@ export function registerConnector<TDeps>(manifest: Manifest<TDeps>): void {
   manifests.set(manifest.platform, manifest)
 }
 
+export function listPlatforms(): string[] {
+  return [...manifests.keys()]
+}
+
 export function findManifest(platform: string): AnyManifest | undefined {
   return manifests.get(platform)
 }

@@ -14,7 +14,7 @@ DESCRIPTION >
     (several long-running neighbors, e.g. `issue_analysis_copy_pipe` spanning ~14 minutes through
     that window, `ossPackages_enriched` ~7 minutes), the same neighborhood as the one observed
     hour-2 concurrent-copy-job cap error in that period. `50 2` lands in hour 2's emptiest observed
-    stretch (no other copy job scheduled after `:50`) with a comfortable margin before
+    stretch (only copy jobs of under two minutes start from `:50`) with a comfortable margin before
     `project_insights_health_breakdown_copy.pipe`'s `55 2` and `project_insights_copy.pipe`'s hard
     `0 3 * * *` deadline (which reads from this pipe's output transitively).
 

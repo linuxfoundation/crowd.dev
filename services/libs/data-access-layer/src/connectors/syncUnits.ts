@@ -61,7 +61,31 @@ export async function upsertSyncUnits(qx: QueryExecutor, units: SyncUnitUpsert[]
   return row.inserted
 }
 
-export async function claimDueUnits(qx: QueryExecutor, limit: number): Promise<IClaimedUnit[]> {
+export type ClaimKind = 'any' | 'lapsed' | 'incremental' | 'backfill'
+
+export interface IRunningUnitCounts {
+  incremental: number
+  backfill: number
+}
+
+const isBackfill = (unit: string): string =>
+  `COALESCE(${unit}.watermark->>'phase' = 'backfill', ${unit}."lastSuccessAt" IS NULL)`
+
+const CLAIM_KIND_FILTER: Record<ClaimKind, string> = {
+  any: 'TRUE',
+  lapsed: 'su2."lockedAt" IS NOT NULL',
+  incremental: `su2."lockedAt" IS NULL AND NOT ${isBackfill('su2')}`,
+  backfill: `su2."lockedAt" IS NULL AND ${isBackfill('su2')}`,
+}
+
+export async function claimDueUnits(
+  qx: QueryExecutor,
+  limit: number,
+  kind: ClaimKind = 'any',
+  platform?: string,
+): Promise<IClaimedUnit[]> {
+  if (limit <= 0) return []
+
   return qx.select(
     `UPDATE integration.sync_units su
      SET "lockedAt" = now(), "updatedAt" = now()
@@ -71,6 +95,8 @@ export async function claimDueUnits(qx: QueryExecutor, limit: number): Promise<I
        WHERE su2.status = 'active'
          AND su2."nextRunAt" <= now()
          AND (su2."lockedAt" IS NULL OR su2."lockedAt" < now() - $(leaseMinutes) * interval '1 minute')
+         AND ${CLAIM_KIND_FILTER[kind]}
+         ${platform === undefined ? '' : 'AND su2.platform = $(platform)'}
          AND EXISTS (
            SELECT 1
            FROM public.integrations i
@@ -83,7 +109,21 @@ export async function claimDueUnits(qx: QueryExecutor, limit: number): Promise<I
      WHERE su.id = due.id
      RETURNING su.id, su."integrationId", su.platform, su."syncName", su."channelId", su."channelName",
                due."leaseLapsed"`,
-    { limit, leaseMinutes: CLAIM_LEASE_MINUTES },
+    { limit, leaseMinutes: CLAIM_LEASE_MINUTES, platform },
+  )
+}
+
+export async function countRunningUnitsByKind(
+  qx: QueryExecutor,
+  maxRunMinutes: number,
+): Promise<IRunningUnitCounts> {
+  return qx.selectOne(
+    `SELECT (count(*) FILTER (WHERE NOT ${isBackfill('su')}))::int AS incremental,
+            (count(*) FILTER (WHERE ${isBackfill('su')}))::int AS backfill
+     FROM integration.sync_units su
+     WHERE su."lockedAt" IS NOT NULL
+       AND su."lockedAt" >= now() - $(maxRunMinutes) * interval '1 minute'`,
+    { maxRunMinutes },
   )
 }
 
@@ -658,4 +698,40 @@ export async function hasActiveSyncUnitsForChannelElsewhere(
     { integrationId, channelId, platform, staleLockBefore },
   )
   return row.exists === true
+}
+
+export interface IDeadLetteredSyncUnit {
+  id: string
+  platform: string
+  integrationId: string
+  channelId: string
+  channelName: string
+  syncName: string
+  lastErrorClass: string | null
+  lastErrorMessage: string | null
+  consecutiveFailures: number
+  // The failed run that dead-lettered the unit: nothing runs it afterwards, so it marks the episode.
+  lastRunAt: Date | null
+  segmentName: string | null
+  segmentSlug: string | null
+}
+
+export async function listDeadLetteredSyncUnits(
+  qx: QueryExecutor,
+): Promise<IDeadLetteredSyncUnit[]> {
+  const rows: (Omit<IDeadLetteredSyncUnit, 'lastRunAt'> & { lastRunAt: string | null })[] =
+    await qx.select(
+      `SELECT su.id, su.platform, su."integrationId", su."channelId", su."channelName", su."syncName",
+              su."lastErrorClass", su."lastErrorMessage", su."consecutiveFailures", su."lastRunAt",
+              s.name AS "segmentName", s.slug AS "segmentSlug"
+       FROM integration.sync_units su
+       JOIN public.integrations i ON i.id = su."integrationId" AND i."deletedAt" IS NULL
+       LEFT JOIN public.segments s ON s.id = i."segmentId"
+       WHERE su.status = 'dead_letter'
+       ORDER BY su."lastRunAt" DESC NULLS LAST, su.id`,
+    )
+  return rows.map((row) => ({
+    ...row,
+    lastRunAt: row.lastRunAt === null ? null : new Date(row.lastRunAt),
+  }))
 }

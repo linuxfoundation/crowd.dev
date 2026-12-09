@@ -6,6 +6,7 @@ import {
   buildGithubOrgSettings,
   connectRepoToSegment,
   connectReposToSegment,
+  deleteIntegration,
   deriveOrganizationProjectNameCandidates,
   deriveProjectNameCandidates,
   fetchGithubIntegration,
@@ -1004,5 +1005,25 @@ describe('backend api client', () => {
 
     await expect(failure).rejects.toBeInstanceOf(BackendRequestError)
     await expect(failure).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('deleteIntegration deletes by id in the segment and throws BackendRequestError with the status', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('true'))
+      .mockResolvedValueOnce(new Response('gone', { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const config = { apiUrl: 'http://api', apiToken: 't' }
+
+    await deleteIntegration('i1', 's1', config)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api/integration?ids%5B%5D=i1&segments%5B%5D=s1',
+      expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer t' } }),
+    )
+    await expect(deleteIntegration('i1', 's1', config)).rejects.toMatchObject({
+      name: 'BackendRequestError',
+      status: 404,
+    })
   })
 })

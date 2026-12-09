@@ -8,6 +8,7 @@ import { octolensConnector } from '@crowd/connectors/src/connectors/octolens'
 import { sessionizeConnector } from '@crowd/connectors/src/connectors/sessionize'
 import { dummyConnector } from '@crowd/connectors/src/testing/dummyConnector'
 
+import { ACTIVITY_SLOTS } from './runLimits'
 import { scheduleCompletenessBackfillSweep } from './schedules/completenessBackfillSweep'
 import { scheduleDispatcher } from './schedules/dispatcher'
 import { scheduleGithubLifecycleSweep } from './schedules/githubLifecycleSweep'
@@ -32,6 +33,7 @@ const DRAIN_TIMEOUT_MS = 9 * 60_000
 
 const options: Options = {
   drainTimeoutMs: DRAIN_TIMEOUT_MS,
+  maxConcurrentActivityTaskExecutions: ACTIVITY_SLOTS,
   postgres: {
     enabled: true,
   },

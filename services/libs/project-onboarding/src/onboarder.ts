@@ -522,17 +522,39 @@ export async function postGithubNangoConnect(
   payload: Record<string, unknown>,
   apiUrl: string,
   token: string,
+  timeoutMs = BACKEND_REQUEST_TIMEOUT_MS,
 ): Promise<void> {
   const response = await fetch(`${apiUrl}/github-nango-connect`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(BACKEND_REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   })
 
   if (!response.ok) {
     throw new BackendRequestError(
       `GitHub integration returned HTTP ${response.status}: ${response.statusText} - ${await readErrorBody(response)}`,
+      response.status,
+    )
+  }
+}
+
+export async function deleteIntegration(
+  integrationId: string,
+  segmentId: string,
+  config: IBackendApiConfig,
+  timeoutMs = BACKEND_REQUEST_TIMEOUT_MS,
+): Promise<void> {
+  const query = new URLSearchParams({ 'ids[]': integrationId, 'segments[]': segmentId })
+  const response = await fetch(`${config.apiUrl}/integration?${query}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${config.apiToken}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+
+  if (!response.ok) {
+    throw new BackendRequestError(
+      `Integration delete returned HTTP ${response.status}: ${response.statusText} - ${await readErrorBody(response)}`,
       response.status,
     )
   }

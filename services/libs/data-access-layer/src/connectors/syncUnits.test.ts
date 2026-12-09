@@ -7,6 +7,7 @@ import { withQx } from '@crowd/test-kit/db'
 import { recordShadowRecords } from './shadowRecords'
 import {
   claimDueUnits,
+  countRunningUnitsByKind,
   countRunningUnits,
   countUndrainedDecommissionedSyncUnits,
   decommissionAllSyncUnits,
@@ -30,6 +31,7 @@ import {
   recordRunTimeout,
   renewRunningUnitLease,
   rescheduleUnit,
+  listDeadLetteredSyncUnits,
   pauseSyncUnitsOutsideChannels,
   resumePausedSyncUnitsInChannels,
   reviveDeadLetteredSyncUnits,
@@ -738,6 +740,84 @@ describe('claimDueUnits', () => {
   })
 })
 
+describe('claiming by kind', () => {
+  test('claims lapsed, incremental and backfill units apart, oldest first and up to the limit, and counts the runs in flight per kind', async ({
+    qx,
+  }) => {
+    const integrationId = await createIntegration(qx)
+    const due = async (
+      channelName: string,
+      nextRunAgo: string,
+      state: {
+        phase?: string
+        succeeded?: boolean
+        complete?: boolean
+        lockedAgo?: string
+        platform?: string
+      },
+    ) => {
+      const id = await createSyncUnit(qx, integrationId, {
+        channelName,
+        syncName: 'issues',
+        platform: state.platform ?? 'github',
+      })
+      await setClaimState(qx, id, { lockedAgo: state.lockedAgo ?? null, nextRunAgo })
+      await qx.result(
+        `UPDATE integration.sync_units
+         SET watermark = $(watermark)::jsonb,
+             "lastSuccessAt" = CASE WHEN $(succeeded) THEN now() END,
+             "lastRunComplete" = $(complete)
+         WHERE id = $(id)`,
+        {
+          id,
+          watermark: state.phase ? JSON.stringify({ phase: state.phase }) : null,
+          succeeded: state.succeeded ?? false,
+          complete: state.complete ?? null,
+        },
+      )
+      return id
+    }
+    const older = await due('older', '3 minutes', { phase: 'incremental', succeeded: true })
+    const interrupted = await due('interrupted', '9 minutes', {
+      phase: 'incremental',
+      succeeded: true,
+      complete: false,
+    })
+    const noPhase = await due('no-phase', '1 minute', { succeeded: true, complete: true })
+    const otherPlatform = await due('other-platform', '30 seconds', {
+      succeeded: true,
+      platform: 'octolens',
+    })
+    const otherPlatformNeverRun = await due('other-platform-never-run', '7 minutes', {
+      platform: 'octolens',
+    })
+    const neverRun = await due('never-run', '8 minutes', {})
+    const resuming = await due('resuming', '4 minutes', { phase: 'backfill', succeeded: true })
+    const lapsed = await due('lapsed', '2 minutes', { phase: 'backfill', lockedAgo: '6 minutes' })
+    await due('stale', '-10 minutes', { lockedAgo: '70 minutes' })
+    const claimedIds = (units: { id: string; leaseLapsed: boolean }[]) =>
+      units.map((u) => `${u.id}:${u.leaseLapsed}`).sort()
+
+    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 0, backfill: 1 })
+    expect(claimedIds(await claimDueUnits(qx, 100, 'lapsed'))).toEqual([`${lapsed}:true`])
+    expect(await claimDueUnits(qx, 0, 'incremental')).toEqual([])
+    expect(await claimDueUnits(qx, -3, 'backfill')).toEqual([])
+    expect(claimedIds(await claimDueUnits(qx, 5, 'incremental', 'octolens'))).toEqual([
+      `${otherPlatform}:false`,
+    ])
+    expect(await claimDueUnits(qx, 5, 'incremental', 'sessionize')).toEqual([])
+    expect(claimedIds(await claimDueUnits(qx, 2, 'incremental'))).toEqual(
+      [`${interrupted}:false`, `${older}:false`].sort(),
+    )
+    expect(claimedIds(await claimDueUnits(qx, 1, 'backfill'))).toEqual([`${neverRun}:false`])
+    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 3, backfill: 2 })
+    expect(claimedIds(await claimDueUnits(qx, 5, 'incremental'))).toEqual([`${noPhase}:false`])
+    expect(claimedIds(await claimDueUnits(qx, 5, 'backfill'))).toEqual(
+      [`${otherPlatformNeverRun}:false`, `${resuming}:false`].sort(),
+    )
+  })
+})
+
 describe('reassertUnitClaim', () => {
   test('locks a unit whose lock a previous run cleared', async ({ qx }) => {
     const integrationId = await createIntegration(qx)
@@ -1292,5 +1372,48 @@ describe('countRunningUnits', () => {
     } as unknown as QueryExecutor
 
     expect(await countRunningUnits(qx, [], [], 65)).toEqual({})
+  })
+})
+
+describe('listDeadLetteredSyncUnits', () => {
+  test('lists dead-lettered units of live integrations only', async ({ qx }) => {
+    const integrationId = await createIntegration(qx)
+    const dead = await createSyncUnit(qx, integrationId, {
+      channelName: 'dead-channel',
+      syncName: 'mentionPoll',
+      status: 'dead_letter',
+      platform: 'octolens',
+    })
+    await createSyncUnit(qx, integrationId, { channelName: 'alive', syncName: 'mentionPoll' })
+    await qx.result(
+      `UPDATE integration.sync_units
+       SET "lastErrorClass" = 'provider.auth', "consecutiveFailures" = 5,
+           "lastRunAt" = '2026-12-01T10:00:00Z'
+       WHERE id = $(dead)`,
+      { dead },
+    )
+    const deletedIntegration = await createIntegration(qx)
+    const hidden = await createSyncUnit(qx, deletedIntegration, {
+      channelName: 'gone',
+      syncName: 'mentionPoll',
+      status: 'dead_letter',
+    })
+    await qx.result(`UPDATE public.integrations SET "deletedAt" = now() WHERE id = $(id)`, {
+      id: deletedIntegration,
+    })
+
+    const units = await listDeadLetteredSyncUnits(qx)
+    const ids = units.map((u) => u.id)
+
+    expect(ids).toContain(dead)
+    expect(ids).not.toContain(hidden)
+    expect(units.find((u) => u.id === dead)).toMatchObject({
+      platform: 'octolens',
+      channelName: 'dead-channel',
+      syncName: 'mentionPoll',
+      lastErrorClass: 'provider.auth',
+      consecutiveFailures: 5,
+      lastRunAt: new Date('2026-12-01T10:00:00Z'),
+    })
   })
 })

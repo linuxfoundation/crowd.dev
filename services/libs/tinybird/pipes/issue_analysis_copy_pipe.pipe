@@ -4,12 +4,14 @@ DESCRIPTION >
     `pull_requests_analyzed` includes bot activity. Issues are still limited to enabled repositories, matching the cleaned buckets.
     The unfiltered buckets are refreshed once a day, so the opened and closed events also include the realtime MV
     (`activityRelations_enrich_snapshot_MV_ds`), which holds the last few days of activity changes, including the ones the daily
-    bucket merge has not taken in yet. This keeps issues as fresh as the hourly cleaned buckets. The MV is read whole: looking up
+    bucket merge has not taken in yet, so each run is as fresh as the cleaned buckets. The MV is read whole: looking up
     each bucket's latest snapshot scans the bucket datasources and is too slow for the push-time check.
     The first non-author response still comes from the bot-filtered `activityRelations_deduplicated_cleaned_bucket_union`, so an
     automated bot comment does not count as a response.
     The unfiltered buckets are read once per run: `issue_events` reads both event types together, and `issues` is referenced
     only by the final node. A node referenced twice is computed twice, and reading the buckets takes most of the run.
+    It runs every 3 hours, on the hour: a run takes about 40 minutes, so the 00:00 run ends before the 00:40 bucket merges and the
+    daily copies that read `issues_analyzed` from 00:50. Only the issues-resolution widget and API endpoint read it at query time.
 
 NODE issue_events_delta
 DESCRIPTION >
@@ -86,7 +88,7 @@ SQL >
         tupleElement(opened, 3) AS openedAt,
         tupleElement(opened, 4) AS segmentId,
         tupleElement(opened, 5) AS channel,
-        tupleElement(opened, 6) AS platform,
+        toLowCardinality(tupleElement(opened, 6)) AS platform,
         tupleElement(opened, 7) AS memberId,
         tupleElement(opened, 8) AS organizationId,
         firstClosedAt,
@@ -204,4 +206,4 @@ SQL >
 TYPE COPY
 TARGET_DATASOURCE issues_analyzed
 COPY_MODE replace
-COPY_SCHEDULE 20 * * * *
+COPY_SCHEDULE 0 */3 * * *

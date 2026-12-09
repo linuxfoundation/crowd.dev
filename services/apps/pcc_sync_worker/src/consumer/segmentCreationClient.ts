@@ -1,6 +1,7 @@
 import { SegmentStatus } from '@crowd/types'
 
 import type { CreationEndpoint, CreationStep } from './creationSteps'
+import { STATUSES_HIDDEN_ON_INSIGHTS } from './insightsVisibility'
 
 export interface BackendApiConfig {
   apiUrl: string
@@ -25,11 +26,6 @@ export interface SegmentCreationPayload {
 export type SegmentCreationResult =
   | { outcome: 'created' }
   | { outcome: 'failed'; httpStatus: number | null; error: string }
-
-const STATUSES_HIDDEN_ON_INSIGHTS = new Set<SegmentStatus>([
-  SegmentStatus.FORMATION,
-  SegmentStatus.PROSPECT,
-])
 
 const REQUEST_TIMEOUT_MS = 30_000
 const ERROR_BODY_MAX_LENGTH = 500
