@@ -2,6 +2,7 @@ import { createTokenPool, findManifest, mapWithConcurrency } from '@crowd/connec
 import {
   claimDueUnits,
   countRunningUnits,
+  countRunningUnitsByKind,
   renewRunningUnitLease,
   rescheduleUnit,
 } from '@crowd/data-access-layer/src/connectors'
@@ -17,7 +18,11 @@ import type { WorkflowExecutionStatusName } from '@crowd/temporal'
 
 import { svc } from '../main'
 import { applyRunCaps, releaseOrphan } from '../runCap'
-import { RUNNING_LOCK_MAX_AGE_MINUTES } from '../runLimits'
+import {
+  MAX_CONCURRENT_BACKFILL_RUNS,
+  MAX_CONCURRENT_INCREMENTAL_RUNS,
+  RUNNING_LOCK_MAX_AGE_MINUTES,
+} from '../runLimits'
 import { shortDeferRunAt } from '../scheduling'
 import type { IAdmissionResult, IDispatchCounts, StartRunResult } from '../types'
 
@@ -28,8 +33,27 @@ const BUDGET_PROBE_CONCURRENCY = 10
 const CHANNEL_LABEL_MAX_LENGTH = 80
 const LIVE_RUN_STATUSES: WorkflowExecutionStatusName[] = ['RUNNING', 'PAUSED']
 
+// Lapsed leases are claimed before the count, so the runs they belong to hold their slots.
 export async function claimDue(limit: number): Promise<IClaimedUnit[]> {
-  return claimDueUnits(dbStoreQx(svc.postgres.writer), limit)
+  const qx = dbStoreQx(svc.postgres.writer)
+
+  const lapsed = await claimDueUnits(qx, limit, 'lapsed')
+  const running = await countRunningUnitsByKind(qx, RUNNING_LOCK_MAX_AGE_MINUTES)
+  const incremental = await claimDueUnits(
+    qx,
+    Math.min(MAX_CONCURRENT_INCREMENTAL_RUNS - running.incremental, limit - lapsed.length),
+    'incremental',
+  )
+  const backfill = await claimDueUnits(
+    qx,
+    Math.min(
+      MAX_CONCURRENT_BACKFILL_RUNS - running.backfill,
+      limit - lapsed.length - incremental.length,
+    ),
+    'backfill',
+  )
+
+  return [...lapsed, ...incremental, ...backfill]
 }
 
 export async function admitByBudget(units: IClaimedUnit[]): Promise<IAdmissionResult> {
@@ -52,14 +76,17 @@ export async function admitByBudget(units: IClaimedUnit[]): Promise<IAdmissionRe
   }
 
   const caps = runCapsOf(units)
+  const liveUnitIds = await findLiveLapsedUnitIds(
+    units.filter(
+      (unit, index) => unit.leaseLapsed && (caps[unit.platform] !== undefined || !headrooms[index]),
+    ),
+  )
+  const withoutHeadroom = byHeadroom.deferred.map((unit) => releaseOrphan(unit, liveUnitIds))
   const cappedPlatforms = Object.keys(caps)
   if (cappedPlatforms.length === 0) {
-    return byHeadroom
+    return { admitted: byHeadroom.admitted, deferred: withoutHeadroom }
   }
 
-  const liveUnitIds = await findLiveLapsedUnitIds(
-    units.filter((unit) => unit.leaseLapsed && caps[unit.platform] !== undefined),
-  )
   const running = await countRunningUnits(
     dbStoreQx(svc.postgres.writer),
     cappedPlatforms,
@@ -75,10 +102,7 @@ export async function admitByBudget(units: IClaimedUnit[]): Promise<IAdmissionRe
   }
   return {
     admitted: byRunCap.admitted,
-    deferred: [
-      ...byHeadroom.deferred.map((unit) => releaseOrphan(unit, caps, liveUnitIds)),
-      ...byRunCap.deferred,
-    ],
+    deferred: [...withoutHeadroom, ...byRunCap.deferred],
   }
 }
 

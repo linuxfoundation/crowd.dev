@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { WorkflowNotFoundError } from '@crowd/temporal'
 
-import { admitByBudget, deferUnit, startRun, syncRunWorkflowId } from './dispatcherActivities'
+import {
+  admitByBudget,
+  claimDue,
+  deferUnit,
+  startRun,
+  syncRunWorkflowId,
+} from './dispatcherActivities'
 
 const SHORT_DEFER_AT = new Date('2026-10-16T12:01:00.000Z')
 
@@ -11,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   renewRunningUnitLease: vi.fn(),
   rescheduleUnit: vi.fn(),
   countRunningUnits: vi.fn(),
+  countRunningUnitsByKind: vi.fn(),
+  claimDueUnits: vi.fn(),
   findManifest: vi.fn(),
   hasHeadroom: vi.fn(),
   getHandle: vi.fn(),
@@ -28,7 +36,8 @@ vi.mock('../main', () => ({
 }))
 
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
-  claimDueUnits: vi.fn(),
+  claimDueUnits: mocks.claimDueUnits,
+  countRunningUnitsByKind: mocks.countRunningUnitsByKind,
   renewRunningUnitLease: mocks.renewRunningUnitLease,
   rescheduleUnit: mocks.rescheduleUnit,
   countRunningUnits: mocks.countRunningUnits,
@@ -101,6 +110,60 @@ describe('deferUnit', () => {
 
     expect(mocks.renewRunningUnitLease).toHaveBeenCalledWith({}, UNIT.id)
     expect(mocks.rescheduleUnit).not.toHaveBeenCalled()
+  })
+})
+
+describe('claimDue', () => {
+  const lapsed = { ...UNIT, id: 'lapsed', leaseLapsed: true }
+  const incremental = { ...UNIT, id: 'incremental' }
+  const backfill = { ...UNIT, id: 'backfill' }
+  const claimWith = (
+    running: { incremental: number; backfill: number },
+    claimed: Record<string, (typeof UNIT)[]> = {},
+  ) => {
+    mocks.countRunningUnitsByKind.mockResolvedValue(running)
+    mocks.claimDueUnits.mockImplementation(
+      async (_qx, _limit, kind: string) =>
+        ({ lapsed: [lapsed], incremental: [incremental], backfill: [backfill], ...claimed })[kind],
+    )
+  }
+  const claimLimits = () => mocks.claimDueUnits.mock.calls.map(([, limit, kind]) => [kind, limit])
+
+  it('claims every lapsed lease, then incremental and backfill units into the free slots of their own cap', async () => {
+    claimWith({ incremental: 48, backfill: 37 })
+
+    expect(await claimDue(300)).toEqual([lapsed, incremental, backfill])
+    expect(claimLimits()).toEqual([
+      ['lapsed', 300],
+      ['incremental', 12],
+      ['backfill', 3],
+    ])
+    expect(mocks.countRunningUnitsByKind).toHaveBeenCalledWith({}, 65)
+  })
+
+  it('starts no unit of a kind at or over its cap and keeps the other kind going', async () => {
+    claimWith({ incremental: 25, backfill: 51 })
+
+    await claimDue(300)
+
+    expect(claimLimits().slice(1)).toEqual([
+      ['incremental', 35],
+      ['backfill', -11],
+    ])
+  })
+
+  it('never claims more than the claim limit over the three claims', async () => {
+    claimWith(
+      { incremental: 0, backfill: 0 },
+      { lapsed: [lapsed, lapsed], incremental: [incremental, incremental] },
+    )
+
+    await claimDue(5)
+
+    expect(claimLimits().slice(1)).toEqual([
+      ['incremental', 3],
+      ['backfill', 1],
+    ])
   })
 })
 
@@ -248,15 +311,26 @@ describe('admitByBudget', () => {
     )
   })
 
-  it('keeps uncapped units deferred for headroom alongside units deferred by the run cap', async () => {
+  it('keeps the lease of a live uncapped run that lacks headroom and releases an uncapped orphan', async () => {
     mocks.countRunningUnits.mockResolvedValue({ sessionize: 1 })
-    const lapsedRepo = { ...UNIT, leaseLapsed: true }
+    mocks.getHandle.mockImplementation(runsByWorkflowId(['live-repo']))
+    const liveRepo = { ...UNIT, id: 'live-repo', channelId: 'live-repo', leaseLapsed: true }
+    const orphanRepo = { ...UNIT, id: 'orphan-repo', channelId: 'orphan-repo', leaseLapsed: true }
     const capped = sessionizeUnit('event-1')
-    firstUnitLacksHeadroom()
+    mocks.hasHeadroom
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
 
-    expect(await admitByBudget([lapsedRepo, capped])).toEqual({
+    expect(await admitByBudget([liveRepo, orphanRepo, capped])).toEqual({
       admitted: [],
-      deferred: [lapsedRepo, capped],
+      deferred: [liveRepo, { ...orphanRepo, leaseLapsed: false }, capped],
+    })
+
+    mocks.hasHeadroom.mockResolvedValueOnce(false)
+    expect(await admitByBudget([orphanRepo])).toEqual({
+      admitted: [],
+      deferred: [{ ...orphanRepo, leaseLapsed: false }],
     })
   })
 })
