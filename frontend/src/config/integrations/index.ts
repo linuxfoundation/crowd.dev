@@ -1,6 +1,5 @@
 import type { Component } from 'vue';
-import github from './github/config';
-import githubNango from './github-nango/config';
+import github from './github-nango/config';
 import git from './git/config';
 import groupsio from './groupsio/config';
 import confluence from './confluence/config';
@@ -42,10 +41,8 @@ export interface IntegrationConfig {
   autoManaged?: boolean; // Configured automatically by the platform; never offered for users to connect
 }
 
-export const lfIntegrations: (useGitHubNango?: boolean) => Record<string, IntegrationConfig> = (
-  useGitHubNango?: boolean,
-) => ({
-  github: useGitHubNango ? githubNango : github,
+export const lfIntegrations: () => Record<string, IntegrationConfig> = () => ({
+  github,
   git,
   gitlab,
   gerrit,

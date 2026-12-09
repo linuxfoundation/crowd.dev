@@ -129,7 +129,7 @@ watch(isSettingsOpen, (open) => {
 const status = computed(() => getIntegrationStatus(props.integrationStatus));
 // TODO: Check with Gasper what is the best way to handle this
 const integration = computed(() => (props.integrationStatus.platform === 'github-nango'
-  ? lfIntegrations(true).github : lfIntegrations()[props.integrationStatus.platform]));
+  ? lfIntegrations().github : lfIntegrations()[props.integrationStatus.platform]));
 
 const disconnectIntegration = async (integration: IntegrationStatus) => {
   trackEvent({
