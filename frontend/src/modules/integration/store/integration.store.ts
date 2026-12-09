@@ -23,7 +23,6 @@ import type {
   DiscourseConnectPayload,
   GerritConnectPayload,
   GitConnectPayload,
-  GithubConnectPayload,
   GitlabConnectPayload,
   GroupsioConnectPayload,
   HackerNewsConnectPayload,
@@ -53,7 +52,6 @@ const getNangoStatus = (integration: IntegrationRecord) => {
   return allRepos.every((repo) => isConnected(repo.url)) ? 'done' : 'in-progress';
 };
 
-// Temporary workaround while two GitHub integrations are supported
 const mapNangoIntegration = (row: IntegrationRecord): IntegrationRecord => {
   if (row.platform === 'github-nango') {
     return {
@@ -204,25 +202,6 @@ export const useIntegrationStore = defineStore('integration', () => {
 
   const pushToIntegration = (params: RouteParamsRaw) =>
     (getRouter() as Router).push({ name: 'integration', params });
-
-  const connectGithub = async ({
-    code,
-    installId,
-    setupAction,
-  }: GithubConnectPayload): Promise<void> => {
-    try {
-      const integration: IntegrationRecord = await IntegrationService.githubConnect(
-        code,
-        installId,
-        setupAction,
-      );
-      fetch();
-      pushToIntegration({ id: integration.segmentId });
-      fetch([integration.segmentId]);
-    } catch (error) {
-      Errors.handle(error);
-    }
-  };
 
   const connectGitlab = async ({
     code,
@@ -571,7 +550,6 @@ export const useIntegrationStore = defineStore('integration', () => {
     fetch,
     find,
     destroy,
-    connectGithub,
     connectGitlab,
     connectGit,
     connectConfluence,
