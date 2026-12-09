@@ -84,12 +84,16 @@ describe.each([
 })
 
 describe('watermark phase of the discussions sync', () => {
-  it('marks a first load that is cut short as a backfill and leaves an incremental run unmarked', async () => {
+  it('marks a first load that is cut short after a page as a backfill and commits nothing for a run without a page or an incremental run', async () => {
     mocks.githubGraphql.mockReset()
     mocks.githubGraphql.mockResolvedValue(emptyPage('discussions', true))
 
     expect(await committedPhases(discussionsSync, null, 2)).toEqual({
       phases: ['backfill'],
+      complete: false,
+    })
+    expect(await committedPhases(discussionsSync, null, 0)).toEqual({
+      phases: [],
       complete: false,
     })
     expect(

@@ -45,7 +45,7 @@ describe('dispatcher', () => {
     vi.clearAllMocks()
   })
 
-  it('refills 5 times a tick, starts units 25 at a time and counts every outcome without stopping on a failed start', async () => {
+  it('runs 4 rounds a tick, starts units 25 at a time and counts every outcome without stopping on a failed start', async () => {
     const admitted = Array.from({ length: 27 }, (_, index) => unit(`u${index + 1}`))
     const deferred = [unit('d1'), unit('d2', true)]
     const refill = [unit('r1')]
@@ -79,8 +79,8 @@ describe('dispatcher', () => {
     releaseFirstBatch.forEach((release) => release())
     await tick
 
-    expect(mocks.claimDue.mock.calls).toEqual([[300], [300], [300], [300], [300]])
-    expect(mocks.sleep.mock.calls).toEqual(Array(4).fill([5_000]))
+    expect(mocks.claimDue.mock.calls).toEqual([[300], [300], [300], [300]])
+    expect(mocks.sleep.mock.calls).toEqual(Array(3).fill([5_000]))
     expect(mocks.touchHeartbeat).toHaveBeenCalledTimes(1)
     expect(mocks.admitByBudget).toHaveBeenCalledTimes(2)
     expect(mocks.startRun.mock.calls.map(([started]) => started.id)).toEqual(
