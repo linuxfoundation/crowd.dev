@@ -1,4 +1,4 @@
-import { DataTypes, Sequelize } from 'sequelize'
+import { DataTypes, ModelStatic, Sequelize, WhereOptions } from 'sequelize'
 import { describe, expect, it, vi } from 'vitest'
 
 import defineUserModel from '../models/user'
@@ -11,8 +11,16 @@ const sequelize = new Sequelize('postgres://user:password@localhost:5432/unused'
 })
 const User = defineUserModel(sequelize, DataTypes)
 
-function selectSql(where: object): string {
-  const queryGenerator = (sequelize.getQueryInterface() as any).queryGenerator
+interface ISelectQueryGenerator {
+  selectQuery(
+    tableName: string,
+    options: { attributes: string[]; where: WhereOptions },
+    model: ModelStatic<never>,
+  ): string
+}
+
+function selectSql(where: WhereOptions): string {
+  const queryGenerator = sequelize.getQueryInterface().queryGenerator as ISelectQueryGenerator
 
   return queryGenerator.selectQuery(User.getTableName(), { attributes: ['id'], where }, User)
 }
