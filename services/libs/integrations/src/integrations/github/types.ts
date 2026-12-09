@@ -64,21 +64,9 @@ export interface GithubIssueTimelineItem {
   createdAt: string
 }
 
-export interface GithubWebhookPayload {
-  signature: string
-  event: any
-  data: any
-  date?: string
-}
-
 export enum GithubActivitySubType {
   PULL_REQUEST_REVIEW_REQUESTED_SINGLE = 'pull_request-review-requested-single',
   PULL_REQUEST_REVIEW_REQUESTED_MULTIPLE = 'pull_request-review-requested-multiple',
-  DISCUSSION_COMMENT_START = 'discussion-comment-start',
-  DISCUSSION_COMMENT_REPLY = 'discussion-comment-reply',
-}
-
-export enum GithubWebhookSubType {
   DISCUSSION_COMMENT_START = 'discussion-comment-start',
   DISCUSSION_COMMENT_REPLY = 'discussion-comment-reply',
 }

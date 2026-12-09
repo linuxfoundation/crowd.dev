@@ -1,17 +1,13 @@
 /* eslint-disable no-promise-executor-return */
-import { createAppAuth } from '@octokit/auth-app'
-import { request } from '@octokit/request'
 import axios, { AxiosRequestConfig, AxiosResponse } from 'axios'
-import lodash from 'lodash'
 import moment from 'moment'
 import { QueryTypes, Transaction } from 'sequelize'
 
-import GithubInstallationsRepository from '@/database/repositories/githubInstallationsRepository'
 import IntegrationProgressRepository from '@/database/repositories/integrationProgressRepository'
 import { IRepositoryOptions } from '@/database/repositories/IRepositoryOptions'
 import SegmentRepository from '@/database/repositories/segmentRepository'
 import { getConnectorsTemporalClient } from '@/db/connectorsTemporal'
-import { IntegrationProgress, Repos } from '@/serverless/integrations/types/regularTypes'
+import { IntegrationProgress } from '@/serverless/integrations/types/regularTypes'
 import {
   fetchAllGitlabGroups,
   fetchGitlabGroupProjects,
@@ -25,14 +21,7 @@ import {
   GroupsioIntegrationData,
   GroupsioVerifyGroup,
 } from '@/serverless/integrations/usecases/groupsio/types'
-import {
-  EDITION,
-  Error400,
-  Error404,
-  Error542,
-  encryptData,
-  generateUUIDv4 as uuid,
-} from '@crowd/common'
+import { EDITION, Error400, Error404, encryptData, generateUUIDv4 as uuid } from '@crowd/common'
 import { CommonIntegrationService, getGithubInstallationToken } from '@crowd/common_services'
 import {
   ICreateInsightsProject,
@@ -76,13 +65,12 @@ import { RedisCache } from '@crowd/redis'
 import { WorkflowIdConflictPolicy, WorkflowIdReusePolicy } from '@crowd/temporal'
 import { CodePlatform, Edition, PlatformType } from '@crowd/types'
 
-import { DISCORD_CONFIG, GITHUB_CONFIG, GITLAB_CONFIG, IS_TEST_ENV, KUBE_MODE } from '../conf/index'
+import { DISCORD_CONFIG, GITLAB_CONFIG, IS_TEST_ENV } from '../conf/index'
 import IntegrationRepository from '../database/repositories/integrationRepository'
 import SequelizeRepository from '../database/repositories/sequelizeRepository'
 import telemetryTrack from '../segment/telemetryTrack'
 import track from '../segment/track'
 import { ILinkedInOrganization } from '../serverless/integrations/types/linkedinTypes'
-import { getInstalledRepositories } from '../serverless/integrations/usecases/github/rest/getInstalledRepositories'
 import {
   GitHubStats,
   getGitHubRemoteStats,
@@ -641,237 +629,6 @@ export default class IntegrationService {
     }
 
     return result
-  }
-
-  /**
-   * Returns installation access token for a Github App installation
-   * @param installId Install id of the Github app
-   * @returns Installation authentication token
-   */
-  static async getInstallToken(installId) {
-    let privateKey = GITHUB_CONFIG.privateKey
-
-    if (KUBE_MODE) {
-      privateKey = Buffer.from(privateKey, 'base64').toString('ascii')
-    }
-
-    const auth = createAppAuth({
-      appId: GITHUB_CONFIG.appId,
-      privateKey,
-      clientId: GITHUB_CONFIG.clientId,
-      clientSecret: GITHUB_CONFIG.clientSecret,
-    })
-
-    // Retrieve installation access token
-    const installationAuthentication = await auth({
-      type: 'installation',
-      installationId: installId,
-    })
-
-    return installationAuthentication.token
-  }
-
-  static extractOwner(repos, options) {
-    const owners = lodash.countBy(repos, 'owner')
-
-    if (Object.keys(owners).length === 1) {
-      return Object.keys(owners)[0]
-    }
-
-    options.log.warn('Multiple owners found in GitHub repos!', owners)
-
-    // return the owner with the most repos
-    return lodash.maxBy(Object.keys(owners), (owner) => owners[owner])
-  }
-
-  async connectGithub(code, installId, setupAction = 'install') {
-    if (setupAction === 'request') {
-      return this.createOrUpdate(
-        {
-          platform: PlatformType.GITHUB,
-          status: 'waiting-approval',
-        },
-        await SequelizeRepository.createTransaction(this.options),
-      )
-    }
-
-    const GITHUB_AUTH_ACCESSTOKEN_URL = 'https://github.com/login/oauth/access_token'
-    const CLIENT_ID = GITHUB_CONFIG.clientId
-    const CLIENT_SECRET = GITHUB_CONFIG.clientSecret
-
-    const tokenResponse = await axios({
-      method: 'post',
-      url: GITHUB_AUTH_ACCESSTOKEN_URL,
-      data: {
-        client_id: CLIENT_ID,
-        client_secret: CLIENT_SECRET,
-        code,
-      },
-    })
-
-    let token = tokenResponse.data
-    token = token.slice(token.search('=') + 1, token.search('&'))
-
-    try {
-      const requestWithAuth = request.defaults({
-        headers: {
-          authorization: `token ${token}`,
-        },
-      })
-      await requestWithAuth('GET /user')
-    } catch {
-      throw new Error542(
-        `Invalid token for GitHub integration. Code: ${code}, setupAction: ${setupAction}. Token: ${token}`,
-      )
-    }
-
-    const installToken = await IntegrationService.getInstallToken(installId)
-    const repos = await getInstalledRepositories(installToken)
-    const githubOwner = IntegrationService.extractOwner(repos, this.options)
-
-    let orgAvatar
-    try {
-      const response = await request('GET /users/{user}', {
-        user: githubOwner,
-      })
-      orgAvatar = response.data.avatar_url
-    } catch (err) {
-      this.options.log.warn(err, 'Error while fetching GitHub user!')
-    }
-
-    const integration = await this.createOrUpdateGithubIntegration(
-      {
-        platform: PlatformType.GITHUB,
-        token,
-        settings: { updateMemberAttributes: true, orgAvatar },
-        integrationIdentifier: installId,
-        status: 'mapping',
-      },
-      repos,
-    )
-
-    return integration
-  }
-
-  async connectGithubInstallation(installId: string) {
-    const installToken = await IntegrationService.getInstallToken(installId)
-    const repos = await getInstalledRepositories(installToken)
-    const githubOwner = IntegrationService.extractOwner(repos, this.options)
-
-    let orgAvatar
-    try {
-      const response = await request('GET /users/{user}', {
-        user: githubOwner,
-      })
-      orgAvatar = response.data.avatar_url
-    } catch (err) {
-      this.options.log.warn(err, 'Error while fetching GitHub user!')
-    }
-
-    const integration = await this.createOrUpdateGithubIntegration(
-      {
-        platform: PlatformType.GITHUB,
-        token: installToken,
-        settings: { updateMemberAttributes: true, orgAvatar },
-        integrationIdentifier: installId,
-        status: 'mapping',
-      },
-      repos,
-    )
-
-    return integration
-  }
-
-  async getGithubInstallations() {
-    return GithubInstallationsRepository.getInstallations(this.options)
-  }
-
-  /**
-   * Creates or updates a GitHub integration, handling large repos data
-   * @param integrationData The integration data to create or update
-   * @param repos The repositories data
-   */
-  private async createOrUpdateGithubIntegration(integrationData, repos: Repos) {
-    let integration
-    const transaction = await SequelizeRepository.createTransaction(this.options)
-
-    try {
-      // Get the first repo's owner since we know all repos are from same installation
-      const orgName = repos[0]?.owner
-
-      // Create initial integration with org structure but empty repos
-      const initialOrg = {
-        name: orgName,
-        logo: integrationData.settings.orgAvatar,
-        url: `https://github.com/${orgName}`,
-        fullSync: true,
-        updatedAt: new Date().toISOString(),
-        repos: [],
-      }
-
-      integration = await this.createOrUpdate(
-        {
-          ...integrationData,
-          settings: {
-            ...integrationData.settings,
-            orgs: [initialOrg],
-          },
-        },
-        transaction,
-      )
-
-      await SequelizeRepository.commitTransaction(transaction)
-
-      // Transform repos into the new format
-      const transformedRepos = repos.map((repo) => ({
-        name: repo.name,
-        url: repo.url,
-        updatedAt: repo.createdAt || new Date().toISOString(),
-        forkedFrom: repo.forkedFrom || null,
-      }))
-
-      // Add repos in chunks
-      const chunkSize = 100 // Process 100 repos at a time
-      for (let i = 0; i < transformedRepos.length; i += chunkSize) {
-        const reposChunk = transformedRepos.slice(i, i + chunkSize)
-        await this.appendGitHubReposToOrg(integration.id, reposChunk)
-      }
-
-      return integration
-    } catch (err) {
-      await SequelizeRepository.rollbackTransaction(transaction)
-      throw err
-    }
-  }
-
-  private async appendGitHubReposToOrg(integrationId: string, repos: any[]) {
-    const transaction = await SequelizeRepository.createTransaction(this.options)
-    const sequelize = SequelizeRepository.getSequelize(this.options)
-
-    try {
-      // Append repos to the first (and only) org's repos array
-      const query = `
-        UPDATE integrations
-        SET settings = jsonb_set(
-          settings,
-          '{orgs,0,repos}',
-          COALESCE(settings->'orgs'->0->'repos', '[]'::jsonb) || ?::jsonb
-        )
-        WHERE id = ?
-      `
-
-      const values = [JSON.stringify(repos), integrationId]
-
-      await sequelize.query(query, {
-        replacements: values,
-        transaction,
-      })
-
-      await SequelizeRepository.commitTransaction(transaction)
-    } catch (error) {
-      await SequelizeRepository.rollbackTransaction(transaction)
-      throw error
-    }
   }
 
   async githubNangoConnect(
@@ -3093,72 +2850,6 @@ export default class IntegrationService {
       await SequelizeRepository.rollbackTransaction(transaction)
       throw err
     }
-  }
-
-  async updateGithubIntegrationSettings(installId: string) {
-    this.options.log.info(`Updating GitHub integration settings for installId: ${installId}`)
-
-    // Find the integration by installId
-    const integration: any = await IntegrationRepository.findByIdentifier(
-      installId,
-      PlatformType.GITHUB,
-    )
-
-    if (!integration || integration.platform !== PlatformType.GITHUB) {
-      this.options.log.warn(`GitHub integration not found for installId: ${installId}`)
-      throw new Error404('GitHub integration not found')
-    }
-
-    this.options.log.info(`Found integration: ${integration.id}`)
-
-    // Get the install token
-    const installToken = await IntegrationService.getInstallToken(installId)
-    this.options.log.info(`Obtained install token for installId: ${installId}`)
-
-    // Fetch all installed repositories
-    const repos = await getInstalledRepositories(installToken)
-    this.options.log.info(`Fetched ${repos.length} installed repositories`)
-
-    // Get current repos from repositories table
-    const qx = SequelizeRepository.getQueryExecutor(this.options)
-    const currentRepoRows = await getReposForGithubIntegration(qx, integration.id)
-    const currentRepoUrls = new Set(currentRepoRows.map((r) => r.url))
-
-    const newRepos = repos.filter((repo) => !currentRepoUrls.has(repo.url))
-    this.options.log.info(`Found ${newRepos.length} new repositories`)
-
-    this.options = {
-      ...this.options,
-      currentSegments: [
-        {
-          id: integration.segmentId,
-        } as any,
-      ],
-    }
-
-    // Build full mapping: all repos (existing + new) for correct reconciliation in mapUnifiedRepositories
-    const defaultSegmentId = integration.segmentId
-    const mapping: Record<string, string> = {}
-    const forkedFromMap = new Map<string, string | null>()
-    for (const repo of currentRepoRows) {
-      mapping[repo.url] = defaultSegmentId
-      forkedFromMap.set(repo.url, repo.forkedFrom)
-    }
-    for (const repo of newRepos) {
-      mapping[repo.url] = defaultSegmentId
-      forkedFromMap.set(repo.url, repo.forkedFrom || null)
-    }
-    if (newRepos.length > 0) {
-      await this.mapGithubRepos(integration.id, mapping, false, forkedFromMap)
-      this.options.log.info(`Updated GitHub repos mapping for integration id: ${integration.id}`)
-    } else {
-      this.options.log.info(`No new repos to map for integration id: ${integration.id}`)
-    }
-
-    this.options.log.info(
-      `Completed updating GitHub integration settings for installId: ${installId}`,
-    )
-    return integration
   }
 
   private validateRepoIntegrationMapping(
