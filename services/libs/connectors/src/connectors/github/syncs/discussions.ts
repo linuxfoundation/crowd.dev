@@ -153,6 +153,9 @@ async function runDiscussionsSync(ctx: SyncContext): Promise<SyncOutcome> {
   }
 
   if (!walked) {
+    if (watermark.phase === 'backfill') {
+      await ctx.commitWatermark({ phase: 'backfill', since: null, cursor: null })
+    }
     return { complete: false }
   }
 
