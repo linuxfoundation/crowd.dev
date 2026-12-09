@@ -6,6 +6,7 @@ import bunyanMiddleware from 'bunyan-middleware'
 import cors from 'cors'
 import express from 'express'
 import helmet from 'helmet'
+import passport from 'passport'
 import { QueryTypes } from 'sequelize'
 
 import SequelizeRepository from '@/database/repositories/sequelizeRepository'
@@ -31,7 +32,6 @@ import { responseHandlerMiddleware } from '../middlewares/responseHandlerMiddlew
 import { segmentMiddleware } from '../middlewares/segmentMiddleware'
 import { tenantMiddleware } from '../middlewares/tenantMiddleware'
 import { createRateLimiter } from './apiRateLimiter'
-import authSocial from './auth/authSocial'
 import { publicRouter } from './public'
 import { mountEventsRoute, mountInteractivityRoute } from './slack'
 import WebSockets from './websockets'
@@ -220,8 +220,9 @@ setImmediate(async () => {
   // Configure the Entity routes
   const routes = express.Router()
 
-  // Enable Passport for Social Sign-in
-  authSocial(app, routes)
+  app.use(passport.initialize())
+  passport.serializeUser((user, done) => done(null, user))
+  passport.deserializeUser((user, done) => done(null, user))
 
   // Enable product db only if it's configured
   if (PRODUCT_DB_CONFIG) {
