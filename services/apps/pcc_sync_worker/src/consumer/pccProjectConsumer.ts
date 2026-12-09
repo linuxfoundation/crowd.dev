@@ -14,7 +14,14 @@ import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/s
 import { MetadataStore, S3Service, SnowflakeExportJob, buildPlatformFilter } from '@crowd/snowflake'
 
 import { parsePccRow } from '../parser'
-import type { CdpHierarchyTarget, ParsedPccProject } from '../parser'
+import type { CdpHierarchyTarget, ParsedPccProject, PccParentMetadata } from '../parser'
+import {
+  applyContributionVisibility,
+  countContributionActivityTypes,
+  loadFormationProjects,
+  planContributionVisibility,
+  readContributionVisibilityMode,
+} from './contributionVisibility'
 import {
   addToCreationSummary,
   creationSummaryCounts,
@@ -39,6 +46,14 @@ import {
 } from './missingProjectCreation'
 import type { CreationSettings } from './missingProjectCreation'
 import {
+  addParents,
+  applyParentMetadata,
+  loadInsightsProjectsOfSegments,
+  loadParentSegments,
+  planParentMetadata,
+  readParentMetadataMode,
+} from './parentMetadata'
+import {
   PROJECT_NOT_IN_PCC,
   addPccProjectIdsOfRow,
   findProjectsMissingFromPcc,
@@ -51,6 +66,8 @@ import {
   resolveSyncErrorsNotReportedByExport,
   resolveSyncErrorsOfProjects,
 } from './syncErrors'
+import { effectiveSyncStepMode } from './syncStepMode'
+import type { SyncStepMode } from './syncStepMode'
 
 const log = getServiceChildLogger('pccProjectConsumer')
 
@@ -80,6 +97,8 @@ export class PccProjectConsumer {
     readonly dryRun: boolean = false,
     private readonly creation: CreationSettings = { mode: 'off', maxProjectsPerRun: 0 },
     private readonly backendApi: BackendApiConfig | null = null,
+    private readonly parentMetadataMode: SyncStepMode = 'off',
+    private readonly contributionVisibilityMode: SyncStepMode = 'off',
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -149,6 +168,7 @@ export class PccProjectConsumer {
     let possibleExistingCount = 0
     const creationSummary = emptyCreationSummary()
     const projectsToCreate: ProjectToCreate[] = []
+    const parentsByPccProjectId = new Map<string, PccParentMetadata>()
     const syncedPccProjectIds: string[] = []
 
     try {
@@ -240,6 +260,7 @@ export class PccProjectConsumer {
           }
 
           const { project } = parsed
+          addParents(parentsByPccProjectId, project.parents)
           const result = await this.processRow(tx, project, cdpSubprojects, cdpSegments)
 
           switch (result.action) {
@@ -315,6 +336,8 @@ export class PccProjectConsumer {
         // set by claimOldestPendingJob), so release it so a real run can pick
         // it up later. Otherwise dry-run jobs are permanently stuck.
         await this.releaseClaimBestEffort(job.id)
+        await this.syncParentMetadata(job, parentsByPccProjectId)
+        await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
       } else {
         await this.metadataStore.markCompleted(job.id, {
@@ -326,6 +349,8 @@ export class PccProjectConsumer {
           processingDurationMs: durationMs,
         })
         const createdPccProjectIds = await this.createMissingProjects(job, projectsToCreate)
+        await this.syncParentMetadata(job, parentsByPccProjectId)
+        await this.syncContributionVisibility(job)
         await this.resolveCreationFailuresOfProjectsInCdp(job, [
           ...syncedPccProjectIds,
           ...createdPccProjectIds,
@@ -353,6 +378,94 @@ export class PccProjectConsumer {
           log.error({ jobId: job.id, updateErr }, 'Failed to mark job as failed')
         }
       }
+    }
+  }
+
+  // Runs after the parent metadata, which can move a parent into formation, and never throws.
+  private async syncContributionVisibility(job: SnowflakeExportJob): Promise<void> {
+    const mode = effectiveSyncStepMode(this.contributionVisibilityMode, this.dryRun)
+    if (mode === 'off') return
+
+    try {
+      const qx = pgpQx(this.db)
+      if ((await countContributionActivityTypes(qx)) === 0) {
+        log.warn(
+          { jobId: job.id },
+          'No activity type is flagged as code contribution or collaboration: visibility left as it is',
+        )
+        return
+      }
+      const projects = await loadFormationProjects(qx)
+      const changes = planContributionVisibility(projects)
+
+      if (mode === 'on') {
+        await applyContributionVisibility(qx, changes)
+      }
+      for (const change of changes) {
+        log.info(
+          change,
+          mode === 'on'
+            ? 'Changed the visibility of a formation or prospect project'
+            : '[dry-run] Would change the visibility of a formation or prospect project',
+        )
+      }
+
+      log.info(
+        {
+          jobId: job.id,
+          mode,
+          projects: projects.length,
+          toShow: changes.filter((change) => change.action === 'show').length,
+          toHide: changes.filter((change) => change.action === 'hide').length,
+        },
+        'PCC contribution visibility sync completed',
+      )
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC contribution visibility sync failed')
+    }
+  }
+
+  // Runs after the job is closed and never throws: a failed update must not fail the sync.
+  private async syncParentMetadata(
+    job: SnowflakeExportJob,
+    parentsByPccProjectId: Map<string, PccParentMetadata>,
+  ): Promise<void> {
+    const mode = effectiveSyncStepMode(this.parentMetadataMode, this.dryRun)
+    if (mode === 'off') return
+
+    try {
+      const qx = pgpQx(this.db)
+      const segments = await loadParentSegments(qx, [...parentsByPccProjectId.keys()])
+      const insightsProjects = await loadInsightsProjectsOfSegments(
+        qx,
+        segments.map((segment) => segment.id),
+      )
+      const plan = planParentMetadata(parentsByPccProjectId, segments, insightsProjects)
+
+      if (mode === 'dry-run') {
+        for (const update of plan.segments) {
+          log.info(update, '[dry-run] Would update PCC parent segment')
+        }
+        for (const update of plan.insightsProjects) {
+          log.info(update, '[dry-run] Would update Insights project of PCC parent')
+        }
+      } else {
+        await applyParentMetadata(qx, plan)
+      }
+
+      log.info(
+        {
+          jobId: job.id,
+          mode,
+          parentsInPcc: parentsByPccProjectId.size,
+          segmentsOfParents: segments.length,
+          segmentsChanged: plan.segments.length,
+          insightsProjectsChanged: plan.insightsProjects.length,
+        },
+        'PCC parent metadata sync completed',
+      )
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC parent metadata sync failed')
     }
   }
 
@@ -959,6 +1072,12 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   }
   log.info({ creation }, 'PCC project creation settings')
 
+  const parentMetadataMode = readParentMetadataMode()
+  log.info({ parentMetadataMode }, 'PCC parent metadata sync settings')
+
+  const contributionVisibilityMode = readContributionVisibilityMode()
+  log.info({ contributionVisibilityMode }, 'PCC contribution visibility sync settings')
+
   return new PccProjectConsumer(
     metadataStore,
     s3Service,
@@ -967,5 +1086,7 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     dryRun,
     creation,
     backendApi,
+    parentMetadataMode,
+    contributionVisibilityMode,
   )
 }

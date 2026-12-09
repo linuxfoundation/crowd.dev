@@ -34,7 +34,7 @@ setImmediate(async () => {
     if (info) {
       log.info({ webhookId }, 'Found webhook!')
 
-      if (![WebhookType.GITHUB, WebhookType.GROUPSIO].includes(info.type)) {
+      if (info.type !== WebhookType.GROUPSIO) {
         log.error({ webhookId }, 'Webhook is not a supported type!')
         process.exit(1)
       }
