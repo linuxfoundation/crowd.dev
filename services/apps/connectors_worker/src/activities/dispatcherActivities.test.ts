@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { WorkflowNotFoundError } from '@crowd/temporal'
 
-import { admitByBudget, deferUnit, startRun, syncRunWorkflowId } from './dispatcherActivities'
+import {
+  admitByBudget,
+  claimDue,
+  deferUnit,
+  startRun,
+  syncRunWorkflowId,
+} from './dispatcherActivities'
 
 const SHORT_DEFER_AT = new Date('2026-10-16T12:01:00.000Z')
 
@@ -11,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   renewRunningUnitLease: vi.fn(),
   rescheduleUnit: vi.fn(),
   countRunningUnits: vi.fn(),
+  countAllRunningUnits: vi.fn(),
+  claimDueUnits: vi.fn(),
   findManifest: vi.fn(),
   hasHeadroom: vi.fn(),
   getHandle: vi.fn(),
@@ -28,7 +36,8 @@ vi.mock('../main', () => ({
 }))
 
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
-  claimDueUnits: vi.fn(),
+  claimDueUnits: mocks.claimDueUnits,
+  countAllRunningUnits: mocks.countAllRunningUnits,
   renewRunningUnitLease: mocks.renewRunningUnitLease,
   rescheduleUnit: mocks.rescheduleUnit,
   countRunningUnits: mocks.countRunningUnits,
@@ -101,6 +110,40 @@ describe('deferUnit', () => {
 
     expect(mocks.renewRunningUnitLease).toHaveBeenCalledWith({}, UNIT.id)
     expect(mocks.rescheduleUnit).not.toHaveBeenCalled()
+  })
+})
+
+describe('claimDue', () => {
+  const lapsed = { ...UNIT, id: 'lapsed', leaseLapsed: true }
+  const fresh = { ...UNIT, id: 'fresh' }
+  const claimWith = (running: number, lapsedUnits = [lapsed]) => {
+    mocks.countAllRunningUnits.mockResolvedValue(running)
+    mocks.claimDueUnits.mockImplementation(async (_qx, _limit, lease: string) =>
+      lease === 'lapsed' ? lapsedUnits : [fresh],
+    )
+  }
+
+  it('claims every lapsed lease, then fresh units only into the free run slots', async () => {
+    claimWith(48)
+
+    expect(await claimDue(300)).toEqual([lapsed, fresh])
+    expect(mocks.claimDueUnits.mock.calls).toEqual([
+      [{}, 300, 'lapsed'],
+      [{}, 12, 'fresh'],
+    ])
+    expect(mocks.countAllRunningUnits).toHaveBeenCalledWith({}, 65)
+  })
+
+  it.each([
+    ['no fresh unit while the cap is reached', 60, [lapsed], 300, 0],
+    ['no fresh unit while more runs than the cap are in flight', 75, [lapsed], 300, -15],
+    ['fresh units only up to what the claim limit leaves', 0, [lapsed, lapsed], 5, 3],
+  ])('asks for %s', async (_name, running, lapsedUnits, limit, freshLimit) => {
+    claimWith(running, lapsedUnits)
+
+    await claimDue(limit)
+
+    expect(mocks.claimDueUnits).toHaveBeenLastCalledWith({}, freshLimit, 'fresh')
   })
 })
 

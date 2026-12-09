@@ -61,7 +61,22 @@ export async function upsertSyncUnits(qx: QueryExecutor, units: SyncUnitUpsert[]
   return row.inserted
 }
 
-export async function claimDueUnits(qx: QueryExecutor, limit: number): Promise<IClaimedUnit[]> {
+export type ClaimLease = 'any' | 'lapsed' | 'fresh'
+
+const CLAIM_LEASE_FILTER: Record<ClaimLease, string> = {
+  any: 'TRUE',
+  lapsed: 'su2."lockedAt" IS NOT NULL',
+  fresh: 'su2."lockedAt" IS NULL',
+}
+
+// A lapsed lease belongs to a run still in flight or to an orphan; a fresh unit is a new run.
+export async function claimDueUnits(
+  qx: QueryExecutor,
+  limit: number,
+  lease: ClaimLease = 'any',
+): Promise<IClaimedUnit[]> {
+  if (limit <= 0) return []
+
   return qx.select(
     `UPDATE integration.sync_units su
      SET "lockedAt" = now(), "updatedAt" = now()
@@ -71,6 +86,7 @@ export async function claimDueUnits(qx: QueryExecutor, limit: number): Promise<I
        WHERE su2.status = 'active'
          AND su2."nextRunAt" <= now()
          AND (su2."lockedAt" IS NULL OR su2."lockedAt" < now() - $(leaseMinutes) * interval '1 minute')
+         AND ${CLAIM_LEASE_FILTER[lease]}
          AND EXISTS (
            SELECT 1
            FROM public.integrations i
@@ -85,6 +101,20 @@ export async function claimDueUnits(qx: QueryExecutor, limit: number): Promise<I
                due."leaseLapsed"`,
     { limit, leaseMinutes: CLAIM_LEASE_MINUTES },
   )
+}
+
+export async function countAllRunningUnits(
+  qx: QueryExecutor,
+  maxRunMinutes: number,
+): Promise<number> {
+  const row: { running: number } = await qx.selectOne(
+    `SELECT count(*)::int AS running
+     FROM integration.sync_units
+     WHERE "lockedAt" IS NOT NULL
+       AND "lockedAt" >= now() - $(maxRunMinutes) * interval '1 minute'`,
+    { maxRunMinutes },
+  )
+  return row.running
 }
 
 export async function countRunningUnits(

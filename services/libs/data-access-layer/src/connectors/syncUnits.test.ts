@@ -7,6 +7,7 @@ import { withQx } from '@crowd/test-kit/db'
 import { recordShadowRecords } from './shadowRecords'
 import {
   claimDueUnits,
+  countAllRunningUnits,
   countRunningUnits,
   countUndrainedDecommissionedSyncUnits,
   decommissionAllSyncUnits,
@@ -736,6 +737,46 @@ describe('claimDueUnits', () => {
 
     await setClaimState(qx, id, { lockedAgo: '6 minutes', nextRunAgo: '1 minute' })
     expect((await claimDueUnits(qx, 100)).map((u) => u.id)).toContain(id)
+  })
+})
+
+describe('claiming by lease', () => {
+  test('claims lapsed and fresh units apart, oldest first and up to the limit, and counts every run in flight', async ({
+    qx,
+  }) => {
+    const integrationId = await createIntegration(qx)
+    const due = async (
+      channelName: string,
+      platform: string,
+      nextRunAgo: string,
+      lapsed = false,
+    ) => {
+      const id = await createSyncUnit(qx, integrationId, {
+        channelName,
+        syncName: 'issues',
+        platform,
+      })
+      await setClaimState(qx, id, { lockedAgo: lapsed ? '6 minutes' : null, nextRunAgo })
+      return id
+    }
+    const older = await due('older', 'github', '3 minutes')
+    const oldest = await due('oldest', 'octolens', '9 minutes')
+    const newest = await due('newest', 'github', '1 minute')
+    const lapsed = await due('lapsed', 'github', '2 minutes', true)
+    const stale = await due('stale', 'github', '2 minutes')
+    await setClaimState(qx, stale, { lockedAgo: '70 minutes', nextRunAgo: '-10 minutes' })
+    const claimedIds = (units: { id: string; leaseLapsed: boolean }[]) =>
+      units.map((u) => `${u.id}:${u.leaseLapsed}`).sort()
+
+    expect(await countAllRunningUnits(qx, 65)).toBe(1)
+    expect(claimedIds(await claimDueUnits(qx, 100, 'lapsed'))).toEqual([`${lapsed}:true`])
+    expect(await claimDueUnits(qx, 0, 'fresh')).toEqual([])
+    expect(await claimDueUnits(qx, -3, 'fresh')).toEqual([])
+    expect(claimedIds(await claimDueUnits(qx, 2, 'fresh'))).toEqual(
+      [`${oldest}:false`, `${older}:false`].sort(),
+    )
+    expect(claimedIds(await claimDueUnits(qx, 5, 'fresh'))).toEqual([`${newest}:false`])
+    expect(await countAllRunningUnits(qx, 65)).toBe(4)
   })
 })
 

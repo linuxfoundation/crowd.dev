@@ -1,6 +1,7 @@
 import { createTokenPool, findManifest, mapWithConcurrency } from '@crowd/connectors'
 import {
   claimDueUnits,
+  countAllRunningUnits,
   countRunningUnits,
   renewRunningUnitLease,
   rescheduleUnit,
@@ -17,7 +18,7 @@ import type { WorkflowExecutionStatusName } from '@crowd/temporal'
 
 import { svc } from '../main'
 import { applyRunCaps, releaseOrphan } from '../runCap'
-import { RUNNING_LOCK_MAX_AGE_MINUTES } from '../runLimits'
+import { MAX_CONCURRENT_RUNS, RUNNING_LOCK_MAX_AGE_MINUTES } from '../runLimits'
 import { shortDeferRunAt } from '../scheduling'
 import type { IAdmissionResult, IDispatchCounts, StartRunResult } from '../types'
 
@@ -28,8 +29,17 @@ const BUDGET_PROBE_CONCURRENCY = 10
 const CHANNEL_LABEL_MAX_LENGTH = 80
 const LIVE_RUN_STATUSES: WorkflowExecutionStatusName[] = ['RUNNING', 'PAUSED']
 
+// Lapsed leases are always claimed, so a live run keeps its claim and an orphan is restarted.
+// New runs start only into the slots MAX_CONCURRENT_RUNS leaves free; the rest stay queued.
 export async function claimDue(limit: number): Promise<IClaimedUnit[]> {
-  return claimDueUnits(dbStoreQx(svc.postgres.writer), limit)
+  const qx = dbStoreQx(svc.postgres.writer)
+
+  const lapsed = await claimDueUnits(qx, limit, 'lapsed')
+  const running = await countAllRunningUnits(qx, RUNNING_LOCK_MAX_AGE_MINUTES)
+  const freeSlots = Math.min(MAX_CONCURRENT_RUNS - running, limit - lapsed.length)
+  const fresh = await claimDueUnits(qx, freeSlots, 'fresh')
+
+  return [...lapsed, ...fresh]
 }
 
 export async function admitByBudget(units: IClaimedUnit[]): Promise<IAdmissionResult> {
