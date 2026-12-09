@@ -28,8 +28,8 @@ catalog:
 catalogMode: prefer
 
 overrides:
-  "cross-spawn@<6.0.7": 6.0.7
-  "cross-spawn@>=7.0.0 <7.1.0": 7.1.0
+  "cross-spawn@<6.0.10": 6.0.10
+  "cross-spawn@>=7.0.0 <7.1.2": 7.1.2
 
 allowBuilds:
   "@datadog/native-appsec": false
