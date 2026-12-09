@@ -73,13 +73,14 @@ export async function selectGithubContributorRepos(
   return pkgsQx.select(
     `
     SELECT r.id::text AS id, r.url
-    FROM repos_live r
+    FROM repos r
     WHERE r.host = 'github'
       AND (r.github_contributors_checked_at IS NULL OR r.github_contributors_checked_at < $(recheckBefore))
       AND EXISTS (
-        SELECT 1 FROM package_repos_live pr
-        JOIN packages_live p ON p.id = pr.package_id AND p.is_critical
+        SELECT 1 FROM package_repos pr
+        JOIN packages p ON p.id = pr.package_id AND p.is_critical
         WHERE pr.repo_id = r.id
+          AND pr.deleted_at IS NULL
       )
       AND NOT EXISTS (
         SELECT 1 FROM repo_contributors rc WHERE rc.repo_id = r.id AND rc.source = 'git_activity'
@@ -93,7 +94,7 @@ export async function selectGithubContributorRepos(
 
 async function countCheckedRepos(pkgsQx: QueryExecutor): Promise<number> {
   const rows: Array<{ checkedRepos: string }> = await pkgsQx.select(
-    `SELECT count(*) AS "checkedRepos" FROM repos_live WHERE github_contributors_checked_at IS NOT NULL`,
+    `SELECT count(*) AS "checkedRepos" FROM repos WHERE github_contributors_checked_at IS NOT NULL`,
   )
   return Number(rows[0].checkedRepos)
 }

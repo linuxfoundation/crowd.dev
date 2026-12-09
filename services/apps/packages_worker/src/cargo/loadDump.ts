@@ -192,7 +192,7 @@ const DENORMALIZE = `
   CREATE TABLE ${STAGING_SCHEMA}.crate_package AS
   SELECT c.id AS crate_id, p.id AS package_id
   FROM ${STAGING_SCHEMA}.crates c
-  JOIN packages_live p ON p.ecosystem = 'cargo'
+  JOIN packages p ON p.ecosystem = 'cargo'
                   AND p.purl = 'pkg:cargo/' || LOWER(REPLACE(c.name, '-', '_'));
   CREATE INDEX ON ${STAGING_SCHEMA}.crate_package (crate_id);
 
@@ -237,7 +237,7 @@ const DENORMALIZE = `
     NULLIF(v.license, '')                AS license
   FROM ${STAGING_SCHEMA}.versions v
   JOIN ${STAGING_SCHEMA}.crate_package cp     ON cp.crate_id = v.crate_id
-  JOIN packages_live p                             ON p.id = cp.package_id
+  JOIN packages p                             ON p.id = cp.package_id
   JOIN ${STAGING_SCHEMA}.agg_version_stats vs ON vs.crate_id = v.crate_id
   LEFT JOIN ${STAGING_SCHEMA}.default_versions dv ON dv.crate_id = v.crate_id
   WHERE p.latest_release_at IS NULL OR vs.latest_release_at > p.latest_release_at;

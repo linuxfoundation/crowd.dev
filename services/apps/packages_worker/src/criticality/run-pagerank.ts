@@ -71,7 +71,7 @@ async function main() {
 
   for (const name of SPOT_CHECK[ecosystem] ?? []) {
     const [pkg] = await qx.select(
-      `SELECT id FROM packages_live WHERE name = $/name/ AND ecosystem = $/ecosystem/ LIMIT 1`,
+      `SELECT id FROM packages WHERE name = $/name/ AND ecosystem = $/ecosystem/ LIMIT 1`,
       { name, ecosystem },
     )
     if (!pkg) {
@@ -82,7 +82,7 @@ async function main() {
     const dbRows: Array<{ package_id: number }> = await qx.select(
       `SELECT DISTINCT pd.package_id
          FROM package_dependencies pd
-         JOIN packages_live p ON p.id = pd.package_id AND p.ecosystem = $/ecosystem/
+         JOIN packages p ON p.id = pd.package_id AND p.ecosystem = $/ecosystem/
         WHERE pd.depends_on_id = $/id/ AND pd.dependency_kind = 'direct'`,
       { ecosystem, id: pkg.id },
     )

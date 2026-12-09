@@ -40,7 +40,7 @@ export async function getUnscannedPypiPurls(
 ): Promise<string[]> {
   const rows: Array<{ purl: string }> = await qx.select(
     `SELECT p.purl
-       FROM packages_live p
+       FROM packages p
        LEFT JOIN pypi_package_state s ON s.purl = p.purl
       WHERE p.ecosystem = 'pypi'
         AND (NOT $(onlyCritical) OR p.is_critical = TRUE)

@@ -165,7 +165,7 @@ SQL >
                                             url
                                         ) AS urlKey,
                                         argMax(lastCommitAt, updatedAt) AS lastCommitAt
-                                    FROM repos_live
+                                    FROM repos
                                     GROUP BY urlKey
                                 ) AS rc
                                 ON rc.urlKey = if(
@@ -198,8 +198,14 @@ SQL >
                                             1,
                                             2
                                         ) AS top2
-                                    FROM repos_live r
-                                    INNER JOIN packageRepos_live pr ON pr.repoId = r.id
+                                    FROM repos r
+                                    INNER JOIN
+                                        (
+                                            SELECT packageId, repoId
+                                            FROM packageRepos FINAL
+                                            WHERE isNull (deletedAt)
+                                        ) pr
+                                        ON pr.repoId = r.id
                                     INNER JOIN
                                         (
                                             SELECT DISTINCT packageId, toDate(publishedAt) AS releaseDay

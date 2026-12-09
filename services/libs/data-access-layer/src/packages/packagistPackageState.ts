@@ -75,7 +75,7 @@ export async function getPackagistMetadataDuePurls(
 ): Promise<PackagistMetadataCandidate[]> {
   const rows: Array<{ purl: string; metadata_last_modified: string | null }> = await qx.select(
     `SELECT p.purl, s.metadata_last_modified
-       FROM packages_live p
+       FROM packages p
        LEFT JOIN packagist_package_state s ON s.purl = p.purl
       WHERE p.ecosystem = 'packagist'
         AND (NOT $(onlyCritical) OR p.is_critical = TRUE)
@@ -102,7 +102,7 @@ export async function getPackagist30dDuePurls(
 ): Promise<string[]> {
   const rows: Array<{ purl: string }> = await qx.select(
     `SELECT p.purl
-       FROM packages_live p
+       FROM packages p
        LEFT JOIN packagist_package_state s ON s.purl = p.purl
       WHERE p.ecosystem = 'packagist'
         AND p.purl > $(afterPurl)
@@ -147,7 +147,7 @@ export async function getPackagistDailyDownloadsDue(
 ): Promise<PackagistDailyCandidate[]> {
   const rows: Array<{ purl: string; package_id: string }> = await qx.select(
     `SELECT p.purl, p.id::text AS package_id
-       FROM packages_live p
+       FROM packages p
        LEFT JOIN packagist_package_state s ON s.purl = p.purl
       WHERE p.ecosystem = 'packagist'
         AND p.is_critical = TRUE

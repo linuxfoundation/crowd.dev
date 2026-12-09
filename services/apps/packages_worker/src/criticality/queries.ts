@@ -14,11 +14,9 @@ export async function loadDirectEdges(qx: QueryExecutor, ecosystem: string): Pro
       `SELECT DISTINCT pd.package_id    AS "packageId",
                        pd.depends_on_id AS "dependsOnId"
          FROM package_dependencies pd
-         JOIN packages_live p
+         JOIN packages p
            ON p.id        = pd.package_id
           AND p.ecosystem = $/ecosystem/
-         JOIN packages_live d
-           ON d.id        = pd.depends_on_id
         WHERE pd.dependency_kind = 'direct'`,
       { ecosystem },
     )

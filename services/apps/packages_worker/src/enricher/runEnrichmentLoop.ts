@@ -192,7 +192,7 @@ async function fetchDbBatch(
   return qx.select(
     `
     SELECT id, url
-    FROM repos_live
+    FROM repos
     WHERE host = 'github'
       AND skip_enrichment = false
       AND (last_synced_at IS NULL OR last_synced_at < NOW() - INTERVAL '$(updateIntervalHours) hours')

@@ -15,12 +15,12 @@ SQL >
         branchProtectionRequiresStatusChecks,
         branchProtectionAllowsForcePush
     FROM repos FINAL
-    WHERE isNull (deletedAt)
 
 NODE ossPackages_enriched_pkg_repo
 SQL >
     SELECT packageId, argMax(repoId, (toFloat64OrZero(confidence), repoId)) AS repoId, 1 AS hasRepo
-    FROM packageRepos_live
+    FROM packageRepos FINAL
+    WHERE isNull (deletedAt)
     GROUP BY packageId
 
 NODE ossPackages_enriched_snapshot
@@ -129,11 +129,7 @@ SQL >
         1 AS hasDeps
     FROM packageDependencies AS pd FINAL
     INNER JOIN
-        (
-            SELECT id, hasCriticalVulnerability
-            FROM ossPackages_enriched_packages
-            WHERE isNull (deletedAt)
-        ) AS dep
+        (SELECT id, hasCriticalVulnerability FROM ossPackages_enriched_packages) AS dep
         ON pd.dependsOnId = dep.id
     WHERE pd.dependencyKind = 'direct'
     GROUP BY pd.packageId

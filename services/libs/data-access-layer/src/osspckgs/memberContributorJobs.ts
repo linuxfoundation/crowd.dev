@@ -128,7 +128,7 @@ export async function findMemberContributorJobRepo(
     `
     SELECT j.repo_id::text AS "repoId", r.url AS "repoUrl", r.host AS "repoHost"
     FROM member_contributor_jobs j
-    JOIN repos_live r ON r.id = j.repo_id
+    JOIN repos r ON r.id = j.repo_id
     WHERE j.id = $(id)
     `,
     { id },

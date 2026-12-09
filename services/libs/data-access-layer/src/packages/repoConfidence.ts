@@ -34,7 +34,7 @@ export function packageRepoLinkClaimParams(claim: PackageRepoLinkClaim): {
 }
 
 // A competing GitHub repo demotes a non-GitHub link (see package_repo_confidence).
-// Only live links to live repos compete, so removing either lifts the penalty on the others.
+// Only live links compete, so removing a GitHub link lifts the penalty on the others.
 export function competingGithubRepoExpr(packageIdExpr: string, repoIdExpr: string): string {
   return `EXISTS (
         SELECT 1
@@ -43,7 +43,6 @@ export function competingGithubRepoExpr(packageIdExpr: string, repoIdExpr: strin
          WHERE competing.package_id = ${packageIdExpr}
            AND competing.repo_id <> ${repoIdExpr}
            AND competing.deleted_at IS NULL
-           AND competing_repo.deleted_at IS NULL
            AND competing_repo.host = 'github'
       )`
 }

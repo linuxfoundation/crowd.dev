@@ -172,7 +172,7 @@ SQL >
                                 argMax(
                                     branchProtectionAllowsForcePush, updatedAt
                                 ) AS branchProtectionAllowsForcePush
-                            FROM repos_live
+                            FROM repos
                             GROUP BY urlKey
                         ) AS rd
                         ON rd.urlKey = if(
@@ -213,19 +213,21 @@ SQL >
                                     r.url
                                 ) AS repoUrl,
                                 count(DISTINCT pd.dependsOnId) AS vulnerableDeps
-                            FROM repos_live r
-                            INNER JOIN packageRepos_live pr ON pr.repoId = r.id
+                            FROM repos r
+                            INNER JOIN
+                                (
+                                    SELECT packageId, repoId
+                                    FROM packageRepos FINAL
+                                    WHERE isNull (deletedAt)
+                                ) pr
+                                ON pr.repoId = r.id
                             INNER JOIN packageDependencies pd ON pd.packageId = pr.packageId
                             WHERE
                                 pd.dependsOnId IN (
                                     SELECT ap.packageId
                                     FROM advisoryPackages ap
                                     INNER JOIN advisories a ON a.id = ap.advisoryId
-                                    WHERE
-                                        a.severity IN ('HIGH', 'CRITICAL')
-                                        AND ap.packageId NOT IN (
-                                            SELECT id FROM ossPackages FINAL WHERE isNotNull(deletedAt)
-                                        )
+                                    WHERE a.severity IN ('HIGH', 'CRITICAL')
                                 )
                             GROUP BY repoUrl
                         ) AS dh
@@ -247,8 +249,14 @@ SQL >
                                     r.url
                                 ) AS repoUrl,
                                 count() AS pkgCount
-                            FROM repos_live r
-                            INNER JOIN packageRepos_live pr ON pr.repoId = r.id
+                            FROM repos r
+                            INNER JOIN
+                                (
+                                    SELECT packageId, repoId
+                                    FROM packageRepos FINAL
+                                    WHERE isNull (deletedAt)
+                                ) pr
+                                ON pr.repoId = r.id
                             GROUP BY repoUrl
                         ) AS pkgs
                         ON pkgs.repoUrl = if(

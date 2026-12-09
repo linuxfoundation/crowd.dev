@@ -126,7 +126,7 @@ describe('findMemberContributorJobRepo', () => {
       repoUrl: 'https://github.com/a/b',
       repoHost: 'github',
     })
-    expect(calls[0].query).toContain('JOIN repos_live r ON r.id = j.repo_id')
+    expect(calls[0].query).toContain('JOIN repos r ON r.id = j.repo_id')
   })
 })
 

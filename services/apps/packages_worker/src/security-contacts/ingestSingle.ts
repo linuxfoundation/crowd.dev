@@ -44,19 +44,21 @@ async function findBestRepoForPurl(qx: QueryExecutor, purl: string): Promise<Sin
            r.archived,
            (
              SELECT json_agg(json_build_object('purl', p2.purl, 'ecosystem', p2.ecosystem))
-             FROM package_repos_live pr2
-             JOIN packages_live p2 ON p2.id = pr2.package_id
+             FROM package_repos pr2
+             JOIN packages p2 ON p2.id = pr2.package_id
              WHERE pr2.repo_id = r.id
+               AND pr2.deleted_at IS NULL
            ) AS packages
-    FROM packages_live p
+    FROM packages p
     JOIN LATERAL (
       SELECT pr.repo_id
-      FROM package_repos_live pr
+      FROM package_repos pr
       WHERE pr.package_id = p.id
+        AND pr.deleted_at IS NULL
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) best ON true
-    JOIN repos_live r ON r.id = best.repo_id
+    JOIN repos r ON r.id = best.repo_id
     WHERE p.purl = $(purl)
     `,
     { purl },

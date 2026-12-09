@@ -46,11 +46,9 @@ export async function snapshotPackagistDirectEdges(qx: QueryExecutor): Promise<n
     'staging.packagist_transitive_edges',
     `SELECT DISTINCT pd.package_id AS dep, pd.depends_on_id AS subj
        FROM package_dependencies pd
-       JOIN packages_live p
+       JOIN packages p
          ON p.id = pd.package_id
         AND p.ecosystem = 'packagist'
-       JOIN packages_live d
-         ON d.id = pd.depends_on_id
       WHERE pd.dependency_kind = 'direct'
         AND pd.package_id != pd.depends_on_id`,
     'subj, dep',

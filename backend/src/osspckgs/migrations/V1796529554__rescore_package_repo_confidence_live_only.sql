@@ -57,7 +57,6 @@ BEGIN
                               WHERE c.package_id = cur.package_id
                                 AND c.repo_id <> cur.repo_id
                                 AND cr.host = 'github'
-                                AND cr.deleted_at IS NULL
                                 AND c.deleted_at IS NULL
                            ),
                            cur.repo_id

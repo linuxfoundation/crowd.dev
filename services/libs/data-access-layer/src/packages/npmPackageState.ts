@@ -58,7 +58,7 @@ export async function getUnscannedNpmPurls(
 ): Promise<string[]> {
   const rows: Array<{ purl: string }> = await qx.select(
     `SELECT p.purl
-       FROM packages_live p
+       FROM packages p
        LEFT JOIN npm_package_state s ON s.purl = p.purl
       WHERE p.ecosystem = 'npm'
         AND p.is_critical = TRUE
@@ -84,7 +84,7 @@ export async function getNpmPurlsForChangedNames(
   if (names.length === 0) return []
   const rows: Array<{ purl: string }> = await qx.select(
     `SELECT p.purl
-       FROM packages_live p
+       FROM packages p
        JOIN unnest($(names)::text[]) AS u(name)
          ON (CASE WHEN p.namespace IS NOT NULL THEN p.namespace || '/' || p.name ELSE p.name END) = u.name
       WHERE p.ecosystem = 'npm'

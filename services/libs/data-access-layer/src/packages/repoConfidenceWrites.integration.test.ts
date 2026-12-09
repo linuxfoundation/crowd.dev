@@ -88,7 +88,7 @@ describe.skipIf(!HAVE_DB)('package_repos write and rescore policy', () => {
       packageId,
     })
     await qx.result(
-      `UPDATE repos SET archived = NULL, is_fork = NULL, disabled = NULL, deleted_at = NULL
+      `UPDATE repos SET archived = NULL, is_fork = NULL, disabled = NULL
         WHERE id = ANY($(repoIds)::bigint[])`,
       { repoIds: [githubRepoId, gitlabRepoId] },
     )
@@ -329,22 +329,6 @@ describe.skipIf(!HAVE_DB)('package_repos write and rescore policy', () => {
       const penalized = await storedLink(gitlabRepoId)
 
       await removeDeclaredPackageRepo(qx, packageId, gitlabRepoId)
-
-      const lifted = await storedLink(gitlabRepoId)
-      expect(lifted.confidence - penalized.confidence).toBeCloseTo(0.05, 9)
-    })
-
-    it('lifts the competing-GitHub penalty when the GitHub repo is deleted', async () => {
-      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
-      await upsertPackageRepo(qx, packageId, gitlabRepoId, { source: 'declared' })
-      const penalized = await storedLink(gitlabRepoId)
-
-      await qx.result(`UPDATE repos SET deleted_at = NOW() WHERE id = $(repoId)::bigint`, {
-        repoId: githubRepoId,
-      })
-      await qx.result(`CALL rescore_package_repo_confidence($(repoIds)::bigint[], 1000)`, {
-        repoIds: [gitlabRepoId],
-      })
 
       const lifted = await storedLink(gitlabRepoId)
       expect(lifted.confidence - penalized.confidence).toBeCloseTo(0.05, 9)

@@ -126,7 +126,6 @@ WITH github_staged AS MATERIALIZED (
   JOIN repos r2 ON r2.url = s2.canonical_url
   JOIN packages p2 ON p2.purl = REGEXP_REPLACE(s2.purl, '@[^@]+$', '')
   WHERE r2.host = 'github'
-    AND r2.deleted_at IS NULL
 )
 INSERT INTO package_repos (
   package_id, repo_id, source, signal, ownership_match, provenance,

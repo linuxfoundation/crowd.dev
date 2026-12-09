@@ -21,7 +21,7 @@ export async function listRubyGemsPackagesToSync(
       p.purl,
       p.name,
       p.latest_version AS "latestVersion"
-    FROM packages_live p
+    FROM packages p
     WHERE
       p.ecosystem = 'rubygems'
       AND (
@@ -52,7 +52,7 @@ export async function listRubyGemsCriticalPackagesToSync(
   return qx.select(
     `
     SELECT p.id, p.purl, p.name
-    FROM packages_live p
+    FROM packages p
     WHERE p.ecosystem = 'rubygems'
       AND p.is_critical
       AND p.id > $(afterId)::bigint

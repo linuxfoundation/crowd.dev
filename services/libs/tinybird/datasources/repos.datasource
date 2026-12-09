@@ -36,7 +36,7 @@ DESCRIPTION >
     - `collaborationScore` is the collaboration track record score 0-100 (NULL when unknown or inactive).
     - `collaborationTier` is the collaboration tier: responsive | mixed | unresponsive | unknown | inactive (NULL until the scoring pass reaches the repo).
     - `updatedAt` is the row-level audit timestamp used as the Tinybird watermark for sync.
-    - `deletedAt` is set when Postgres soft-deletes the repo; NULL means live. No writer sets it yet. Pipes that should skip deleted repos read `repos_live` (see ADR-0001, packages/repos/package_repos soft delete).
+    - `deletedAt` is set when Postgres soft-deletes the repo; NULL means live. No writer sets it yet. Deleting a repo also soft-deletes its `packageRepos` links, so pipes that skip deleted links skip it too (see ADR-0041).
 
 SCHEMA >
     `id` UInt64 `json:$.record.id`,

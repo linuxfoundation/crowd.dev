@@ -74,9 +74,9 @@ async function fetchBatch(qx: QueryExecutor): Promise<SweepRow[]> {
            r.homepage,
            r.archived,
            json_agg(json_build_object('purl', p.purl, 'ecosystem', p.ecosystem)) AS packages
-    FROM repos_live r
-    JOIN package_repos_live pr ON pr.repo_id = r.id
-    JOIN packages_live p ON p.id = pr.package_id AND p.is_critical
+    FROM repos r
+    JOIN package_repos pr ON pr.repo_id = r.id AND pr.deleted_at IS NULL
+    JOIN packages p ON p.id = pr.package_id AND p.is_critical
     WHERE (
         -- never evaluated → always eligible
         r.contacts_last_refreshed IS NULL
@@ -91,7 +91,7 @@ async function fetchBatch(qx: QueryExecutor): Promise<SweepRow[]> {
           AND r.contacts_last_refreshed < NOW() - INTERVAL '$(weeklyIntervalHours) hours'
         )
       )
-    GROUP BY r.id, r.url, r.homepage, r.archived
+    GROUP BY r.id
     ORDER BY r.id
     LIMIT $(batchSize)
     `,

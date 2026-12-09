@@ -85,7 +85,7 @@ export async function findRepoIdsByUrl(
 ): Promise<Map<string, string>> {
   if (urls.length === 0) return new Map()
   const rows: Array<{ id: string; url: string }> = await pkgsQx.select(
-    'SELECT id, url FROM repos_live WHERE url = ANY($(urls)::text[])',
+    'SELECT id, url FROM repos WHERE url = ANY($(urls)::text[])',
     { urls },
   )
   return new Map(rows.map((r) => [r.url, String(r.id)]))

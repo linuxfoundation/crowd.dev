@@ -41,7 +41,7 @@ export async function getReverseDependents(
               rv.number AS resolved_version_number,
               p.dependent_count, p.transitive_dependent_count, p.dependent_repos_count
          FROM package_dependencies pd
-         JOIN packages_live p ON p.id = pd.package_id
+         JOIN packages p ON p.id = pd.package_id
          JOIN versions v ON v.id = pd.version_id AND v.package_id = pd.package_id
          LEFT JOIN versions rv ON rv.id = pd.depends_on_version_id AND rv.package_id = pd.depends_on_id
         WHERE pd.depends_on_id = $(dependsOnId)
