@@ -91,11 +91,6 @@
     "onboardingAppId": "CROWD_SLACK_ONBOARDING_APP_ID",
     "onboardingAppToken": "CROWD_SLACK_ONBOARDING_APP_TOKEN"
   },
-  "google": {
-    "clientId": "CROWD_GOOGLE_CLIENT_ID",
-    "clientSecret": "CROWD_GOOGLE_CLIENT_SECRET",
-    "callbackUrl": "CROWD_GOOGLE_CALLBACK_URL"
-  },
   "discord": {
     "token": "CROWD_DISCORD_TOKEN",
     "token2": "CROWD_DISCORD_TOKEN_2"

@@ -42,12 +42,6 @@ export default class SequelizeFilterUtils {
     })
   }
 
-  static ilikeExact(model, column, value) {
-    return Sequelize.where(Sequelize.col(`${model}.${column}`), {
-      [Sequelize.Op.like]: (value || '').toLowerCase(),
-    })
-  }
-
   static jsonbILikeIncludes(model, column, value) {
     return Sequelize.where(Sequelize.literal(`CAST("${model}"."${column}" AS TEXT)`), {
       [Sequelize.Op.like]: `%${value}%`.toLowerCase(),

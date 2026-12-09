@@ -25,7 +25,6 @@
   "slack": {
     "maxRetrospectInSeconds": 3600
   },
-  "google": {},
   "discord": {
     "maxRetrospectInSeconds": 3600
   },
