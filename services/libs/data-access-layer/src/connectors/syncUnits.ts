@@ -61,18 +61,25 @@ export async function upsertSyncUnits(qx: QueryExecutor, units: SyncUnitUpsert[]
   return row.inserted
 }
 
-export type ClaimLease = 'any' | 'lapsed' | 'fresh'
+export type ClaimKind = 'any' | 'lapsed' | 'incremental' | 'backfill'
 
-const CLAIM_LEASE_FILTER: Record<ClaimLease, string> = {
+export interface IRunningUnitCounts {
+  incremental: number
+  backfill: number
+}
+
+// A unit is incremental once its last run completed; until then it is a backfill.
+const CLAIM_KIND_FILTER: Record<ClaimKind, string> = {
   any: 'TRUE',
   lapsed: 'su2."lockedAt" IS NOT NULL',
-  fresh: 'su2."lockedAt" IS NULL',
+  incremental: 'su2."lockedAt" IS NULL AND su2."lastRunComplete" IS TRUE',
+  backfill: 'su2."lockedAt" IS NULL AND su2."lastRunComplete" IS NOT TRUE',
 }
 
 export async function claimDueUnits(
   qx: QueryExecutor,
   limit: number,
-  lease: ClaimLease = 'any',
+  kind: ClaimKind = 'any',
 ): Promise<IClaimedUnit[]> {
   if (limit <= 0) return []
 
@@ -85,7 +92,7 @@ export async function claimDueUnits(
        WHERE su2.status = 'active'
          AND su2."nextRunAt" <= now()
          AND (su2."lockedAt" IS NULL OR su2."lockedAt" < now() - $(leaseMinutes) * interval '1 minute')
-         AND ${CLAIM_LEASE_FILTER[lease]}
+         AND ${CLAIM_KIND_FILTER[kind]}
          AND EXISTS (
            SELECT 1
            FROM public.integrations i
@@ -102,18 +109,18 @@ export async function claimDueUnits(
   )
 }
 
-export async function countAllRunningUnits(
+export async function countRunningUnitsByKind(
   qx: QueryExecutor,
   maxRunMinutes: number,
-): Promise<number> {
-  const row: { running: number } = await qx.selectOne(
-    `SELECT count(*)::int AS running
+): Promise<IRunningUnitCounts> {
+  return qx.selectOne(
+    `SELECT (count(*) FILTER (WHERE "lastRunComplete" IS TRUE))::int AS incremental,
+            (count(*) FILTER (WHERE "lastRunComplete" IS NOT TRUE))::int AS backfill
      FROM integration.sync_units
      WHERE "lockedAt" IS NOT NULL
        AND "lockedAt" >= now() - $(maxRunMinutes) * interval '1 minute'`,
     { maxRunMinutes },
   )
-  return row.running
 }
 
 export async function countRunningUnits(

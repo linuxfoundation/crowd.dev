@@ -7,7 +7,7 @@ import { withQx } from '@crowd/test-kit/db'
 import { recordShadowRecords } from './shadowRecords'
 import {
   claimDueUnits,
-  countAllRunningUnits,
+  countRunningUnitsByKind,
   countRunningUnits,
   countUndrainedDecommissionedSyncUnits,
   decommissionAllSyncUnits,
@@ -740,8 +740,8 @@ describe('claimDueUnits', () => {
   })
 })
 
-describe('claiming by lease', () => {
-  test('claims lapsed and fresh units apart, oldest first and up to the limit, and counts every run in flight', async ({
+describe('claiming by kind', () => {
+  test('claims lapsed, incremental and backfill units apart, oldest first and up to the limit, and counts the runs in flight per kind', async ({
     qx,
   }) => {
     const integrationId = await createIntegration(qx)
@@ -749,34 +749,42 @@ describe('claiming by lease', () => {
       channelName: string,
       platform: string,
       nextRunAgo: string,
-      lapsed = false,
+      lastRunComplete: boolean | null,
+      lockedAgo: string | null = null,
     ) => {
       const id = await createSyncUnit(qx, integrationId, {
         channelName,
         syncName: 'issues',
         platform,
       })
-      await setClaimState(qx, id, { lockedAgo: lapsed ? '6 minutes' : null, nextRunAgo })
+      await setClaimState(qx, id, { lockedAgo, nextRunAgo })
+      await qx.result(
+        `UPDATE integration.sync_units SET "lastRunComplete" = $(lastRunComplete) WHERE id = $(id)`,
+        { id, lastRunComplete },
+      )
       return id
     }
-    const older = await due('older', 'github', '3 minutes')
-    const oldest = await due('oldest', 'octolens', '9 minutes')
-    const newest = await due('newest', 'github', '1 minute')
-    const lapsed = await due('lapsed', 'github', '2 minutes', true)
-    const stale = await due('stale', 'github', '2 minutes')
-    await setClaimState(qx, stale, { lockedAgo: '70 minutes', nextRunAgo: '-10 minutes' })
+    const older = await due('older', 'github', '3 minutes', true)
+    const oldest = await due('oldest', 'octolens', '9 minutes', true)
+    const newest = await due('newest', 'github', '1 minute', true)
+    const neverRun = await due('never-run', 'github', '8 minutes', null)
+    const resuming = await due('resuming', 'github', '4 minutes', false)
+    const lapsed = await due('lapsed', 'github', '2 minutes', true, '6 minutes')
+    await due('stale', 'github', '-10 minutes', false, '70 minutes')
     const claimedIds = (units: { id: string; leaseLapsed: boolean }[]) =>
       units.map((u) => `${u.id}:${u.leaseLapsed}`).sort()
 
-    expect(await countAllRunningUnits(qx, 65)).toBe(1)
+    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 1, backfill: 0 })
     expect(claimedIds(await claimDueUnits(qx, 100, 'lapsed'))).toEqual([`${lapsed}:true`])
-    expect(await claimDueUnits(qx, 0, 'fresh')).toEqual([])
-    expect(await claimDueUnits(qx, -3, 'fresh')).toEqual([])
-    expect(claimedIds(await claimDueUnits(qx, 2, 'fresh'))).toEqual(
+    expect(await claimDueUnits(qx, 0, 'incremental')).toEqual([])
+    expect(await claimDueUnits(qx, -3, 'backfill')).toEqual([])
+    expect(claimedIds(await claimDueUnits(qx, 2, 'incremental'))).toEqual(
       [`${oldest}:false`, `${older}:false`].sort(),
     )
-    expect(claimedIds(await claimDueUnits(qx, 5, 'fresh'))).toEqual([`${newest}:false`])
-    expect(await countAllRunningUnits(qx, 65)).toBe(4)
+    expect(claimedIds(await claimDueUnits(qx, 1, 'backfill'))).toEqual([`${neverRun}:false`])
+    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 3, backfill: 1 })
+    expect(claimedIds(await claimDueUnits(qx, 5, 'incremental'))).toEqual([`${newest}:false`])
+    expect(claimedIds(await claimDueUnits(qx, 5, 'backfill'))).toEqual([`${resuming}:false`])
   })
 })
 

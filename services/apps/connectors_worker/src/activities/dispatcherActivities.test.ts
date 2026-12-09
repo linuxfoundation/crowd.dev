@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   renewRunningUnitLease: vi.fn(),
   rescheduleUnit: vi.fn(),
   countRunningUnits: vi.fn(),
-  countAllRunningUnits: vi.fn(),
+  countRunningUnitsByKind: vi.fn(),
   claimDueUnits: vi.fn(),
   findManifest: vi.fn(),
   hasHeadroom: vi.fn(),
@@ -37,7 +37,7 @@ vi.mock('../main', () => ({
 
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
   claimDueUnits: mocks.claimDueUnits,
-  countAllRunningUnits: mocks.countAllRunningUnits,
+  countRunningUnitsByKind: mocks.countRunningUnitsByKind,
   renewRunningUnitLease: mocks.renewRunningUnitLease,
   rescheduleUnit: mocks.rescheduleUnit,
   countRunningUnits: mocks.countRunningUnits,
@@ -115,35 +115,55 @@ describe('deferUnit', () => {
 
 describe('claimDue', () => {
   const lapsed = { ...UNIT, id: 'lapsed', leaseLapsed: true }
-  const fresh = { ...UNIT, id: 'fresh' }
-  const claimWith = (running: number, lapsedUnits = [lapsed]) => {
-    mocks.countAllRunningUnits.mockResolvedValue(running)
-    mocks.claimDueUnits.mockImplementation(async (_qx, _limit, lease: string) =>
-      lease === 'lapsed' ? lapsedUnits : [fresh],
+  const incremental = { ...UNIT, id: 'incremental' }
+  const backfill = { ...UNIT, id: 'backfill' }
+  const claimWith = (
+    running: { incremental: number; backfill: number },
+    claimed: Record<string, (typeof UNIT)[]> = {},
+  ) => {
+    mocks.countRunningUnitsByKind.mockResolvedValue(running)
+    mocks.claimDueUnits.mockImplementation(
+      async (_qx, _limit, kind: string) =>
+        ({ lapsed: [lapsed], incremental: [incremental], backfill: [backfill], ...claimed })[kind],
     )
   }
+  const claimLimits = () => mocks.claimDueUnits.mock.calls.map(([, limit, kind]) => [kind, limit])
 
-  it('claims every lapsed lease, then fresh units only into the free run slots', async () => {
-    claimWith(48)
+  it('claims every lapsed lease, then incremental and backfill units into the free slots of their own cap', async () => {
+    claimWith({ incremental: 28, backfill: 17 })
 
-    expect(await claimDue(300)).toEqual([lapsed, fresh])
-    expect(mocks.claimDueUnits.mock.calls).toEqual([
-      [{}, 300, 'lapsed'],
-      [{}, 12, 'fresh'],
+    expect(await claimDue(300)).toEqual([lapsed, incremental, backfill])
+    expect(claimLimits()).toEqual([
+      ['lapsed', 300],
+      ['incremental', 12],
+      ['backfill', 3],
     ])
-    expect(mocks.countAllRunningUnits).toHaveBeenCalledWith({}, 65)
+    expect(mocks.countRunningUnitsByKind).toHaveBeenCalledWith({}, 65)
   })
 
-  it.each([
-    ['no fresh unit while the cap is reached', 60, [lapsed], 300, 0],
-    ['no fresh unit while more runs than the cap are in flight', 75, [lapsed], 300, -15],
-    ['fresh units only up to what the claim limit leaves', 0, [lapsed, lapsed], 5, 3],
-  ])('asks for %s', async (_name, running, lapsedUnits, limit, freshLimit) => {
-    claimWith(running, lapsedUnits)
+  it('starts no unit of a kind at or over its cap and keeps the other kind going', async () => {
+    claimWith({ incremental: 5, backfill: 31 })
 
-    await claimDue(limit)
+    await claimDue(300)
 
-    expect(mocks.claimDueUnits).toHaveBeenLastCalledWith({}, freshLimit, 'fresh')
+    expect(claimLimits().slice(1)).toEqual([
+      ['incremental', 35],
+      ['backfill', -11],
+    ])
+  })
+
+  it('never claims more than the claim limit over the three claims', async () => {
+    claimWith(
+      { incremental: 0, backfill: 0 },
+      { lapsed: [lapsed, lapsed], incremental: [incremental, incremental] },
+    )
+
+    await claimDue(5)
+
+    expect(claimLimits().slice(1)).toEqual([
+      ['incremental', 3],
+      ['backfill', 1],
+    ])
   })
 })
 

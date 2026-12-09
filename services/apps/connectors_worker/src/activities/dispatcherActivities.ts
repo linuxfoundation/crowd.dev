@@ -1,8 +1,8 @@
 import { createTokenPool, findManifest, mapWithConcurrency } from '@crowd/connectors'
 import {
   claimDueUnits,
-  countAllRunningUnits,
   countRunningUnits,
+  countRunningUnitsByKind,
   renewRunningUnitLease,
   rescheduleUnit,
 } from '@crowd/data-access-layer/src/connectors'
@@ -18,7 +18,11 @@ import type { WorkflowExecutionStatusName } from '@crowd/temporal'
 
 import { svc } from '../main'
 import { applyRunCaps, releaseOrphan } from '../runCap'
-import { MAX_CONCURRENT_RUNS, RUNNING_LOCK_MAX_AGE_MINUTES } from '../runLimits'
+import {
+  MAX_CONCURRENT_BACKFILL_RUNS,
+  MAX_CONCURRENT_INCREMENTAL_RUNS,
+  RUNNING_LOCK_MAX_AGE_MINUTES,
+} from '../runLimits'
 import { shortDeferRunAt } from '../scheduling'
 import type { IAdmissionResult, IDispatchCounts, StartRunResult } from '../types'
 
@@ -30,16 +34,27 @@ const CHANNEL_LABEL_MAX_LENGTH = 80
 const LIVE_RUN_STATUSES: WorkflowExecutionStatusName[] = ['RUNNING', 'PAUSED']
 
 // Lapsed leases are always claimed, so a live run keeps its claim and an orphan is restarted.
-// New runs start only into the slots MAX_CONCURRENT_RUNS leaves free; the rest stay queued.
+// New runs start only into the free slots of their own cap; the rest stay queued.
 export async function claimDue(limit: number): Promise<IClaimedUnit[]> {
   const qx = dbStoreQx(svc.postgres.writer)
 
   const lapsed = await claimDueUnits(qx, limit, 'lapsed')
-  const running = await countAllRunningUnits(qx, RUNNING_LOCK_MAX_AGE_MINUTES)
-  const freeSlots = Math.min(MAX_CONCURRENT_RUNS - running, limit - lapsed.length)
-  const fresh = await claimDueUnits(qx, freeSlots, 'fresh')
+  const running = await countRunningUnitsByKind(qx, RUNNING_LOCK_MAX_AGE_MINUTES)
+  const incremental = await claimDueUnits(
+    qx,
+    Math.min(MAX_CONCURRENT_INCREMENTAL_RUNS - running.incremental, limit - lapsed.length),
+    'incremental',
+  )
+  const backfill = await claimDueUnits(
+    qx,
+    Math.min(
+      MAX_CONCURRENT_BACKFILL_RUNS - running.backfill,
+      limit - lapsed.length - incremental.length,
+    ),
+    'backfill',
+  )
 
-  return [...lapsed, ...fresh]
+  return [...lapsed, ...incremental, ...backfill]
 }
 
 export async function admitByBudget(units: IClaimedUnit[]): Promise<IAdmissionResult> {

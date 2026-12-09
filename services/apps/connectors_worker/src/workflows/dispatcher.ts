@@ -15,10 +15,10 @@ const CLAIM_LIMIT = 300
 const START_CONCURRENCY = 25
 const REFILL_ROUNDS = 5
 const REFILL_INTERVAL = '5 seconds'
+const LAST_REFILL_START_MS = 20_000
 
 type StartOutcome = StartRunResult | 'failed'
 
-// Runs end within a tick, so the free slots are refilled several times before the next tick.
 export async function dispatcher(): Promise<void> {
   const startedAt = Date.now()
   const counts = { claimed: 0, admitted: 0, deferred: 0, started: 0, alreadyRunning: 0, failed: 0 }
@@ -27,9 +27,10 @@ export async function dispatcher(): Promise<void> {
 
   for (let round = 1; round <= REFILL_ROUNDS; round += 1) {
     await dispatchRound(counts)
-    if (round < REFILL_ROUNDS) {
-      await sleep(REFILL_INTERVAL)
+    if (round === REFILL_ROUNDS || Date.now() - startedAt >= LAST_REFILL_START_MS) {
+      break
     }
+    await sleep(REFILL_INTERVAL)
   }
 
   await activity.logDispatchSummary({ ...counts, durationMs: Date.now() - startedAt })
