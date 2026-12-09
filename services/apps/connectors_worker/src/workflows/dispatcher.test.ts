@@ -45,7 +45,7 @@ describe('dispatcher', () => {
     vi.clearAllMocks()
   })
 
-  it('runs 4 rounds a tick, starts units 25 at a time and counts every outcome without stopping on a failed start', async () => {
+  it('runs 10 rounds a tick, starts units 25 at a time and counts every outcome without stopping on a failed start', async () => {
     const admitted = Array.from({ length: 27 }, (_, index) => unit(`u${index + 1}`))
     const deferred = [unit('d1'), unit('d2', true)]
     const refill = [unit('r1')]
@@ -79,8 +79,8 @@ describe('dispatcher', () => {
     releaseFirstBatch.forEach((release) => release())
     await tick
 
-    expect(mocks.claimDue.mock.calls).toEqual([[300], [300], [300], [300]])
-    expect(mocks.sleep.mock.calls).toEqual(Array(3).fill([5_000]))
+    expect(mocks.claimDue.mock.calls).toEqual(Array(10).fill([300]))
+    expect(mocks.sleep.mock.calls).toEqual(Array(9).fill([2_000]))
     expect(mocks.touchHeartbeat).toHaveBeenCalledTimes(1)
     expect(mocks.admitByBudget).toHaveBeenCalledTimes(2)
     expect(mocks.startRun.mock.calls.map(([started]) => started.id)).toEqual(
@@ -108,14 +108,14 @@ describe('dispatcher', () => {
   it('starts no refill round that would begin more than 20 seconds into the tick', async () => {
     mocks.claimDue.mockResolvedValue([])
     const now = vi.spyOn(Date, 'now')
-    now.mockReturnValueOnce(0).mockReturnValueOnce(9_000).mockReturnValue(15_001)
+    now.mockReturnValueOnce(0).mockReturnValueOnce(9_000).mockReturnValue(18_001)
 
     await dispatcher()
     now.mockRestore()
 
     expect(mocks.claimDue).toHaveBeenCalledTimes(2)
     expect(mocks.logDispatchSummary).toHaveBeenCalledWith(
-      expect.objectContaining({ claimed: 0, durationMs: 15_001 }),
+      expect.objectContaining({ claimed: 0, durationMs: 18_001 }),
     )
   })
 })

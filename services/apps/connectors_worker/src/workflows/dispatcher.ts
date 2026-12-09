@@ -13,8 +13,8 @@ const activity = proxyActivities<typeof activities>({
 
 const CLAIM_LIMIT = 300
 const START_CONCURRENCY = 25
-const REFILL_ROUNDS = 4
-const REFILL_INTERVAL_MS = 5_000
+const REFILL_ROUNDS = 10
+const REFILL_INTERVAL_MS = 2_000
 const LAST_REFILL_START_MS = 20_000
 
 type StartOutcome = StartRunResult | 'failed'

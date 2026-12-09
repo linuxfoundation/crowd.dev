@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   countRunningUnitsByKind: vi.fn(),
   claimDueUnits: vi.fn(),
   findManifest: vi.fn(),
+  listPlatforms: vi.fn(),
   hasHeadroom: vi.fn(),
   getHandle: vi.fn(),
   describe: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock('@crowd/data-access-layer/src/connectors', () => ({
 vi.mock('@crowd/connectors', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@crowd/connectors')>()),
   findManifest: mocks.findManifest,
+  listPlatforms: mocks.listPlatforms,
   createTokenPool: () => ({ hasHeadroom: mocks.hasHeadroom }),
 }))
 
@@ -72,6 +74,7 @@ beforeEach(() => {
   mocks.renewRunningUnitLease.mockResolvedValue(1)
   mocks.hasHeadroom.mockResolvedValue(true)
   mocks.getHandle.mockReturnValue({ describe: mocks.describe })
+  mocks.listPlatforms.mockReturnValue([])
   mocks.findManifest.mockImplementation((platform: string) =>
     platform === 'sessionize' ? { platform, maxConcurrentRuns: 1 } : { platform },
   )
@@ -123,21 +126,38 @@ describe('claimDue', () => {
   ) => {
     mocks.countRunningUnitsByKind.mockResolvedValue(running)
     mocks.claimDueUnits.mockImplementation(
-      async (_qx, _limit, kind: string) =>
-        ({ lapsed: [lapsed], incremental: [incremental], backfill: [backfill], ...claimed })[kind],
+      async (_qx, limit: number, kind: string, platform?: string) =>
+        ({ lapsed: [lapsed], incremental: [incremental], backfill: [backfill], ...claimed })[
+          platform ?? kind
+        ].slice(0, Math.max(limit, 0)),
     )
   }
-  const claimLimits = () => mocks.claimDueUnits.mock.calls.map(([, limit, kind]) => [kind, limit])
+  const claimLimits = () =>
+    mocks.claimDueUnits.mock.calls.map(([, limit, kind, platform]) => [platform ?? kind, limit])
 
-  it('claims every lapsed lease, then incremental and backfill units into the free slots of their own cap', async () => {
-    claimWith({ incremental: 48, backfill: 37 })
+  it('claims every lapsed lease, then up to 2 incremental units of each platform in a random platform order, then incremental and backfill units into what is left of their own cap', async () => {
+    const octolens = { ...UNIT, id: 'octolens', platform: 'octolens' }
+    mocks.listPlatforms.mockReturnValue(['octolens', 'github', 'credly'])
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.4)
+    claimWith(
+      { incremental: 58, backfill: 37 },
+      { github: [incremental, incremental, incremental], credly: [], octolens: [octolens] },
+    )
 
-    expect(await claimDue(300)).toEqual([lapsed, incremental, backfill])
+    expect(await claimDue(300)).toEqual([lapsed, octolens, incremental, backfill])
+    random.mockRestore()
+
     expect(claimLimits()).toEqual([
       ['lapsed', 300],
-      ['incremental', 12],
+      ['credly', 2],
+      ['octolens', 2],
+      ['github', 1],
+      ['incremental', 0],
       ['backfill', 3],
     ])
+    expect(
+      mocks.claimDueUnits.mock.calls.slice(1, 5).every(([, , kind]) => kind === 'incremental'),
+    ).toBe(true)
     expect(mocks.countRunningUnitsByKind).toHaveBeenCalledWith({}, 65)
   })
 
