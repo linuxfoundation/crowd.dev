@@ -2,6 +2,8 @@ import { DEFAULT_TENANT_ID } from '@crowd/common'
 import type { QueryExecutor } from '@crowd/database'
 
 import type { PccParentMetadata } from '../parser'
+import { becomesVisibleOnStatusChange } from './insightsVisibility'
+import { showInsightsProjectOfSegment } from './showInsightsProject'
 
 export type ParentMetadataMode = 'off' | 'dry-run' | 'on'
 
@@ -48,6 +50,7 @@ export interface ParentSegmentUpdate {
   status?: FieldChange
   maturity?: FieldChange
   description?: FieldChange
+  showsOnInsights: boolean
 }
 
 export interface ParentInsightsProjectUpdate {
@@ -101,6 +104,7 @@ export function planParentMetadata(
       status: changeTo(segment.status, parent.status),
       maturity: changeTo(segment.maturity, parent.maturity),
       description: changeTo(segment.description, parent.description),
+      showsOnInsights: becomesVisibleOnStatusChange(segment.status, parent.status),
     }
     if (update.status || update.maturity || update.description) plan.segments.push(update)
   }
@@ -176,6 +180,9 @@ export async function applyParentMetadata(
           description: update.description?.to ?? null,
         },
       )
+      if (update.showsOnInsights) {
+        await showInsightsProjectOfSegment(tx, update.segmentId)
+      }
     }
 
     for (const update of plan.insightsProjects) {

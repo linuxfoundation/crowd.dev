@@ -110,6 +110,7 @@ describe('planParentMetadata', () => {
         status: undefined,
         maturity: { from: null, to: 'Graduated' },
         description: { from: null, to: 'Cloud native computing' },
+        showsOnInsights: false,
       },
     ])
     expect(plan.insightsProjects).toEqual([
@@ -134,6 +135,46 @@ describe('planParentMetadata', () => {
       {
         status: { from: SegmentStatus.ACTIVE, to: SegmentStatus.ARCHIVED },
         description: { from: 'Typed by hand', to: 'Cloud native computing' },
+      },
+    ])
+  })
+
+  it.each([SegmentStatus.FORMATION, SegmentStatus.PROSPECT])(
+    'shows on Insights a parent that PCC moves out of %s',
+    (statusInCdp) => {
+      const plan = planParentMetadata(
+        parents(CNCF_IN_PCC),
+        [cncfSegment({ status: statusInCdp })],
+        [],
+      )
+
+      expect(plan.segments).toMatchObject([
+        { status: { from: statusInCdp, to: SegmentStatus.ACTIVE }, showsOnInsights: true },
+      ])
+    },
+  )
+
+  it('does not show a parent that was already active, even when its status changes', () => {
+    const plan = planParentMetadata(
+      parents({ ...CNCF_IN_PCC, status: SegmentStatus.ARCHIVED }),
+      [cncfSegment()],
+      [],
+    )
+
+    expect(plan.segments).toMatchObject([{ showsOnInsights: false }])
+  })
+
+  it('does not show a parent that PCC moves into formation', () => {
+    const plan = planParentMetadata(
+      parents({ ...CNCF_IN_PCC, status: SegmentStatus.FORMATION }),
+      [cncfSegment()],
+      [],
+    )
+
+    expect(plan.segments).toMatchObject([
+      {
+        status: { from: SegmentStatus.ACTIVE, to: SegmentStatus.FORMATION },
+        showsOnInsights: false,
       },
     ])
   })

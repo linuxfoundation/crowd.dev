@@ -33,16 +33,27 @@ async function createCncf(qx: QueryExecutor) {
   return { group: group.row, subproject: group.projects[0].subprojects[0] }
 }
 
-async function insertInsightsProject(qx: QueryExecutor, segmentId: string): Promise<string> {
+async function insertInsightsProject(
+  qx: QueryExecutor,
+  segmentId: string,
+  enabled = true,
+): Promise<string> {
   const { id }: { id: string } = await qx.selectOne(
     `
-    INSERT INTO "insightsProjects" (name, slug, "segmentId", "isLF")
-    VALUES ('Kubernetes', 'k8s', $(segmentId), TRUE)
+    INSERT INTO "insightsProjects" (name, slug, "segmentId", "isLF", enabled)
+    VALUES ('Kubernetes', 'k8s', $(segmentId), TRUE, $(enabled))
     RETURNING id
     `,
-    { segmentId },
+    { segmentId, enabled },
   )
   return id
+}
+
+async function isEnabled(qx: QueryExecutor, insightsProjectId: string): Promise<boolean> {
+  const row = await qx.selectOne(`SELECT enabled FROM "insightsProjects" WHERE id = $(id)`, {
+    id: insightsProjectId,
+  })
+  return row.enabled
 }
 
 describe('loadParentSegments', () => {
@@ -84,6 +95,7 @@ describe('applyParentMetadata', () => {
           segmentName: 'CNCF',
           pccProjectId: 'pcc-cncf',
           description: { from: null, to: 'Cloud native computing' },
+          showsOnInsights: false,
         },
       ],
       insightsProjects: [
@@ -121,6 +133,7 @@ describe('applyParentMetadata', () => {
           pccProjectId: 'pcc-cncf',
           status: { from: SegmentStatus.ACTIVE, to: SegmentStatus.ARCHIVED },
           maturity: { from: null, to: 'Graduated' },
+          showsOnInsights: false,
         },
       ],
       insightsProjects: [],
@@ -129,5 +142,49 @@ describe('applyParentMetadata', () => {
     expect(await loadParentSegments(qx, ['pcc-cncf'])).toMatchObject([
       { status: SegmentStatus.ARCHIVED, maturity: 'Graduated', description: null },
     ])
+  })
+
+  test('shows the hidden Insights project of a parent that leaves formation', async ({ qx }) => {
+    const { subproject } = await createCncf(qx)
+    const insightsProjectId = await insertInsightsProject(qx, subproject.id, false)
+
+    await applyParentMetadata(qx, {
+      segments: [
+        {
+          segmentId: subproject.id,
+          segmentType: 'subproject',
+          segmentName: 'Kubernetes',
+          pccProjectId: 'pcc-kubernetes',
+          status: { from: SegmentStatus.FORMATION, to: SegmentStatus.ACTIVE },
+          showsOnInsights: true,
+        },
+      ],
+      insightsProjects: [],
+    })
+
+    expect(await isEnabled(qx, insightsProjectId)).toBe(true)
+  })
+
+  test('leaves a hidden Insights project hidden when the status change does not show it', async ({
+    qx,
+  }) => {
+    const { subproject } = await createCncf(qx)
+    const insightsProjectId = await insertInsightsProject(qx, subproject.id, false)
+
+    await applyParentMetadata(qx, {
+      segments: [
+        {
+          segmentId: subproject.id,
+          segmentType: 'subproject',
+          segmentName: 'Kubernetes',
+          pccProjectId: 'pcc-kubernetes',
+          status: { from: SegmentStatus.ACTIVE, to: SegmentStatus.ARCHIVED },
+          showsOnInsights: false,
+        },
+      ],
+      insightsProjects: [],
+    })
+
+    expect(await isEnabled(qx, insightsProjectId)).toBe(false)
   })
 })
