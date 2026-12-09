@@ -298,15 +298,19 @@ export default class IntegrationStreamRepository extends RepositoryBase<Integrat
        set  state = $(state),
             "delayedUntil" = $(until),
             "updatedAt" = now()
-       where id = $(runId)`,
+       where id = $(runId)
+         and state <> $(errorState)`,
       {
         runId,
         until,
         state: IntegrationRunState.DELAYED,
+        errorState: IntegrationRunState.ERROR,
       },
     )
 
-    this.checkUpdateRowCount(result.rowCount, 1)
+    if (result.rowCount === 0) {
+      this.log.warn({ runId }, 'Run not delayed: it is already in error or does not exist')
+    }
   }
 
   public async markStreamError(

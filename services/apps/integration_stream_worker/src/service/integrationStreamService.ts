@@ -143,8 +143,7 @@ export default class IntegrationStreamService extends LoggerBase {
       return
     }
 
-    // An error that sets retryable: false won't succeed on retry. Recording it as out of retries
-    // fails the run now instead of after hours of retries, and lets the run finish as error.
+    // Stored as out of retries so the run worker counts the stream as final.
     const retryable = (err as { retryable?: boolean } | undefined)?.retryable !== false
     const maxRetries = WORKER_SETTINGS().maxStreamRetries
 
@@ -179,15 +178,21 @@ export default class IntegrationStreamService extends LoggerBase {
 
     // stop run because of stream error
     if (stream.runId) {
-      this.log.warn('Reached maximum retries for stream! Stopping the run!')
+      this.log.warn(
+        retryable
+          ? 'Reached maximum retries for stream! Stopping the run!'
+          : 'Stream failed with an error that retrying cannot fix! Stopping the run!',
+      )
       await this.triggerRunError(
         stream.runId,
         'stream-run-stop',
-        'Stream reached maximum retries!',
+        retryable ? 'Stream reached maximum retries!' : `Stream failed: ${err?.message}`,
         {
           retries: stream.retries + 1,
-          maxRetries: WORKER_SETTINGS().maxStreamRetries,
+          maxRetries,
+          retryable,
         },
+        err,
       )
     }
   }

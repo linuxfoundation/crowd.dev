@@ -80,15 +80,17 @@ export default class IntegrationRunService extends LoggerBase {
 
             this.apiPubSubEmitter.emitIntegrationCompleted(runInfo.integrationId, 'error')
           } else {
-            const last5RunStates = await this.repo.getLastRuns(runId, 3)
+            const lastRunStates = await this.repo.getLastRuns(runId, 3)
             if (
-              last5RunStates.length === 3 &&
-              last5RunStates.find((s) => s !== IntegrationRunState.ERROR) === undefined
+              lastRunStates.length === 3 &&
+              lastRunStates.find((s) => s !== IntegrationRunState.ERROR) === undefined
             ) {
+              // Marking the integration 'error' would stop it for good (nothing reschedules it),
+              // so until a recovery path exists this only reports it.
               this.log.warn(
-                'Last 3 runs have all failed and now this one has failed - marking integration as failed!',
+                { integrationId: runInfo.integrationId },
+                'Last 3 runs have all failed and now this one has failed!',
               )
-              await this.repo.markIntegration(runId, 'error')
             }
           }
         } else {
@@ -142,7 +144,10 @@ export default class IntegrationRunService extends LoggerBase {
 
       for (const run of runs) {
         this.log.info({ runId: run.id }, 'Restarting delayed run!')
-        await this.repo.resetDelayedRun(run.id)
+        if (!(await this.repo.resetDelayedRun(run.id, true))) {
+          this.log.warn({ runId: run.id }, 'Run is no longer delayed - not restarting it!')
+          continue
+        }
         await this.streamWorkerEmitter.continueProcessingRunStreams(
           run.onboarding,
           run.integrationType,

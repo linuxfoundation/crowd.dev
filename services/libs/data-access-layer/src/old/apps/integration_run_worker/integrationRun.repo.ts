@@ -35,7 +35,7 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
     return results
   }
 
-  public async resetDelayedRun(runId: string): Promise<void> {
+  public async resetDelayedRun(runId: string, onlyIfDelayed = false): Promise<boolean> {
     const result = await this.db().result(
       `
       update integration.runs
@@ -43,14 +43,20 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
           "delayedUntil" = null,
           "updatedAt" = now()
       where id = $(runId)
+      ${onlyIfDelayed ? 'and state = $(delayedState)' : ''}
       `,
       {
         runId,
         state: IntegrationRunState.PROCESSING,
+        delayedState: IntegrationRunState.DELAYED,
       },
     )
 
-    this.checkUpdateRowCount(result.rowCount, 1)
+    if (!onlyIfDelayed) {
+      this.checkUpdateRowCount(result.rowCount, 1)
+    }
+
+    return result.rowCount === 1
   }
 
   public async createRun(integrationId: string, onboarding: boolean): Promise<string> {
@@ -200,10 +206,11 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
   public async getLastRuns(runId: string, limit: number): Promise<IntegrationRunState[]> {
     const results = await this.db().any(
       `
-        select state from integration.runs where "integrationId" = (select "integrationId" from integration.runs where id = $(runId) limit 1)
-        where id != $(runId)
-        order by "createdAt" desc
-        limit $(limit)
+        select state from integration.runs
+         where "integrationId" = (select "integrationId" from integration.runs where id = $(runId) limit 1)
+           and id != $(runId)
+         order by "createdAt" desc
+         limit $(limit)
       `,
       {
         runId,
@@ -356,7 +363,7 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
       },
     )
 
-    return result.count
+    return Number(result.count)
   }
 
   public async getIntegrationSettings(integrationId: string): Promise<unknown> {

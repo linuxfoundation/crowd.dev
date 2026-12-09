@@ -69,7 +69,8 @@ export const getMergeRequestCommits = async ({
             'Commit with stats failed, ingesting it without line counts',
           )
         } catch (retryError) {
-          if (isGitlabRateLimitError(retryError)) {
+          const retryStatus = getGitlabErrorStatus(retryError)
+          if (isGitlabRateLimitError(retryError) || retryStatus === 401 || retryStatus === 403) {
             throw handleGitlabError(retryError, endpoint, ctx.log)
           }
           ctx.log.warn(
