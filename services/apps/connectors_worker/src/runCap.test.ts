@@ -116,11 +116,12 @@ describe('applyRunCaps', () => {
 })
 
 describe('releaseOrphan', () => {
-  it('clears the lapsed lease of an orphan on a capped platform only', () => {
+  it('clears the lapsed lease of a unit with no live run and keeps the lease of a live run', () => {
     const live = new Set(['live'])
 
-    expect(releaseOrphan(unit('orphan', 'sessionize', true), CAPS, live).leaseLapsed).toBe(false)
-    expect(releaseOrphan(unit('live', 'sessionize', true), CAPS, live).leaseLapsed).toBe(true)
-    expect(releaseOrphan(unit('repo', 'github', true), CAPS, live).leaseLapsed).toBe(true)
+    expect(releaseOrphan(unit('orphan', 'sessionize', true), live).leaseLapsed).toBe(false)
+    expect(releaseOrphan(unit('repo', 'github', true), live).leaseLapsed).toBe(false)
+    expect(releaseOrphan(unit('live', 'github', true), live).leaseLapsed).toBe(true)
+    expect(releaseOrphan(unit('fresh', 'github'), live).leaseLapsed).toBe(false)
   })
 })

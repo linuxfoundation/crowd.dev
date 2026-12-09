@@ -62,14 +62,17 @@ export async function admitByBudget(units: IClaimedUnit[]): Promise<IAdmissionRe
   }
 
   const caps = runCapsOf(units)
+  const liveUnitIds = await findLiveLapsedUnitIds(
+    units.filter(
+      (unit, index) => unit.leaseLapsed && (caps[unit.platform] !== undefined || !headrooms[index]),
+    ),
+  )
+  const withoutHeadroom = byHeadroom.deferred.map((unit) => releaseOrphan(unit, liveUnitIds))
   const cappedPlatforms = Object.keys(caps)
   if (cappedPlatforms.length === 0) {
-    return byHeadroom
+    return { admitted: byHeadroom.admitted, deferred: withoutHeadroom }
   }
 
-  const liveUnitIds = await findLiveLapsedUnitIds(
-    units.filter((unit) => unit.leaseLapsed && caps[unit.platform] !== undefined),
-  )
   const running = await countRunningUnits(
     dbStoreQx(svc.postgres.writer),
     cappedPlatforms,
@@ -85,10 +88,7 @@ export async function admitByBudget(units: IClaimedUnit[]): Promise<IAdmissionRe
   }
   return {
     admitted: byRunCap.admitted,
-    deferred: [
-      ...byHeadroom.deferred.map((unit) => releaseOrphan(unit, caps, liveUnitIds)),
-      ...byRunCap.deferred,
-    ],
+    deferred: [...withoutHeadroom, ...byRunCap.deferred],
   }
 }
 

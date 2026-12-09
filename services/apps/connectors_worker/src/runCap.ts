@@ -6,13 +6,8 @@ function isLiveRun(unit: IClaimedUnit, liveUnitIds: Set<string>): boolean {
   return unit.leaseLapsed && liveUnitIds.has(unit.id)
 }
 
-export function releaseOrphan(
-  unit: IClaimedUnit,
-  caps: Record<string, number>,
-  liveUnitIds: Set<string>,
-): IClaimedUnit {
-  const isOrphan =
-    unit.leaseLapsed && caps[unit.platform] !== undefined && !liveUnitIds.has(unit.id)
+export function releaseOrphan(unit: IClaimedUnit, liveUnitIds: Set<string>): IClaimedUnit {
+  const isOrphan = unit.leaseLapsed && !liveUnitIds.has(unit.id)
   return isOrphan ? { ...unit, leaseLapsed: false } : unit
 }
 
@@ -41,7 +36,7 @@ export function applyRunCaps(
       freeSlots[unit.platform] -= 1
       result.admitted.push(unit)
     } else {
-      result.deferred.push(releaseOrphan(unit, caps, liveUnitIds))
+      result.deferred.push(releaseOrphan(unit, liveUnitIds))
     }
   }
   return result

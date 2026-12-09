@@ -69,7 +69,6 @@ const CLAIM_LEASE_FILTER: Record<ClaimLease, string> = {
   fresh: 'su2."lockedAt" IS NULL',
 }
 
-// A lapsed lease belongs to a run still in flight or to an orphan; a fresh unit is a new run.
 export async function claimDueUnits(
   qx: QueryExecutor,
   limit: number,

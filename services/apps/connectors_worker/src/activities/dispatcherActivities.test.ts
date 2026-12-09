@@ -291,15 +291,26 @@ describe('admitByBudget', () => {
     )
   })
 
-  it('keeps uncapped units deferred for headroom alongside units deferred by the run cap', async () => {
+  it('keeps the lease of a live uncapped run that lacks headroom and releases an uncapped orphan', async () => {
     mocks.countRunningUnits.mockResolvedValue({ sessionize: 1 })
-    const lapsedRepo = { ...UNIT, leaseLapsed: true }
+    mocks.getHandle.mockImplementation(runsByWorkflowId(['live-repo']))
+    const liveRepo = { ...UNIT, id: 'live-repo', channelId: 'live-repo', leaseLapsed: true }
+    const orphanRepo = { ...UNIT, id: 'orphan-repo', channelId: 'orphan-repo', leaseLapsed: true }
     const capped = sessionizeUnit('event-1')
-    firstUnitLacksHeadroom()
+    mocks.hasHeadroom
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
 
-    expect(await admitByBudget([lapsedRepo, capped])).toEqual({
+    expect(await admitByBudget([liveRepo, orphanRepo, capped])).toEqual({
       admitted: [],
-      deferred: [lapsedRepo, capped],
+      deferred: [liveRepo, { ...orphanRepo, leaseLapsed: false }, capped],
+    })
+
+    mocks.hasHeadroom.mockResolvedValueOnce(false)
+    expect(await admitByBudget([orphanRepo])).toEqual({
+      admitted: [],
+      deferred: [{ ...orphanRepo, leaseLapsed: false }],
     })
   })
 })
