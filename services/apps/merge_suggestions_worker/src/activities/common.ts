@@ -138,7 +138,6 @@ export async function getLLMMergeDecision(
   })
 
   // The model refuses the same input every time, so retrying can't help.
-  // Return null and let the workflow skip the pair.
   if (result.body.stop_reason === 'refusal') {
     svc.log.warn('LLM refused to give a merge decision')
     return null
