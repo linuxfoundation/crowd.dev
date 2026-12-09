@@ -26,4 +26,4 @@ SQL >
 TYPE COPY
 TARGET_DATASOURCE health_score_v2_impact_ds
 COPY_MODE replace
-COPY_SCHEDULE 20 2 * * *
+COPY_SCHEDULE 0 2 * * *
