@@ -1,4 +1,4 @@
-import { Gitlab } from '@gitbeaker/rest'
+import { Gitlab, MergeRequestSchema } from '@gitbeaker/rest'
 
 import { timeout } from '@crowd/common'
 
@@ -48,6 +48,7 @@ interface GitlabProcessStreamResultHandler<T> {
     projectId: string
     pathWithNamespace: string
     meta?: Record<string, unknown>
+    updatedAfter?: string
   }): Promise<void>
 }
 
@@ -59,28 +60,33 @@ const handleRootStream: GitlabRootStreamHandler = async (ctx, data) => {
     await ctx.updateIntegrationRefreshToken(newTokens.refresh_token)
   }
 
-  for (const { id, path_with_namespace } of data.projects) {
-    const streamTypes = ctx.onboarding
-      ? [
-          GitlabStreamType.ISSUES,
-          GitlabStreamType.MERGE_REQUESTS,
-          GitlabStreamType.STARS,
-          GitlabStreamType.FORKS,
-        ]
-      : [GitlabStreamType.STARS, GitlabStreamType.FORKS]
+  const streamTypes = [
+    GitlabStreamType.ISSUES,
+    GitlabStreamType.MERGE_REQUESTS,
+    GitlabStreamType.STARS,
+    GitlabStreamType.FORKS,
+  ]
 
+  for (const { id, path_with_namespace } of data.projects) {
     for (const streamType of streamTypes) {
       await ctx.publishStream<GitlabBasicStream>(`${streamType}:${id}:firstPage`, {
         projectId: id,
         pathWithNamespace: path_with_namespace,
         page: 1,
+        updatedAfter: data.updatedAfter,
       })
     }
   }
 }
 
 const handleIssuesStream: GitlabStreamHandler = async (ctx, api, data) => {
-  const result = await getIssues({ api, projectId: data.projectId, page: data.page, ctx })
+  const result = await getIssues({
+    api,
+    projectId: data.projectId,
+    page: data.page,
+    updatedAfter: data.updatedAfter,
+    ctx,
+  })
 
   // issue opened
   await handleApiResult({
@@ -91,12 +97,13 @@ const handleIssuesStream: GitlabStreamHandler = async (ctx, api, data) => {
     dataId: null,
     projectId: data.projectId,
     pathWithNamespace: data.pathWithNamespace,
+    updatedAfter: data.updatedAfter,
   })
 
   // issue closed
   for (const item of result.data) {
     if (item.data.closed_at) {
-      ctx.log.info(item)
+      ctx.log.debug(item)
       const user = await getUser(
         api,
         parseInt(item.data.closed_by) || (item.data.closed_by as any)?.id || GITLAB_GHOST_USER_ID,
@@ -168,8 +175,50 @@ const handleIssueDiscussionsStream: GitlabStreamHandler = async (ctx, api, data)
   })
 }
 
+// Polling and webhooks share this so a merge or close gets one sourceId (from merged_at /
+// closed_at) whichever path sees it, and the sink dedupes it.
+export const processMergeRequestStateChanges = async (
+  ctx: IProcessStreamContext,
+  api: InstanceType<typeof Gitlab>,
+  mergeRequest: MergeRequestSchema,
+  projectId: string,
+  pathWithNamespace: string,
+): Promise<void> => {
+  if (mergeRequest.merged_at) {
+    const user = await getUser(api, mergeRequest.merged_by?.id || GITLAB_GHOST_USER_ID, ctx)
+    await ctx.processData<GitlabApiData<MergeRequestSchema>>({
+      data: {
+        data: mergeRequest,
+        user,
+      },
+      type: GitlabActivityType.MERGE_REQUEST_MERGED,
+      projectId,
+      pathWithNamespace,
+    })
+  }
+
+  if (mergeRequest.closed_at) {
+    const user = await getUser(api, mergeRequest.closed_by?.id || GITLAB_GHOST_USER_ID, ctx)
+    await ctx.processData<GitlabApiData<MergeRequestSchema>>({
+      data: {
+        data: mergeRequest,
+        user,
+      },
+      type: GitlabActivityType.MERGE_REQUEST_CLOSED,
+      projectId,
+      pathWithNamespace,
+    })
+  }
+}
+
 const handleMergeRequestsStream: GitlabStreamHandler = async (ctx, api, data) => {
-  const result = await getMergeRequests({ api, projectId: data.projectId, page: data.page, ctx })
+  const result = await getMergeRequests({
+    api,
+    projectId: data.projectId,
+    page: data.page,
+    updatedAfter: data.updatedAfter,
+    ctx,
+  })
 
   // Opened
   await handleApiResult({
@@ -180,36 +229,17 @@ const handleMergeRequestsStream: GitlabStreamHandler = async (ctx, api, data) =>
     dataId: null,
     projectId: data.projectId,
     pathWithNamespace: data.pathWithNamespace,
+    updatedAfter: data.updatedAfter,
   })
 
   for (const item of result.data) {
-    // Merged
-    if (item.data.merged_at) {
-      const user = await getUser(api, item.data.merged_by?.id || GITLAB_GHOST_USER_ID, ctx)
-      await ctx.processData<GitlabApiData<typeof item.data>>({
-        data: {
-          data: item.data,
-          user,
-        },
-        type: GitlabActivityType.MERGE_REQUEST_MERGED,
-        projectId: data.projectId,
-        pathWithNamespace: data.pathWithNamespace,
-      })
-    }
-
-    // Closed
-    if (item.data.closed_at) {
-      const user = await getUser(api, item.data.closed_by?.id || GITLAB_GHOST_USER_ID, ctx)
-      await ctx.processData<GitlabApiData<typeof item.data>>({
-        data: {
-          data: item.data,
-          user,
-        },
-        type: GitlabActivityType.MERGE_REQUEST_CLOSED,
-        projectId: data.projectId,
-        pathWithNamespace: data.pathWithNamespace,
-      })
-    }
+    await processMergeRequestStateChanges(
+      ctx,
+      api,
+      item.data,
+      data.projectId,
+      data.pathWithNamespace,
+    )
 
     // comments and events stream
     await ctx.publishStream<GitlabBasicStream>(
@@ -399,7 +429,13 @@ export const handleMergeRequestCommitsStream: GitlabStreamHandler = async (ctx, 
 }
 
 const handleStarsStream: GitlabStreamHandler = async (ctx, api, data) => {
-  const result = await getStars({ api, projectId: data.projectId, page: data.page, ctx })
+  const result = await getStars({
+    api,
+    projectId: data.projectId,
+    page: data.page,
+    updatedAfter: data.updatedAfter,
+    ctx,
+  })
   await handleApiResult({
     ctx,
     result,
@@ -412,7 +448,12 @@ const handleStarsStream: GitlabStreamHandler = async (ctx, api, data) => {
 }
 
 const handleForksStream: GitlabStreamHandler = async (ctx, api, data) => {
-  const result = await getForks({ api, projectId: data.projectId, ctx })
+  const result = await getForks({
+    api,
+    projectId: data.projectId,
+    updatedAfter: data.updatedAfter,
+    ctx,
+  })
   await handleApiResult({
     ctx,
     result,
@@ -434,6 +475,7 @@ const handleApiResult: GitlabProcessStreamResultHandler<GitlabActivityData<any>[
   pathWithNamespace,
   dataId,
   meta,
+  updatedAfter,
 }) => {
   for (const item of result.data) {
     await ctx.processData<GitlabApiData<typeof item.data>>({
@@ -455,6 +497,7 @@ const handleApiResult: GitlabProcessStreamResultHandler<GitlabActivityData<any>[
         pathWithNamespace,
         page: result.nextPage,
         meta,
+        updatedAfter,
       },
     )
   }

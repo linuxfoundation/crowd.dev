@@ -5,7 +5,7 @@ import { timeout } from '@crowd/common'
 import { IProcessStreamContext } from '../../../types'
 import { GitlabApiResult, GitlabMergeRequestCommitData } from '../types'
 import { RedisSemaphore } from '../utils/lock'
-import { handleGitlabError } from './errorHandler'
+import { getGitlabErrorStatus, handleGitlabError, isGitlabRateLimitError } from './errorHandler'
 
 export const getMergeRequestCommits = async ({
   api,
@@ -49,16 +49,35 @@ export const getMergeRequestCommits = async ({
         extendedCommits.push(extendedCommit as ExpandedCommitSchema)
         await timeout(500)
       } catch (error) {
-        const handledError = handleGitlabError(
-          error,
-          `getMergeRequestCommits:getCommit:${projectId}:${commit.id}`,
-          ctx.log,
-        )
-        // Only rethrow if it's a rate limit error
-        if (handledError.name === 'RateLimitError') {
-          throw handledError
+        const endpoint = `getMergeRequestCommits:getCommit:${projectId}:${commit.id}`
+        const status = getGitlabErrorStatus(error)
+
+        if (isGitlabRateLimitError(error) || status === 401 || status === 403) {
+          throw handleGitlabError(error, endpoint, ctx.log)
         }
-        ctx.log.error(`Failed to fetch extended commit for ${commit.id}: ${error}`)
+
+        if (status === 404) {
+          ctx.log.warn({ projectId, commitId: commit.id }, 'Commit no longer exists, skipping it')
+          continue
+        }
+
+        try {
+          const commitWithoutStats = await api.Commits.show(projectId, commit.id)
+          extendedCommits.push(commitWithoutStats as ExpandedCommitSchema)
+          ctx.log.warn(
+            { projectId, commitId: commit.id, status, error: error?.message },
+            'Commit with stats failed, ingesting it without line counts',
+          )
+        } catch (retryError) {
+          const retryStatus = getGitlabErrorStatus(retryError)
+          if (isGitlabRateLimitError(retryError) || retryStatus === 401 || retryStatus === 403) {
+            throw handleGitlabError(retryError, endpoint, ctx.log)
+          }
+          ctx.log.warn(
+            { projectId, commitId: commit.id, status, error: retryError?.message },
+            'Commit not readable with or without stats, skipping it',
+          )
+        }
       }
     }
 
@@ -73,7 +92,7 @@ export const getMergeRequestCommits = async ({
     await semaphore.release()
   }
 
-  ctx.log.info({ extendedCommits }, 'extended commits')
+  ctx.log.debug({ extendedCommits }, 'extended commits')
 
   return {
     data: extendedCommits.map((commit) => ({

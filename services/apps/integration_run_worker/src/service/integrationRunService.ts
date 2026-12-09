@@ -5,6 +5,7 @@ import {
   SearchSyncWorkerEmitter,
 } from '@crowd/common_services'
 import { DbStore } from '@crowd/data-access-layer/src/database'
+import { findLastProcessedRunStartedAt } from '@crowd/data-access-layer/src/integrations'
 import IntegrationRunRepository from '@crowd/data-access-layer/src/old/apps/integration_run_worker/integrationRun.repo'
 import MemberAttributeSettingsRepository from '@crowd/data-access-layer/src/old/apps/integration_run_worker/memberAttributeSettings.repo'
 import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
@@ -68,10 +69,12 @@ export default class IntegrationRunService extends LoggerBase {
         )
         if (pendingRetry === 0) {
           this.log.error('No streams pending retry and all are in final state - run failed!')
-          await this.repo.markRunError(runId, {
-            location: 'all-streams-processed',
-            message: 'Some streams failed!',
-          })
+          // Keep the error of the stream that stopped the run; it says why.
+          await this.repo.markRunError(
+            runId,
+            { location: 'all-streams-processed', message: 'Some streams failed!' },
+            true,
+          )
 
           if (runInfo.onboarding) {
             this.log.warn('Onboarding - marking integration as failed!')
@@ -79,15 +82,17 @@ export default class IntegrationRunService extends LoggerBase {
 
             this.apiPubSubEmitter.emitIntegrationCompleted(runInfo.integrationId, 'error')
           } else {
-            const last5RunStates = await this.repo.getLastRuns(runId, 3)
+            const lastRunStates = await this.repo.getLastRuns(runId, 3)
             if (
-              last5RunStates.length === 3 &&
-              last5RunStates.find((s) => s !== IntegrationRunState.ERROR) === undefined
+              lastRunStates.length === 3 &&
+              lastRunStates.find((s) => s !== IntegrationRunState.ERROR) === undefined
             ) {
+              // TODO(linuxfoundation/lfx-cdp-insights-ops#1416): mark the integration 'error' once
+              // something reschedules integrations in error; today that would stop it for good.
               this.log.warn(
-                'Last 3 runs have all failed and now this one has failed - marking integration as failed!',
+                { integrationId: runInfo.integrationId },
+                'Last 3 runs have all failed and now this one has failed!',
               )
-              await this.repo.markIntegration(runId, 'error')
             }
           }
         } else {
@@ -333,6 +338,9 @@ export default class IntegrationRunService extends LoggerBase {
 
       // this is mainly for github when we add new repos
       additionalInfo,
+
+      getLastSuccessfulRunStartedAt: async () =>
+        (await findLastProcessedRunStartedAt(dbStoreQx(this.store), runId)) ?? undefined,
 
       log: this.log,
       cache,

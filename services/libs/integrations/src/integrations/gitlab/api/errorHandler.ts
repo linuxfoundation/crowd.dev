@@ -1,89 +1,91 @@
 import { Logger } from '@crowd/logging'
 import { RateLimitError } from '@crowd/types'
 
-const getHeader = (
-  headers: Record<string, string> | undefined,
-  name: string,
-): string | undefined => {
+type HeaderSource = Record<string, string> | { get(name: string): string | null } | undefined
+
+const getHeader = (headers: HeaderSource, name: string): string | undefined => {
   if (!headers) return undefined
 
-  if (headers[name]) return headers[name]
+  if (typeof (headers as { get?: unknown }).get === 'function') {
+    return (headers as { get(name: string): string | null }).get(name) ?? undefined
+  }
+
+  const record = headers as Record<string, string>
+  if (record[name]) return record[name]
 
   const lowerName = name.toLowerCase()
-  if (headers[lowerName]) return headers[lowerName]
+  if (record[lowerName]) return record[lowerName]
 
-  const headerKey = Object.keys(headers).find((key) => key.toLowerCase() === lowerName)
-  return headerKey ? headers[headerKey] : undefined
+  const headerKey = Object.keys(record).find((key) => key.toLowerCase() === lowerName)
+  return headerKey ? record[headerKey] : undefined
+}
+
+// @gitbeaker/rest puts the fetch Response and the body's message on error.cause:
+// https://github.com/jdalrymple/gitbeaker/blob/main/packages/rest/src/Requester.ts
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const getErrorResponse = (err: any) => err?.cause?.response ?? err?.response
+
+export const getGitlabErrorStatus = (err: unknown): number | undefined =>
+  getErrorResponse(err)?.status
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const getErrorMessage = (err: any): string =>
+  err?.cause?.description || getErrorResponse(err)?.data?.message || err?.message || ''
+
+// gitbeaker retries 429s itself and then throws without the response.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const isRetriedOut429 = (err: any): boolean =>
+  /Error 429|last status code: 429/.test(err?.message ?? '')
+
+// GitLab throttles with a 429, or a 403 whose message mentions the rate limit:
+// https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const isGitlabRateLimitError = (err: any): boolean => {
+  if (!err) return false
+  if (isRetriedOut429(err)) return true
+
+  const status = getGitlabErrorStatus(err)
+  if (status === 429) return true
+  return status === 403 && getErrorMessage(err).toLowerCase().includes('rate limit')
+}
+
+const getRateLimitResetSeconds = (headers: HeaderSource): number => {
+  const retryAfter = getHeader(headers, 'retry-after')
+  if (retryAfter) {
+    return parseInt(retryAfter, 10)
+  }
+
+  const rateLimitReset = getHeader(headers, 'ratelimit-reset')
+  if (rateLimitReset) {
+    const now = Math.floor(Date.now() / 1000)
+    return Math.max(parseInt(rateLimitReset, 10) - now, 0) + 5
+  }
+
+  return 60
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const handleGitlabError = (err: any, endpoint: string, logger: Logger) => {
-  // we get no headers in this case, so we need to handle it differently
-  if (
-    err &&
-    err.message ===
-      'Could not successfully complete this request due to Error 429. Check the applicable rate limits for this endpoint.'
-  ) {
-    // return a random amount of seconds between 1 minute and 10 minutes
+  if (isRetriedOut429(err)) {
     return new RateLimitError(Math.floor(Math.random() * 540) + 60, endpoint, err)
   }
 
-  // Check if this is a rate limit error (429)
-  if (err && err.response && err.response.status === 429) {
-    logger.warn('GitLab API rate limit exceeded')
-    let rateLimitResetSeconds = 60 // Default to 60 seconds if no header is present
-
-    // https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#use-a-custom-rate-limit-response
-
-    // Retry-After header in seconds
-    const retryAfter = getHeader(err.response.headers, 'retry-after')
-    if (retryAfter) {
-      rateLimitResetSeconds = parseInt(retryAfter, 10)
-    }
-    // RateLimit-Reset header (Unix timestamp)
-    else {
-      const rateLimitReset = getHeader(err.response.headers, 'ratelimit-reset')
-      if (rateLimitReset) {
-        const resetTimestamp = parseInt(rateLimitReset, 10)
-        const now = Math.floor(Date.now() / 1000)
-        rateLimitResetSeconds = Math.max(resetTimestamp - now, 0) + 5 // Add 5 second buffer
-      }
-    }
+  if (isGitlabRateLimitError(err)) {
+    const headers = getErrorResponse(err)?.headers
+    const rateLimitResetSeconds = getRateLimitResetSeconds(headers)
 
     logger.warn(
       {
         rateLimitResetSeconds,
         endpoint,
-        remainingRequests: getHeader(err.response.headers, 'ratelimit-remaining'),
-        resetTime: getHeader(err.response.headers, 'ratelimit-reset'),
+        status: getErrorResponse(err)?.status,
+        remainingRequests: getHeader(headers, 'ratelimit-remaining'),
+        resetTime: getHeader(headers, 'ratelimit-reset'),
       },
-      'Rate limit details',
+      'GitLab API rate limit exceeded',
     )
 
     return new RateLimitError(rateLimitResetSeconds, endpoint, err)
-  }
-
-  // Check if this is a 403 error which can also indicate rate limiting
-  if (err && err.response && err.response.status === 403) {
-    const errorMessage = err.response.data?.message || err.message || ''
-    if (errorMessage.toLowerCase().includes('rate limit')) {
-      logger.warn('GitLab API rate limit exceeded (403)')
-      let rateLimitResetSeconds = 60
-
-      const retryAfter = getHeader(err.response.headers, 'retry-after')
-      if (retryAfter) {
-        rateLimitResetSeconds = parseInt(retryAfter, 10)
-      } else {
-        const rateLimitReset = getHeader(err.response.headers, 'ratelimit-reset')
-        if (rateLimitReset) {
-          const resetTimestamp = parseInt(rateLimitReset, 10)
-          const now = Math.floor(Date.now() / 1000)
-          rateLimitResetSeconds = Math.max(resetTimestamp - now, 0) + 5
-        }
-      }
-
-      return new RateLimitError(rateLimitResetSeconds, endpoint, err)
-    }
   }
 
   logger.error(err, `Error while calling GitLab API endpoint: ${endpoint}`)

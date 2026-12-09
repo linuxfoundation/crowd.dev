@@ -274,12 +274,12 @@ export default class IntegrationStreamRepository extends RepositoryBase<Integrat
     this.checkUpdateRowCount(result.rowCount, 1)
   }
 
-  public async delayStream(streamId: string, until: Date): Promise<void> {
+  public async delayStream(streamId: string, until: Date, countAsRetry = true): Promise<void> {
     const result = await this.db().result(
       `update integration.streams
        set  state = $(state),
             "delayedUntil" = $(until),
-            retries = coalesce(retries, 0) + 1,
+            retries = coalesce(retries, 0) + ${countAsRetry ? 1 : 0},
             "updatedAt" = now()
        where id = $(streamId)`,
       {
@@ -292,36 +292,43 @@ export default class IntegrationStreamRepository extends RepositoryBase<Integrat
     this.checkUpdateRowCount(result.rowCount, 1)
   }
 
-  public async delayRun(runId: string, until: Date): Promise<void> {
+  public async delayRun(runId: string, until: Date): Promise<boolean> {
     const result = await this.db().result(
       `update integration.runs
        set  state = $(state),
             "delayedUntil" = $(until),
             "updatedAt" = now()
-       where id = $(runId)`,
+       where id = $(runId)
+         and state <> $(errorState)`,
       {
         runId,
         until,
         state: IntegrationRunState.DELAYED,
+        errorState: IntegrationRunState.ERROR,
       },
     )
 
-    this.checkUpdateRowCount(result.rowCount, 1)
+    return result.rowCount === 1
   }
 
-  public async markStreamError(streamId: string, error: unknown): Promise<void> {
+  public async markStreamError(
+    streamId: string,
+    error: unknown,
+    minRetries?: number,
+  ): Promise<void> {
     const result = await this.db().result(
       `update integration.streams
          set state = $(state),
              "processedAt" = now(),
              error = $(error),
-             retries = coalesce(retries, 0) + 1,
+             retries = greatest(coalesce(retries, 0) + 1, $(minRetries)),
              "updatedAt" = now()
        where id = $(streamId)`,
       {
         streamId,
         state: IntegrationStreamState.ERROR,
         error: JSON.stringify(error),
+        minRetries: minRetries ?? 0,
       },
     )
 
