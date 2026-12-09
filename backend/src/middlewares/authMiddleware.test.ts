@@ -25,24 +25,30 @@ describe('authMiddleware', () => {
     mocks.findByToken.mockRejectedValue(new Error('invalid signature'))
   })
 
-  it('lets the SSO callback through without reading the session token', async () => {
-    const req = requestTo('/auth/sso/callback')
-    const next = vi.fn()
+  it.each(['/auth/sso/callback', '/auth/sso/callback/', '/Auth/SSO/Callback'])(
+    'lets the SSO callback at %s through without reading the session token',
+    async (path) => {
+      const req = requestTo(path)
+      const next = vi.fn()
 
-    await authMiddleware(req, {}, next)
+      await authMiddleware(req, {}, next)
 
-    expect(mocks.findByToken).not.toHaveBeenCalled()
-    expect(req.responseHandler.error).not.toHaveBeenCalled()
-    expect(next).toHaveBeenCalledOnce()
-  })
+      expect(mocks.findByToken).not.toHaveBeenCalled()
+      expect(req.responseHandler.error).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledOnce()
+    },
+  )
 
-  it('rejects an invalid session token on other routes', async () => {
-    const req = requestTo('/auth/me')
-    const next = vi.fn()
+  it.each(['/auth/me', '/auth/sso/callback/extra', '/x/auth/sso/callback'])(
+    'rejects an invalid session token on %s',
+    async (path) => {
+      const req = requestTo(path)
+      const next = vi.fn()
 
-    await authMiddleware(req, {}, next)
+      await authMiddleware(req, {}, next)
 
-    expect(next).not.toHaveBeenCalled()
-    expect(req.responseHandler.error).toHaveBeenCalledOnce()
-  })
+      expect(next).not.toHaveBeenCalled()
+      expect(req.responseHandler.error).toHaveBeenCalledOnce()
+    },
+  )
 })
