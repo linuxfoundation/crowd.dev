@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { RateLimitError } from '@crowd/types'
+
 import IntegrationStreamService from './integrationStreamService'
 
 vi.mock('@crowd/integrations', () => ({ INTEGRATION_SERVICES: [] }))
@@ -14,6 +16,8 @@ function buildService() {
     markStreamError: vi.fn(async () => undefined),
     delayStream: vi.fn(async () => undefined),
     markRunError: vi.fn(async () => undefined),
+    resetStream: vi.fn(async () => undefined),
+    delayRun: vi.fn(async () => true),
   }
   const service = Object.assign(Object.create(IntegrationStreamService.prototype), {
     log,
@@ -56,7 +60,22 @@ describe('triggerStreamError', () => {
     expect(repo.delayStream).not.toHaveBeenCalled()
     expect(repo.markRunError).toHaveBeenCalledWith(
       'run-1',
-      expect.objectContaining({ location: 'stream-run-stop' }),
+      expect.objectContaining({
+        location: 'stream-run-stop',
+        message: 'Stream failed: project gone',
+        errorMessage: 'project gone',
+      }),
     )
+  })
+
+  it('delays the stream itself when a rate limit hits a run that already failed', async () => {
+    const { service, repo } = buildService()
+    repo.delayRun.mockResolvedValue(false)
+
+    await triggerStreamError(service, new RateLimitError(60, 'getIssues:42'))
+
+    expect(repo.resetStream).toHaveBeenCalledWith('stream-1')
+    expect(repo.delayStream).toHaveBeenCalledWith('stream-1', expect.any(Date), false)
+    expect(repo.markStreamError).not.toHaveBeenCalled()
   })
 })

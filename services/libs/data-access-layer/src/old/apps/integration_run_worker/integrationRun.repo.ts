@@ -35,7 +35,7 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
     return results
   }
 
-  public async resetDelayedRun(runId: string, onlyIfDelayed = false): Promise<boolean> {
+  public async resetDelayedRun(runId: string): Promise<void> {
     const result = await this.db().result(
       `
       update integration.runs
@@ -43,20 +43,14 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
           "delayedUntil" = null,
           "updatedAt" = now()
       where id = $(runId)
-      ${onlyIfDelayed ? 'and state = $(delayedState)' : ''}
       `,
       {
         runId,
         state: IntegrationRunState.PROCESSING,
-        delayedState: IntegrationRunState.DELAYED,
       },
     )
 
-    if (!onlyIfDelayed) {
-      this.checkUpdateRowCount(result.rowCount, 1)
-    }
-
-    return result.rowCount === 1
+    this.checkUpdateRowCount(result.rowCount, 1)
   }
 
   public async createRun(integrationId: string, onboarding: boolean): Promise<string> {
@@ -129,12 +123,16 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
     return results
   }
 
-  public async markRunError(runId: string, error: unknown): Promise<void> {
+  public async markRunError(
+    runId: string,
+    error: unknown,
+    keepExistingError = false,
+  ): Promise<void> {
     const result = await this.db().result(
       `update integration.runs
          set state = $(state),
              "processedAt" = now(),
-             error = $(error),
+             error = ${keepExistingError ? 'coalesce(error, $(error)::json)' : '$(error)'},
              "updatedAt" = now()
        where id = $(runId)`,
       {

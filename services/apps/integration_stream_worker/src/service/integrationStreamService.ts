@@ -135,7 +135,10 @@ export default class IntegrationStreamService extends LoggerBase {
       )
       if (stream.runId) {
         await this.repo.resetStream(stream.id)
-        await this.repo.delayRun(stream.runId, until)
+        if (!(await this.repo.delayRun(stream.runId, until))) {
+          // The run already failed, so no delayed run will pick this stream up again.
+          await this.repo.delayStream(stream.id, until, false)
+        }
       } else {
         await this.repo.delayStream(stream.id, until)
       }

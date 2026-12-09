@@ -69,10 +69,12 @@ export default class IntegrationRunService extends LoggerBase {
         )
         if (pendingRetry === 0) {
           this.log.error('No streams pending retry and all are in final state - run failed!')
-          await this.repo.markRunError(runId, {
-            location: 'all-streams-processed',
-            message: 'Some streams failed!',
-          })
+          // Keep the error of the stream that stopped the run; it says why.
+          await this.repo.markRunError(
+            runId,
+            { location: 'all-streams-processed', message: 'Some streams failed!' },
+            true,
+          )
 
           if (runInfo.onboarding) {
             this.log.warn('Onboarding - marking integration as failed!')
@@ -85,8 +87,8 @@ export default class IntegrationRunService extends LoggerBase {
               lastRunStates.length === 3 &&
               lastRunStates.find((s) => s !== IntegrationRunState.ERROR) === undefined
             ) {
-              // Marking the integration 'error' would stop it for good (nothing reschedules it),
-              // so until a recovery path exists this only reports it.
+              // TODO(linuxfoundation/lfx-cdp-insights-ops#1416): mark the integration 'error' once
+              // something reschedules integrations in error; today that would stop it for good.
               this.log.warn(
                 { integrationId: runInfo.integrationId },
                 'Last 3 runs have all failed and now this one has failed!',
@@ -144,10 +146,7 @@ export default class IntegrationRunService extends LoggerBase {
 
       for (const run of runs) {
         this.log.info({ runId: run.id }, 'Restarting delayed run!')
-        if (!(await this.repo.resetDelayedRun(run.id, true))) {
-          this.log.warn({ runId: run.id }, 'Run is no longer delayed - not restarting it!')
-          continue
-        }
+        await this.repo.resetDelayedRun(run.id)
         await this.streamWorkerEmitter.continueProcessingRunStreams(
           run.onboarding,
           run.integrationType,

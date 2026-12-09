@@ -274,12 +274,12 @@ export default class IntegrationStreamRepository extends RepositoryBase<Integrat
     this.checkUpdateRowCount(result.rowCount, 1)
   }
 
-  public async delayStream(streamId: string, until: Date): Promise<void> {
+  public async delayStream(streamId: string, until: Date, countAsRetry = true): Promise<void> {
     const result = await this.db().result(
       `update integration.streams
        set  state = $(state),
             "delayedUntil" = $(until),
-            retries = coalesce(retries, 0) + 1,
+            retries = coalesce(retries, 0) + ${countAsRetry ? 1 : 0},
             "updatedAt" = now()
        where id = $(streamId)`,
       {
@@ -292,7 +292,7 @@ export default class IntegrationStreamRepository extends RepositoryBase<Integrat
     this.checkUpdateRowCount(result.rowCount, 1)
   }
 
-  public async delayRun(runId: string, until: Date): Promise<void> {
+  public async delayRun(runId: string, until: Date): Promise<boolean> {
     const result = await this.db().result(
       `update integration.runs
        set  state = $(state),
@@ -308,9 +308,7 @@ export default class IntegrationStreamRepository extends RepositoryBase<Integrat
       },
     )
 
-    if (result.rowCount === 0) {
-      this.log.warn({ runId }, 'Run not delayed: it is already in error or does not exist')
-    }
+    return result.rowCount === 1
   }
 
   public async markStreamError(

@@ -92,6 +92,15 @@ describe('getMergeRequestCommits', () => {
     expect(result.data).toEqual([{ data: commit, user: null }])
   })
 
+  it('fails when the retry without stats is refused for permissions', async () => {
+    const refused = requestError(403, '403 Forbidden')
+    showCommit
+      .mockRejectedValueOnce(requestError(500, '500 Internal Server Error'))
+      .mockRejectedValueOnce(refused)
+
+    await expect(fetchCommits()).rejects.toBe(refused)
+  })
+
   it('fails on a token or permission error instead of skipping the commit', async () => {
     const error = requestError(403, '403 Forbidden')
     showCommit.mockRejectedValue(error)
