@@ -122,7 +122,11 @@ async function runIssueCommentsSync(ctx: SyncContext): Promise<SyncOutcome> {
       since = issues[issues.length - 1].updatedAt
     }
     cursor = pageInfo.hasNextPage ? pageInfo.endCursor : null
-    await ctx.commitWatermark({ phase: 'incremental', since, cursor: null })
+    await ctx.commitWatermark({
+      phase: pageInfo.hasNextPage ? watermark.phase : 'incremental',
+      since,
+      cursor: null,
+    })
 
     if (!pageInfo.hasNextPage) {
       return { complete: true }
