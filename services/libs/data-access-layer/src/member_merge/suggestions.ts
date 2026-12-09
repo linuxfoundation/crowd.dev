@@ -158,6 +158,23 @@ export async function removeMemberToMerge(
   )
 }
 
+export async function removeRawMemberToMerge(
+  qx: QueryExecutor,
+  memberId: string,
+  toMergeId: string,
+): Promise<void> {
+  await qx.result(
+    `
+      DELETE FROM "memberToMergeRaw"
+      WHERE
+        ("memberId" = $(memberId) AND "toMergeId" = $(toMergeId))
+        OR
+        ("memberId" = $(toMergeId) AND "toMergeId" = $(memberId))
+    `,
+    { memberId, toMergeId },
+  )
+}
+
 export async function removeMemberMergeSuggestions(
   qx: QueryExecutor,
   memberId: string,
