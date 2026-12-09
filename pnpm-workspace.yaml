@@ -27,6 +27,10 @@ catalog:
 
 catalogMode: prefer
 
+overrides:
+  "cross-spawn@<6.0.7": 6.0.7
+  "cross-spawn@>=7.0.0 <7.1.0": 7.1.0
+
 allowBuilds:
   "@datadog/native-appsec": false
   "@datadog/native-iast-taint-tracking": false
