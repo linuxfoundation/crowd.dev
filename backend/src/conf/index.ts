@@ -20,7 +20,6 @@ import {
   GithubConfiguration,
   GithubTokenConfiguration,
   GitlabConfiguration,
-  GoogleConfiguration,
   IOpenSearchConfig,
   IOpenStatusApiConfig,
   IRedditConfig,
@@ -113,8 +112,6 @@ export const SSO_CONFIG: SSOConfiguration = config.get<SSOConfiguration>('sso')
 export const TWITTER_CONFIG: TwitterConfiguration = config.get<TwitterConfiguration>('twitter')
 
 export const SLACK_CONFIG: SlackConfiguration = config.get<SlackConfiguration>('slack')
-
-export const GOOGLE_CONFIG: GoogleConfiguration = config.get<GoogleConfiguration>('google')
 
 export const DISCORD_CONFIG: DiscordConfiguration = config.get<DiscordConfiguration>('discord')
 

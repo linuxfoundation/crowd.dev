@@ -100,12 +100,6 @@ export interface SlackConfiguration {
   onboardingAppToken?: string
 }
 
-export interface GoogleConfiguration {
-  clientId: string
-  clientSecret: string
-  callbackUrl: string
-}
-
 export interface DiscordConfiguration {
   token: string
   token2: string
