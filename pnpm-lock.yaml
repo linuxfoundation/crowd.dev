@@ -388,9 +388,6 @@ importers:
       validator:
         specifier: ^13.7.0
         version: 13.11.0
-      verify-github-webhook:
-        specifier: ^1.0.1
-        version: 1.0.1
       zod:
         specifier: 'catalog:'
         version: 4.3.6
@@ -1269,9 +1266,6 @@ importers:
       '@crowd/types':
         specifier: workspace:*
         version: link:../../libs/types
-      axios:
-        specifier: 'catalog:'
-        version: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       config:
         specifier: 'catalog:'
         version: 3.3.12
@@ -2310,9 +2304,6 @@ importers:
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
-      verify-github-webhook:
-        specifier: ^1.0.1
-        version: 1.0.1
     devDependencies:
       nodemon:
         specifier: ^2.0.22
@@ -2729,12 +2720,6 @@ importers:
       '@gitbeaker/rest':
         specifier: ^43.5.0
         version: 43.5.0
-      '@octokit/auth-app':
-        specifier: ^4.0.13
-        version: 4.0.13(encoding@0.1.13)
-      '@octokit/graphql':
-        specifier: ^5.0.6
-        version: 5.0.6(encoding@0.1.13)
       axios:
         specifier: 'catalog:'
         version: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
@@ -2750,9 +2735,6 @@ importers:
       sanitize-html:
         specifier: ^2.18.1
         version: 2.18.1
-      verify-github-webhook:
-        specifier: ^1.0.1
-        version: 1.0.1
     devDependencies:
       '@types/he':
         specifier: ^1.2.0
@@ -4138,10 +4120,6 @@ packages:
 
   '@octokit/graphql@4.8.0':
     resolution: {integrity: sha512-0gv+qLSBLKF0z8TKaSKTsS39scVKF9dbMxJpj3U0vC7wjNWFuIpL/z76Qe2fiuCbDRcJSavkXsVtMS6/dtQQsg==}
-
-  '@octokit/graphql@5.0.6':
-    resolution: {integrity: sha512-Fxyxdy/JH0MnIB5h+UQ3yCoh1FG4kWXfFKkpWqjZHw/p+Kc8Y44Hu/kCgNBT6nU1shNumEchmW/sUO1JuQnPcw==}
-    engines: {node: '>= 14'}
 
   '@octokit/graphql@8.1.1':
     resolution: {integrity: sha512-ukiRmuHTi6ebQx/HFRCXKbDlOh/7xEV6QUXaE7MJEKGNAncGI/STSbOkl12qVXZrfZdpXctx5O9X1AIaebiDBg==}
@@ -12197,9 +12175,6 @@ packages:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
 
-  verify-github-webhook@1.0.1:
-    resolution: {integrity: sha512-c5Kv/wzbPBii5s2FyZssgarhMCaHCQAXexqKl2JX/BbCCbZ8oRICS+x9E82pdCNnV9az2sd9SOb+MUtdPNHyvA==}
-
   vite@7.3.7:
     resolution: {integrity: sha512-AHEzTORMbi7/7aXp7w7KZ5+DCUdSeLsJz0grY8xHpc9DHdYb0vQu6DqJfm2tOw3gDExNgPgnJTXxM6syYFHaCA==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -14358,14 +14333,6 @@ snapshots:
     dependencies:
       '@octokit/request': 5.6.3(encoding@0.1.13)
       '@octokit/types': 6.41.0
-      universal-user-agent: 6.0.1
-    transitivePeerDependencies:
-      - encoding
-
-  '@octokit/graphql@5.0.6(encoding@0.1.13)':
-    dependencies:
-      '@octokit/request': 6.2.8(encoding@0.1.13)
-      '@octokit/types': 9.3.2
       universal-user-agent: 6.0.1
     transitivePeerDependencies:
       - encoding
@@ -23519,8 +23486,6 @@ snapshots:
   varint@6.0.0: {}
 
   vary@1.1.2: {}
-
-  verify-github-webhook@1.0.1: {}
 
   vite@7.3.7(@types/node@24.13.3)(jiti@2.4.2)(sass@1.92.1)(terser@5.43.1)(tsx@4.23.12)(yaml@2.8.3):
     dependencies:
