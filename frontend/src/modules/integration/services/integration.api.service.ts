@@ -7,11 +7,9 @@ import type { IntegrationMapping } from '@/modules/admin/modules/integration/typ
 import type { IntegrationProgress } from '@/modules/integration/types/IntegrationProgress';
 import type {
   DiscordConnectPayload,
-  GithubConnectPayload,
   GitlabConnectPayload,
 } from '@/modules/integration/types/ConnectPayloads';
 import type {
-  GithubInstallation,
   IntegrationResponse,
   IntegrationWithSegment,
   MappedRepos,
@@ -156,34 +154,6 @@ const githubNangoConnect = async (
 
   const response = await authAxios.post('/github-nango-connect', body);
 
-  return response.data;
-};
-
-const githubConnect = async (
-  code: GithubConnectPayload['code'],
-  installId: GithubConnectPayload['installId'],
-  setupAction: GithubConnectPayload['setupAction'],
-): Promise<IntegrationResponse> => {
-  const body = {
-    installId,
-    setupAction,
-    ...getSegments(),
-  };
-  const response = await authAxios.put(`/authenticate/${code}`, body);
-  return response.data;
-};
-
-const githubMapRepos = async (
-  integrationId: string,
-  mapping: Record<string, string>,
-  segments: SegmentIds,
-  isUpdateTransaction = false,
-): Promise<unknown> => {
-  const response = await authAxios.put(`/integration/${integrationId}/github/repos`, {
-    mapping,
-    segments,
-    isUpdateTransaction,
-  });
   return response.data;
 };
 
@@ -522,23 +492,6 @@ const fetchGitHubMappedRepos = async (segmentId: string): Promise<MappedRepos | 
   return response.data;
 };
 
-const githubConnectInstallation = async (installId: string): Promise<unknown> => {
-  const response = await authAxios.post('/integration/github-connect-installation', {
-    installId,
-    ...getSegments(),
-  });
-
-  return response.data;
-};
-
-const getGithubInstallations = async (): Promise<GithubInstallation[]> => {
-  const response = await authAxios.get('/integration/github-installations', {
-    params: getSegments(),
-  });
-
-  return response.data;
-};
-
 const gitlabConnect = async (
   code: GitlabConnectPayload['code'],
   state: GitlabConnectPayload['state'],
@@ -579,8 +532,6 @@ export const IntegrationService = {
   devtoValidateAPIKey,
   hackerNewsConnect,
   githubNangoConnect,
-  githubConnect,
-  githubMapRepos,
   fetchIntegrationRepositories,
   fetchGitHubMappings,
   fetchGitLabMappings,
@@ -610,8 +561,6 @@ export const IntegrationService = {
   jiraConnect,
   fetchIntegrationsProgress,
   fetchGitHubMappedRepos,
-  githubConnectInstallation,
-  getGithubInstallations,
   gitlabConnect,
   mapGitlabRepos,
 };
