@@ -130,7 +130,7 @@ describe('claimDue', () => {
   const claimLimits = () => mocks.claimDueUnits.mock.calls.map(([, limit, kind]) => [kind, limit])
 
   it('claims every lapsed lease, then incremental and backfill units into the free slots of their own cap', async () => {
-    claimWith({ incremental: 28, backfill: 17 })
+    claimWith({ incremental: 38, backfill: 27 })
 
     expect(await claimDue(300)).toEqual([lapsed, incremental, backfill])
     expect(claimLimits()).toEqual([
@@ -142,7 +142,7 @@ describe('claimDue', () => {
   })
 
   it('starts no unit of a kind at or over its cap and keeps the other kind going', async () => {
-    claimWith({ incremental: 5, backfill: 31 })
+    claimWith({ incremental: 15, backfill: 41 })
 
     await claimDue(300)
 
