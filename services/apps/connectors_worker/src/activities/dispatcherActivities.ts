@@ -1,4 +1,4 @@
-import { createTokenPool, findManifest, mapWithConcurrency } from '@crowd/connectors'
+import { createTokenPool, findManifest, listPlatforms, mapWithConcurrency } from '@crowd/connectors'
 import {
   claimDueUnits,
   countRunningUnits,
@@ -8,6 +8,7 @@ import {
 } from '@crowd/data-access-layer/src/connectors'
 import type { IClaimedUnit } from '@crowd/data-access-layer/src/connectors'
 import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
+import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import { RedisCache } from '@crowd/redis'
 import {
   WorkflowIdConflictPolicy,
@@ -19,6 +20,7 @@ import type { WorkflowExecutionStatusName } from '@crowd/temporal'
 import { svc } from '../main'
 import { applyRunCaps, releaseOrphan } from '../runCap'
 import {
+  INCREMENTAL_SLOTS_PER_PLATFORM,
   MAX_CONCURRENT_BACKFILL_RUNS,
   MAX_CONCURRENT_INCREMENTAL_RUNS,
   RUNNING_LOCK_MAX_AGE_MINUTES,
@@ -39,10 +41,9 @@ export async function claimDue(limit: number): Promise<IClaimedUnit[]> {
 
   const lapsed = await claimDueUnits(qx, limit, 'lapsed')
   const running = await countRunningUnitsByKind(qx, RUNNING_LOCK_MAX_AGE_MINUTES)
-  const incremental = await claimDueUnits(
+  const incremental = await claimIncremental(
     qx,
     Math.min(MAX_CONCURRENT_INCREMENTAL_RUNS - running.incremental, limit - lapsed.length),
-    'incremental',
   )
   const backfill = await claimDueUnits(
     qx,
@@ -54,6 +55,25 @@ export async function claimDue(limit: number): Promise<IClaimedUnit[]> {
   )
 
   return [...lapsed, ...incremental, ...backfill]
+}
+
+async function claimIncremental(qx: QueryExecutor, freeSlots: number): Promise<IClaimedUnit[]> {
+  const claimed: IClaimedUnit[] = []
+  for (const platform of shuffled(listPlatforms())) {
+    const ownSlots = Math.min(INCREMENTAL_SLOTS_PER_PLATFORM, freeSlots - claimed.length)
+    claimed.push(...(await claimDueUnits(qx, ownSlots, 'incremental', platform)))
+  }
+  claimed.push(...(await claimDueUnits(qx, freeSlots - claimed.length, 'incremental')))
+  return claimed
+}
+
+function shuffled<T>(items: T[]): T[] {
+  const result = [...items]
+  for (let last = result.length - 1; last > 0; last -= 1) {
+    const pick = Math.floor(Math.random() * (last + 1))
+    ;[result[last], result[pick]] = [result[pick], result[last]]
+  }
+  return result
 }
 
 export async function admitByBudget(units: IClaimedUnit[]): Promise<IAdmissionResult> {

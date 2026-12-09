@@ -82,6 +82,7 @@ export async function claimDueUnits(
   qx: QueryExecutor,
   limit: number,
   kind: ClaimKind = 'any',
+  platform?: string,
 ): Promise<IClaimedUnit[]> {
   if (limit <= 0) return []
 
@@ -95,6 +96,7 @@ export async function claimDueUnits(
          AND su2."nextRunAt" <= now()
          AND (su2."lockedAt" IS NULL OR su2."lockedAt" < now() - $(leaseMinutes) * interval '1 minute')
          AND ${CLAIM_KIND_FILTER[kind]}
+         ${platform === undefined ? '' : 'AND su2.platform = $(platform)'}
          AND EXISTS (
            SELECT 1
            FROM public.integrations i
@@ -107,7 +109,7 @@ export async function claimDueUnits(
      WHERE su.id = due.id
      RETURNING su.id, su."integrationId", su.platform, su."syncName", su."channelId", su."channelName",
                due."leaseLapsed"`,
-    { limit, leaseMinutes: CLAIM_LEASE_MINUTES },
+    { limit, leaseMinutes: CLAIM_LEASE_MINUTES, platform },
   )
 }
 

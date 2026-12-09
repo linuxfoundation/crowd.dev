@@ -748,12 +748,18 @@ describe('claiming by kind', () => {
     const due = async (
       channelName: string,
       nextRunAgo: string,
-      state: { phase?: string; succeeded?: boolean; complete?: boolean; lockedAgo?: string },
+      state: {
+        phase?: string
+        succeeded?: boolean
+        complete?: boolean
+        lockedAgo?: string
+        platform?: string
+      },
     ) => {
       const id = await createSyncUnit(qx, integrationId, {
         channelName,
         syncName: 'issues',
-        platform: 'github',
+        platform: state.platform ?? 'github',
       })
       await setClaimState(qx, id, { lockedAgo: state.lockedAgo ?? null, nextRunAgo })
       await qx.result(
@@ -778,6 +784,13 @@ describe('claiming by kind', () => {
       complete: false,
     })
     const noPhase = await due('no-phase', '1 minute', { succeeded: true, complete: true })
+    const otherPlatform = await due('other-platform', '30 seconds', {
+      succeeded: true,
+      platform: 'octolens',
+    })
+    const otherPlatformNeverRun = await due('other-platform-never-run', '7 minutes', {
+      platform: 'octolens',
+    })
     const neverRun = await due('never-run', '8 minutes', {})
     const resuming = await due('resuming', '4 minutes', { phase: 'backfill', succeeded: true })
     const lapsed = await due('lapsed', '2 minutes', { phase: 'backfill', lockedAgo: '6 minutes' })
@@ -789,13 +802,19 @@ describe('claiming by kind', () => {
     expect(claimedIds(await claimDueUnits(qx, 100, 'lapsed'))).toEqual([`${lapsed}:true`])
     expect(await claimDueUnits(qx, 0, 'incremental')).toEqual([])
     expect(await claimDueUnits(qx, -3, 'backfill')).toEqual([])
+    expect(claimedIds(await claimDueUnits(qx, 5, 'incremental', 'octolens'))).toEqual([
+      `${otherPlatform}:false`,
+    ])
+    expect(await claimDueUnits(qx, 5, 'incremental', 'sessionize')).toEqual([])
     expect(claimedIds(await claimDueUnits(qx, 2, 'incremental'))).toEqual(
       [`${interrupted}:false`, `${older}:false`].sort(),
     )
     expect(claimedIds(await claimDueUnits(qx, 1, 'backfill'))).toEqual([`${neverRun}:false`])
-    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 2, backfill: 2 })
+    expect(await countRunningUnitsByKind(qx, 65)).toEqual({ incremental: 3, backfill: 2 })
     expect(claimedIds(await claimDueUnits(qx, 5, 'incremental'))).toEqual([`${noPhase}:false`])
-    expect(claimedIds(await claimDueUnits(qx, 5, 'backfill'))).toEqual([`${resuming}:false`])
+    expect(claimedIds(await claimDueUnits(qx, 5, 'backfill'))).toEqual(
+      [`${otherPlatformNeverRun}:false`, `${resuming}:false`].sort(),
+    )
   })
 })
 
