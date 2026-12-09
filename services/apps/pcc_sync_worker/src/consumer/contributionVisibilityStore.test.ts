@@ -6,7 +6,11 @@ import { withQx } from '@crowd/test-kit/db'
 import { createSegments } from '@crowd/test-kit/factories'
 import { SegmentStatus } from '@crowd/types'
 
-import { applyContributionVisibility, loadFormationProjects } from './contributionVisibility'
+import {
+  applyContributionVisibility,
+  countContributionActivityTypes,
+  loadFormationProjects,
+} from './contributionVisibility'
 
 const test = withQx(base)
 
@@ -43,8 +47,10 @@ async function addActivityType(
 ): Promise<void> {
   await qx.result(
     `
-    INSERT INTO "activityTypes" ("activityType", platform, "isCodeContribution", "isCollaboration")
-    VALUES ($(activityType), $(platform), $(isCodeContribution), $(isCollaboration))
+    INSERT INTO "activityTypes"
+      ("activityType", platform, "isCodeContribution", "isCollaboration", description)
+    VALUES
+      ($(activityType), $(platform), $(isCodeContribution), $(isCollaboration), $(activityType))
     `,
     { activityType, platform, isCodeContribution, isCollaboration },
   )
@@ -72,6 +78,24 @@ async function enabledOf(qx: QueryExecutor, insightsProjectId: string): Promise<
   })
   return row.enabled
 }
+
+describe('countContributionActivityTypes', () => {
+  test('counts the activity types flagged as code contribution or collaboration', async ({
+    qx,
+  }) => {
+    await addActivityType(qx, 'github', 'pull_request-opened', { isCodeContribution: true })
+    await addActivityType(qx, 'github', 'issues-opened', { isCollaboration: true })
+    await addActivityType(qx, 'hackernews', 'post')
+
+    expect(await countContributionActivityTypes(qx)).toBe(2)
+  })
+
+  test('is zero when no activity type is flagged', async ({ qx }) => {
+    await addActivityType(qx, 'hackernews', 'post')
+
+    expect(await countContributionActivityTypes(qx)).toBe(0)
+  })
+})
 
 describe('loadFormationProjects', () => {
   test('says a project has contributions when a member has a code contribution there', async ({

@@ -17,11 +17,11 @@ import { parsePccRow } from '../parser'
 import type { CdpHierarchyTarget, ParsedPccProject, PccParentMetadata } from '../parser'
 import {
   applyContributionVisibility,
+  countContributionActivityTypes,
   loadFormationProjects,
   planContributionVisibility,
   readContributionVisibilityMode,
 } from './contributionVisibility'
-import type { ContributionVisibilityMode } from './contributionVisibility'
 import {
   addToCreationSummary,
   creationSummaryCounts,
@@ -48,13 +48,11 @@ import type { CreationSettings } from './missingProjectCreation'
 import {
   addParents,
   applyParentMetadata,
-  effectiveParentMetadataMode,
   loadInsightsProjectsOfSegments,
   loadParentSegments,
   planParentMetadata,
   readParentMetadataMode,
 } from './parentMetadata'
-import type { ParentMetadataMode } from './parentMetadata'
 import {
   PROJECT_NOT_IN_PCC,
   addPccProjectIdsOfRow,
@@ -68,6 +66,8 @@ import {
   resolveSyncErrorsNotReportedByExport,
   resolveSyncErrorsOfProjects,
 } from './syncErrors'
+import { effectiveSyncStepMode } from './syncStepMode'
+import type { SyncStepMode } from './syncStepMode'
 
 const log = getServiceChildLogger('pccProjectConsumer')
 
@@ -97,8 +97,8 @@ export class PccProjectConsumer {
     readonly dryRun: boolean = false,
     private readonly creation: CreationSettings = { mode: 'off', maxProjectsPerRun: 0 },
     private readonly backendApi: BackendApiConfig | null = null,
-    private readonly parentMetadataMode: ParentMetadataMode = 'off',
-    private readonly contributionVisibilityMode: ContributionVisibilityMode = 'off',
+    private readonly parentMetadataMode: SyncStepMode = 'off',
+    private readonly contributionVisibilityMode: SyncStepMode = 'off',
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -383,11 +383,18 @@ export class PccProjectConsumer {
 
   // Runs after the parent metadata, which can move a parent into formation, and never throws.
   private async syncContributionVisibility(job: SnowflakeExportJob): Promise<void> {
-    const mode = effectiveParentMetadataMode(this.contributionVisibilityMode, this.dryRun)
+    const mode = effectiveSyncStepMode(this.contributionVisibilityMode, this.dryRun)
     if (mode === 'off') return
 
     try {
       const qx = pgpQx(this.db)
+      if ((await countContributionActivityTypes(qx)) === 0) {
+        log.warn(
+          { jobId: job.id },
+          'No activity type is flagged as code contribution or collaboration: visibility left as it is',
+        )
+        return
+      }
       const projects = await loadFormationProjects(qx)
       const changes = planContributionVisibility(projects)
 
@@ -423,7 +430,7 @@ export class PccProjectConsumer {
     job: SnowflakeExportJob,
     parentsByPccProjectId: Map<string, PccParentMetadata>,
   ): Promise<void> {
-    const mode = effectiveParentMetadataMode(this.parentMetadataMode, this.dryRun)
+    const mode = effectiveSyncStepMode(this.parentMetadataMode, this.dryRun)
     if (mode === 'off') return
 
     try {

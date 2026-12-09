@@ -3,12 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { SegmentStatus } from '@crowd/types'
 
 import type { PccParentMetadata } from '../parser'
-import {
-  addParents,
-  effectiveParentMetadataMode,
-  planParentMetadata,
-  readParentMetadataMode,
-} from './parentMetadata'
+import { addParents, planParentMetadata, readParentMetadataMode } from './parentMetadata'
 import type { CdpParentInsightsProject, CdpParentSegment } from './parentMetadata'
 
 const CNCF_IN_PCC: PccParentMetadata = {
@@ -63,20 +58,6 @@ describe('readParentMetadataMode', () => {
   it('stays off for a value it does not know', () => {
     expect(readParentMetadataMode({ PCC_PARENT_METADATA_SYNC: 'true' })).toBe('off')
   })
-})
-
-describe('effectiveParentMetadataMode', () => {
-  it.each([
-    { mode: 'off', syncIsDryRun: true, expected: 'off' },
-    { mode: 'dry-run', syncIsDryRun: false, expected: 'dry-run' },
-    { mode: 'on', syncIsDryRun: false, expected: 'on' },
-    { mode: 'on', syncIsDryRun: true, expected: 'dry-run' },
-  ] as const)(
-    '$mode with sync dry run $syncIsDryRun is $expected',
-    ({ mode, syncIsDryRun, expected }) => {
-      expect(effectiveParentMetadataMode(mode, syncIsDryRun)).toBe(expected)
-    },
-  )
 })
 
 describe('addParents', () => {

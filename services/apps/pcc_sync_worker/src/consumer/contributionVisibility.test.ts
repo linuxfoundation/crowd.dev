@@ -22,16 +22,14 @@ function project(overrides: Partial<FormationProject> = {}): FormationProject {
 }
 
 describe('readContributionVisibilityMode', () => {
-  it('is off when nothing is set', () => {
-    expect(readContributionVisibilityMode({})).toBe('off')
+  it('reads its own variable', () => {
+    expect(readContributionVisibilityMode({ PCC_CONTRIBUTION_VISIBILITY_SYNC: 'dry-run' })).toBe(
+      'dry-run',
+    )
   })
 
-  it.each(['on', 'dry-run'] as const)('reads %s', (mode) => {
-    expect(readContributionVisibilityMode({ PCC_CONTRIBUTION_VISIBILITY_SYNC: mode })).toBe(mode)
-  })
-
-  it('stays off on a value it does not know', () => {
-    expect(readContributionVisibilityMode({ PCC_CONTRIBUTION_VISIBILITY_SYNC: 'true' })).toBe('off')
+  it('is off when the variable is not set', () => {
+    expect(readContributionVisibilityMode({ PCC_PARENT_METADATA_SYNC: 'on' })).toBe('off')
   })
 })
 

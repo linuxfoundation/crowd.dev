@@ -2,15 +2,11 @@ import { DEFAULT_TENANT_ID } from '@crowd/common'
 import type { QueryExecutor } from '@crowd/database'
 
 import { STATUSES_HIDDEN_ON_INSIGHTS } from './insightsVisibility'
-import type { ParentMetadataMode } from './parentMetadata'
+import { readSyncStepMode } from './syncStepMode'
+import type { SyncStepMode } from './syncStepMode'
 
-export type ContributionVisibilityMode = ParentMetadataMode
-
-export function readContributionVisibilityMode(
-  env: NodeJS.ProcessEnv = process.env,
-): ContributionVisibilityMode {
-  const raw = env.PCC_CONTRIBUTION_VISIBILITY_SYNC
-  return raw === 'on' || raw === 'dry-run' ? raw : 'off'
+export function readContributionVisibilityMode(env: NodeJS.ProcessEnv = process.env): SyncStepMode {
+  return readSyncStepMode(env.PCC_CONTRIBUTION_VISIBILITY_SYNC)
 }
 
 export interface FormationProject {
@@ -43,6 +39,17 @@ export function planContributionVisibility(projects: FormationProject[]): Visibi
       status: project.status,
       action: project.hasContributions ? 'show' : 'hide',
     }))
+}
+
+export async function countContributionActivityTypes(qx: QueryExecutor): Promise<number> {
+  const { count }: { count: string } = await qx.selectOne(
+    `
+    SELECT COUNT(*) AS count
+    FROM "activityTypes"
+    WHERE "isCodeContribution" OR "isCollaboration"
+    `,
+  )
+  return parseInt(count, 10)
 }
 
 export async function loadFormationProjects(qx: QueryExecutor): Promise<FormationProject[]> {
