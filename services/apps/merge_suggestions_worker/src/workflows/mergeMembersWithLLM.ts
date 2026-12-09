@@ -100,6 +100,12 @@ export async function mergeMembersWithLLM(
       MODEL_ARGS,
     )
 
+    if (!llmDecision) {
+      console.log(`LLM refused to decide, skipping members ${suggestion[0]} and ${suggestion[1]}`)
+      await removeMemberMergePair(suggestion)
+      continue
+    }
+
     await saveLLMVerdict({
       type: LLMSuggestionVerdictType.MEMBER,
       model: MODEL_ID,

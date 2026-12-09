@@ -124,7 +124,7 @@ export async function getLLMMergeDecision(
   prompt: string,
   region: string,
   modelSpecificArgs: Record<string, unknown>,
-): Promise<ILLMMergeDecisionResult> {
+): Promise<ILLMMergeDecisionResult | null> {
   if (!IS_LLM_ENABLED) {
     throw ApplicationFailure.nonRetryable(
       'LLM usage is disabled. Check CROWD_ENABLE_LLM env variable!',
@@ -136,6 +136,13 @@ export async function getLLMMergeDecision(
     tools: [MERGE_DECISION_TOOL],
     tool_choice: { type: 'tool', name: MERGE_DECISION_TOOL.name },
   })
+
+  // The model refuses the same input every time, so retrying can't help.
+  // Return null and let the workflow skip the pair.
+  if (result.body.stop_reason === 'refusal') {
+    svc.log.warn('LLM refused to give a merge decision')
+    return null
+  }
 
   const toolUse = result.body.content.find(
     (content): content is ILLMToolUseContent =>

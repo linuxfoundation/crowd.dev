@@ -84,6 +84,14 @@ export async function mergeOrganizationsWithLLM(
       MODEL_ARGS,
     )
 
+    if (!llmDecision) {
+      console.log(
+        `LLM refused to decide, skipping organizations ${suggestion[0]} and ${suggestion[1]}`,
+      )
+      await removeOrganizationMergePair(suggestion)
+      continue
+    }
+
     await saveLLMVerdict({
       type: LLMSuggestionVerdictType.ORGANIZATION,
       model: MODEL_ID,
