@@ -3,8 +3,8 @@ import { Gitlab, ProjectStarrerSchema } from '@gitbeaker/rest'
 import { IProcessStreamContext } from '../../../types'
 import { GitlabApiResult, GitlabStarData } from '../types'
 import { RedisSemaphore } from '../utils/lock'
-import { handleGitlabError } from './errorHandler'
 import { getUser } from './getUser'
+import { handleProjectListingError } from './projectAccess'
 
 export const getStars = async ({
   api,
@@ -31,13 +31,11 @@ export const getStars = async ({
     await semaphore.acquire()
     stars = (await api.Projects.allStarrers(projectId)) as ProjectStarrerSchema[]
   } catch (error) {
-    if (error.message === '404 Project Not Found') {
-      return {
-        data: [],
-        nextPage: null,
-      }
+    await handleProjectListingError(api, projectId, 'stars', error, ctx)
+    return {
+      data: [],
+      nextPage: null,
     }
-    throw handleGitlabError(error, `getStars:${projectId}`, ctx.log)
   } finally {
     await semaphore.release()
   }

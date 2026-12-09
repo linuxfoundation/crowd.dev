@@ -123,12 +123,16 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
     return results
   }
 
-  public async markRunError(runId: string, error: unknown): Promise<void> {
+  public async markRunError(
+    runId: string,
+    error: unknown,
+    keepExistingError = false,
+  ): Promise<void> {
     const result = await this.db().result(
       `update integration.runs
          set state = $(state),
              "processedAt" = now(),
-             error = $(error),
+             error = ${keepExistingError ? 'coalesce(error, $(error)::json)' : '$(error)'},
              "updatedAt" = now()
        where id = $(runId)`,
       {
@@ -200,10 +204,11 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
   public async getLastRuns(runId: string, limit: number): Promise<IntegrationRunState[]> {
     const results = await this.db().any(
       `
-        select state from integration.runs where "integrationId" = (select "integrationId" from integration.runs where id = $(runId) limit 1)
-        where id != $(runId)
-        order by "createdAt" desc
-        limit $(limit)
+        select state from integration.runs
+         where "integrationId" = (select "integrationId" from integration.runs where id = $(runId) limit 1)
+           and id != $(runId)
+         order by "createdAt" desc
+         limit $(limit)
       `,
       {
         runId,
@@ -356,7 +361,7 @@ export default class IntegrationRunRepository extends RepositoryBase<Integration
       },
     )
 
-    return result.count
+    return Number(result.count)
   }
 
   public async getIntegrationSettings(integrationId: string): Promise<unknown> {
