@@ -43,6 +43,23 @@ export async function removeOrganizationToMerge(
   )
 }
 
+export async function removeRawOrganizationToMerge(
+  qx: QueryExecutor,
+  organizationId: string,
+  toMergeId: string,
+): Promise<void> {
+  await qx.result(
+    `
+      DELETE FROM "organizationToMergeRaw"
+      WHERE
+        ("organizationId" = $(organizationId) AND "toMergeId" = $(toMergeId))
+        OR
+        ("organizationId" = $(toMergeId) AND "toMergeId" = $(organizationId))
+    `,
+    { organizationId, toMergeId },
+  )
+}
+
 export async function removeOrganizationMergeSuggestions(
   qx: QueryExecutor,
   organizationId: string,
