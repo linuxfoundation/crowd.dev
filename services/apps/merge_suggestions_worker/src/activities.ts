@@ -15,6 +15,7 @@ import {
   getMembersForLLMConsumption,
   getRawMemberMergeSuggestions,
   removeMemberMergePair,
+  removeRawMemberMergePair,
   updateMemberMergeSuggestionsLastGeneratedAt,
 } from './activities/memberMergeSuggestions'
 import {
@@ -26,6 +27,7 @@ import {
   getOrganizationsForLLMConsumption,
   getRawOrganizationMergeSuggestions,
   removeOrganizationMergePair,
+  removeRawOrganizationMergePair,
   updateOrganizationMergeSuggestionsLastGeneratedAt,
 } from './activities/organizationMergeSuggestions'
 import {
@@ -53,8 +55,10 @@ export {
   getOrganizationsForLLMConsumption,
   getRawOrganizationMergeSuggestions,
   removeOrganizationMergePair,
+  removeRawOrganizationMergePair,
   getRawMemberMergeSuggestions,
   removeMemberMergePair,
+  removeRawMemberMergePair,
   saveLLMVerdict,
   mergeMembers,
   mergeOrganizations,

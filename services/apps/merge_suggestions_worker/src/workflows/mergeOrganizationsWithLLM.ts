@@ -9,6 +9,7 @@ const {
   getRawOrganizationMergeSuggestions,
   getOrganizationsForLLMConsumption,
   removeOrganizationMergePair,
+  removeRawOrganizationMergePair,
   addOrganizationSuggestionToNoMerge,
 } = proxyActivities<typeof activities>({
   startToCloseTimeout: '2 minutes',
@@ -86,9 +87,9 @@ export async function mergeOrganizationsWithLLM(
 
     if (!llmDecision) {
       console.log(
-        `LLM refused to decide, skipping organizations ${suggestion[0]} and ${suggestion[1]}`,
+        `LLM refused to decide on organizations ${suggestion[0]} and ${suggestion[1]}, leaving them for manual review`,
       )
-      await removeOrganizationMergePair(suggestion)
+      await removeRawOrganizationMergePair(suggestion)
       continue
     }
 

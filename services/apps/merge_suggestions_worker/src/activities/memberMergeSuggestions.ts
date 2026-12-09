@@ -9,6 +9,7 @@ import {
   getMembersForLlmMergeSuggestions,
   insertMemberNoMerge,
   removeMemberToMerge,
+  removeRawMemberToMerge,
   touchMemberMergeSuggestionsLastGeneratedAt,
   upsertMemberMergeSuggestions,
 } from '@crowd/data-access-layer/src/member_merge'
@@ -497,6 +498,16 @@ export async function removeMemberMergePair(suggestion: string[]): Promise<void>
 
   const qx = pgpQx(svc.postgres.writer.connection())
   await removeMemberToMerge(qx, suggestion[0], suggestion[1])
+}
+
+export async function removeRawMemberMergePair(suggestion: string[]): Promise<void> {
+  if (suggestion.length !== 2) {
+    svc.log.debug(`Suggestions array must have two ids!`)
+    return
+  }
+
+  const qx = pgpQx(svc.postgres.writer.connection())
+  await removeRawMemberToMerge(qx, suggestion[0], suggestion[1])
 }
 
 export async function addMemberSuggestionToNoMerge(suggestion: string[]): Promise<void> {

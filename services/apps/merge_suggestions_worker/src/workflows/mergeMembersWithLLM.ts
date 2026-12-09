@@ -10,6 +10,7 @@ const {
   getRawMemberMergeSuggestions,
   getMembersForLLMConsumption,
   removeMemberMergePair,
+  removeRawMemberMergePair,
   addMemberSuggestionToNoMerge,
 } = proxyActivities<typeof activities>({
   startToCloseTimeout: '2 minutes',
@@ -101,8 +102,10 @@ export async function mergeMembersWithLLM(
     )
 
     if (!llmDecision) {
-      console.log(`LLM refused to decide, skipping members ${suggestion[0]} and ${suggestion[1]}`)
-      await removeMemberMergePair(suggestion)
+      console.log(
+        `LLM refused to decide on members ${suggestion[0]} and ${suggestion[1]}, leaving them for manual review`,
+      )
+      await removeRawMemberMergePair(suggestion)
       continue
     }
 
