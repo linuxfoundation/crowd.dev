@@ -2,6 +2,7 @@ import { DEFAULT_TENANT_ID } from '@crowd/common'
 import type { QueryExecutor } from '@crowd/database'
 
 import type { PccParentMetadata } from '../parser'
+import { restoreLfFlagOfSegment } from './insightsLfFlag'
 import { becomesVisibleOnStatusChange } from './insightsVisibility'
 import { showInsightsProjectOfSegment } from './showInsightsProject'
 import { readSyncStepMode } from './syncStepMode'
@@ -152,6 +153,7 @@ export async function loadInsightsProjectsOfSegments(
 export async function applyParentMetadata(
   qx: QueryExecutor,
   plan: ParentMetadataPlan,
+  { restoreLfFlag }: { restoreLfFlag: boolean } = { restoreLfFlag: false },
 ): Promise<void> {
   await qx.tx(async (tx) => {
     for (const update of plan.segments) {
@@ -173,6 +175,7 @@ export async function applyParentMetadata(
       )
       if (update.showsOnInsights) {
         await showInsightsProjectOfSegment(tx, update.segmentId)
+        if (restoreLfFlag) await restoreLfFlagOfSegment(tx, update.segmentId)
       }
     }
 

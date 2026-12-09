@@ -33,6 +33,12 @@ import type { CdpSegmentIndex, CreationPlan } from './creationPlan'
 import type { ProjectToCreate } from './creationRun'
 import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existingProjects'
 import type { CdpSubprojectIndex } from './existingProjects'
+import {
+  loadFormationProjectsShownAsLf,
+  markAsNotLfOnInsights,
+  readInsightsLfFlagMode,
+  restoreLfFlagOfSegment,
+} from './insightsLfFlag'
 import { becomesVisibleOnStatusChange } from './insightsVisibility'
 import {
   PROJECT_CREATION_BLOCKED,
@@ -99,6 +105,7 @@ export class PccProjectConsumer {
     private readonly backendApi: BackendApiConfig | null = null,
     private readonly parentMetadataMode: SyncStepMode = 'off',
     private readonly contributionVisibilityMode: SyncStepMode = 'off',
+    private readonly insightsLfFlagMode: SyncStepMode = 'off',
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -338,6 +345,7 @@ export class PccProjectConsumer {
         await this.releaseClaimBestEffort(job.id)
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.syncContributionVisibility(job)
+        await this.syncInsightsLfFlag(job)
         await this.createMissingProjects(job, projectsToCreate)
       } else {
         await this.metadataStore.markCompleted(job.id, {
@@ -351,6 +359,7 @@ export class PccProjectConsumer {
         const createdPccProjectIds = await this.createMissingProjects(job, projectsToCreate)
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.syncContributionVisibility(job)
+        await this.syncInsightsLfFlag(job)
         await this.resolveCreationFailuresOfProjectsInCdp(job, [
           ...syncedPccProjectIds,
           ...createdPccProjectIds,
@@ -378,6 +387,45 @@ export class PccProjectConsumer {
           log.error({ jobId: job.id, updateErr }, 'Failed to mark job as failed')
         }
       }
+    }
+  }
+
+  // Runs after the creation, so a project created in formation is not LF from its first night.
+  private async syncInsightsLfFlag(job: SnowflakeExportJob): Promise<void> {
+    const mode = effectiveSyncStepMode(this.insightsLfFlagMode, this.dryRun)
+    if (mode === 'off') return
+
+    try {
+      const qx = pgpQx(this.db)
+      const listed = await loadFormationProjectsShownAsLf(qx)
+      const markedIds =
+        mode === 'on'
+          ? new Set(
+              await markAsNotLfOnInsights(
+                qx,
+                listed.map((project) => project.insightsProjectId),
+              ),
+            )
+          : null
+      const projects = markedIds
+        ? listed.filter((project) => markedIds.has(project.insightsProjectId))
+        : listed
+
+      for (const project of projects) {
+        log.info(
+          project,
+          mode === 'on'
+            ? 'Marked a formation or prospect project as not LF on Insights'
+            : '[dry-run] Would mark a formation or prospect project as not LF on Insights',
+        )
+      }
+
+      log.info(
+        { jobId: job.id, mode, toMarkAsNotLf: listed.length, marked: markedIds?.size ?? 0 },
+        'PCC Insights LF flag sync completed',
+      )
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC Insights LF flag sync failed')
     }
   }
 
@@ -450,7 +498,9 @@ export class PccProjectConsumer {
           log.info(update, '[dry-run] Would update Insights project of PCC parent')
         }
       } else {
-        await applyParentMetadata(qx, plan)
+        await applyParentMetadata(qx, plan, {
+          restoreLfFlag: this.insightsLfFlagMode === 'on',
+        })
       }
 
       log.info(
@@ -735,9 +785,12 @@ export class PccProjectConsumer {
         )
       }
       if (showsOnInsights) {
-        const shown = await showInsightsProjectOfSegment(pgpQx(tx), segment.id)
+        const qx = pgpQx(tx)
+        const shown = await showInsightsProjectOfSegment(qx, segment.id)
+        const lfAgain =
+          this.insightsLfFlagMode === 'on' && (await restoreLfFlagOfSegment(qx, segment.id))
         log.info(
-          { segmentId: segment.id, from: segment.status, to: project.status, shown },
+          { segmentId: segment.id, from: segment.status, to: project.status, shown, lfAgain },
           'PCC moved the project out of formation or prospect',
         )
       }
@@ -1078,6 +1131,9 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   const contributionVisibilityMode = readContributionVisibilityMode()
   log.info({ contributionVisibilityMode }, 'PCC contribution visibility sync settings')
 
+  const insightsLfFlagMode = readInsightsLfFlagMode()
+  log.info({ insightsLfFlagMode }, 'PCC Insights LF flag sync settings')
+
   return new PccProjectConsumer(
     metadataStore,
     s3Service,
@@ -1088,5 +1144,6 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     backendApi,
     parentMetadataMode,
     contributionVisibilityMode,
+    insightsLfFlagMode,
   )
 }

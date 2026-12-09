@@ -165,6 +165,46 @@ describe('applyParentMetadata', () => {
     expect(await isEnabled(qx, insightsProjectId)).toBe(true)
   })
 
+  test.for([
+    { restoreLfFlag: true, isLfAfter: true },
+    { restoreLfFlag: false, isLfAfter: false },
+  ])(
+    'leaves the Insights project of a parent that leaves formation with isLF $isLfAfter when restoreLfFlag is $restoreLfFlag',
+    async ({ restoreLfFlag, isLfAfter }, { qx }) => {
+      const { subproject } = await createCncf(qx)
+      const insightsProjectId = await insertInsightsProject(qx, subproject.id)
+      await qx.result(`UPDATE "insightsProjects" SET "isLF" = FALSE WHERE id = $(id)`, {
+        id: insightsProjectId,
+      })
+
+      await applyParentMetadata(
+        qx,
+        {
+          segments: [
+            {
+              segmentId: subproject.id,
+              segmentType: 'subproject',
+              segmentName: 'Kubernetes',
+              pccProjectId: 'pcc-kubernetes',
+              status: { from: SegmentStatus.FORMATION, to: SegmentStatus.ACTIVE },
+              showsOnInsights: true,
+            },
+          ],
+          insightsProjects: [],
+        },
+        { restoreLfFlag },
+      )
+
+      const { isLF } = await qx.selectOne(
+        `SELECT "isLF" FROM "insightsProjects" WHERE id = $(id)`,
+        {
+          id: insightsProjectId,
+        },
+      )
+      expect(isLF).toBe(isLfAfter)
+    },
+  )
+
   test('leaves a hidden Insights project hidden when the status change does not show it', async ({
     qx,
   }) => {
