@@ -8,14 +8,11 @@
     "@crowd/telemetry": "workspace:*",
     "@crowd/types": "workspace:*",
     "@gitbeaker/rest": "^43.5.0",
-    "@octokit/auth-app": "^4.0.13",
-    "@octokit/graphql": "^5.0.6",
     "axios": "catalog:",
     "he": "^1.2.0",
     "lodash.clonedeep": "^4.5.0",
     "lodash.merge": "^4.6.2",
-    "sanitize-html": "^2.18.1",
-    "verify-github-webhook": "^1.0.1"
+    "sanitize-html": "^2.18.1"
   },
   "devDependencies": {
     "@types/he": "^1.2.0",

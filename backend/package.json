@@ -137,7 +137,6 @@
     "utf-8-validate": "^5.0.10",
     "uuid": "^9.0.0",
     "validator": "^13.7.0",
-    "verify-github-webhook": "^1.0.1",
     "zod": "catalog:"
   },
   "devDependencies": {

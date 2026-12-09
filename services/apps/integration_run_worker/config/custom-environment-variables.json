@@ -20,16 +20,6 @@
     "url": "CROWD_NANGO_URL",
     "secretKey": "CROWD_NANGO_SECRET_KEY"
   },
-  "github": {
-    "appId": "CROWD_GITHUB_APP_ID",
-    "clientId": "CROWD_GITHUB_CLIENT_ID",
-    "clientSecret": "CROWD_GITHUB_CLIENT_SECRET",
-    "callbackUrl": "CROWD_GITHUB_CALLBACK_URL",
-    "privateKey": "CROWD_GITHUB_PRIVATE_KEY",
-    "webhookSecret": "CROWD_GITHUB_WEBHOOK_SECRET",
-    "isCommitDataEnabled": "CROWD_GITHUB_IS_COMMIT_DATA_ENABLED",
-    "isSnowflakeEnabled": "CROWD_GITHUB_IS_SNOWFLAKE_ENABLED"
-  },
   "searchSyncApi": {
     "baseUrl": "CROWD_SEARCH_SYNC_API_URL"
   },
@@ -40,9 +30,5 @@
   },
   "worker": {
     "queuePriorityLevel": "QUEUE_PRIORITY_LEVEL"
-  },
-  "loki": {
-    "url": "CROWD_LOKI_DB_TURSO_URL",
-    "token": "CROWD_LOKI_DB_TURSO_TOKEN"
   }
 }
