@@ -1,5 +1,3 @@
-import crypto from 'crypto'
-
 import lodash from 'lodash'
 import Sequelize from 'sequelize'
 
@@ -12,6 +10,14 @@ import { IRepositoryOptions } from './IRepositoryOptions'
 import SequelizeRepository from './sequelizeRepository'
 
 const { Op } = Sequelize
+
+export function userWithEmail(email: string) {
+  return { email: email.toLowerCase() }
+}
+
+export function userWithProviderId(providerId: string) {
+  return { providerId }
+}
 
 export default class UserRepository {
   /**
@@ -83,29 +89,6 @@ export default class UserRepository {
     })
   }
 
-  static async createFromAuth(data, options: IRepositoryOptions) {
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const user = await options.database.user.create(
-      {
-        email: data.email,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        fullName: data.fullName,
-        password: data.password,
-        acceptedTermsAndPrivacy: data.acceptedTermsAndPrivacy,
-      },
-      { transaction },
-    )
-
-    delete user.password
-
-    return this.findById(user.id, {
-      ...options,
-      bypassPermissionValidation: true,
-    })
-  }
-
   static async updateProfile(id, data, options: IRepositoryOptions) {
     const currentUser = SequelizeRepository.getCurrentUser(options)
 
@@ -127,87 +110,6 @@ export default class UserRepository {
     )
 
     return this.findById(user.id, options)
-  }
-
-  static async updatePassword(
-    id,
-    password,
-    invalidateOldTokens: boolean,
-    options: IRepositoryOptions,
-  ) {
-    const currentUser = SequelizeRepository.getCurrentUser(options)
-
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const user = await options.database.user.findByPk(id, {
-      transaction,
-    })
-
-    const data: any = {
-      password,
-      updatedById: currentUser.id,
-    }
-
-    if (invalidateOldTokens) {
-      data.jwtTokenInvalidBefore = new Date()
-    }
-
-    await user.update(data, { transaction })
-
-    return this.findById(user.id, {
-      ...options,
-      bypassPermissionValidation: true,
-    })
-  }
-
-  static async generateEmailVerificationToken(email, options: IRepositoryOptions) {
-    const currentUser = SequelizeRepository.getCurrentUser(options)
-
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const user = await options.database.user.findOne({
-      where: { email },
-      transaction,
-    })
-
-    const emailVerificationToken = crypto.randomBytes(20).toString('hex')
-    const emailVerificationTokenExpiresAt = Date.now() + 24 * 60 * 60 * 1000
-
-    await user.update(
-      {
-        emailVerificationToken,
-        emailVerificationTokenExpiresAt,
-        updatedById: currentUser.id,
-      },
-      { transaction },
-    )
-
-    return emailVerificationToken
-  }
-
-  static async generatePasswordResetToken(email, options: IRepositoryOptions) {
-    const currentUser = SequelizeRepository.getCurrentUser(options)
-
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const user = await options.database.user.findOne({
-      where: { email },
-      transaction,
-    })
-
-    const passwordResetToken = crypto.randomBytes(20).toString('hex')
-    const passwordResetTokenExpiresAt = Date.now() + 24 * 60 * 60 * 1000
-
-    await user.update(
-      {
-        passwordResetToken,
-        passwordResetTokenExpiresAt,
-        updatedById: currentUser.id,
-      },
-      { transaction },
-    )
-
-    return passwordResetToken
   }
 
   static async update(id, data, options: IRepositoryOptions) {
@@ -239,9 +141,7 @@ export default class UserRepository {
     const transaction = SequelizeRepository.getTransaction(options)
 
     const record = await options.database.user.findOne({
-      where: {
-        [Op.and]: SequelizeFilterUtils.ilikeExact('user', 'email', email),
-      },
+      where: userWithEmail(email),
       transaction,
     })
 
@@ -252,22 +152,7 @@ export default class UserRepository {
     const transaction = SequelizeRepository.getTransaction(options)
 
     const record = await options.database.user.findOne({
-      where: {
-        [Op.and]: SequelizeFilterUtils.ilikeExact('user', 'providerId', providerId),
-      },
-      transaction,
-    })
-
-    return this._populateRelations(record, options)
-  }
-
-  static async findByEmailWithoutAvatar(email, options: IRepositoryOptions) {
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const record = await options.database.user.findOne({
-      where: {
-        [Op.and]: SequelizeFilterUtils.ilikeExact('user', 'email', email),
-      },
+      where: userWithProviderId(providerId),
       transaction,
     })
 
@@ -534,59 +419,6 @@ export default class UserRepository {
     return record
   }
 
-  static async findByPasswordResetToken(token, options: IRepositoryOptions) {
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const record = await options.database.user.findOne({
-      where: {
-        passwordResetToken: token,
-        // Find only not expired tokens
-        passwordResetTokenExpiresAt: {
-          [options.database.Sequelize.Op.gt]: Date.now(),
-        },
-      },
-      transaction,
-    })
-
-    return this._populateRelations(record, options)
-  }
-
-  static async findByEmailVerificationToken(token, options: IRepositoryOptions) {
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const record = await options.database.user.findOne({
-      where: {
-        emailVerificationToken: token,
-        emailVerificationTokenExpiresAt: {
-          [options.database.Sequelize.Op.gt]: Date.now(),
-        },
-      },
-      transaction,
-    })
-
-    return this._populateRelations(record, options)
-  }
-
-  static async markEmailVerified(id, options: IRepositoryOptions) {
-    const currentUser = SequelizeRepository.getCurrentUser(options)
-
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const user = await options.database.user.findByPk(id, {
-      transaction,
-    })
-
-    await user.update(
-      {
-        emailVerified: true,
-        updatedById: currentUser.id,
-      },
-      { transaction },
-    )
-
-    return true
-  }
-
   static async count(filter, options: IRepositoryOptions) {
     const transaction = SequelizeRepository.getTransaction(options)
 
@@ -594,23 +426,6 @@ export default class UserRepository {
       where: filter,
       transaction,
     })
-  }
-
-  static async findPassword(id, options: IRepositoryOptions) {
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const record = await options.database.user.findByPk(id, {
-      // raw is responsible
-      // for bringing the password
-      raw: true,
-      transaction,
-    })
-
-    if (!record) {
-      return null
-    }
-
-    return record.password
   }
 
   static async createFromSocial(

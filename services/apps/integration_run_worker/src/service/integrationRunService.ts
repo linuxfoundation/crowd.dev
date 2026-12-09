@@ -69,11 +69,11 @@ export default class IntegrationRunService extends LoggerBase {
         )
         if (pendingRetry === 0) {
           this.log.error('No streams pending retry and all are in final state - run failed!')
-          // Keep the error of the stream that stopped the run; it says why.
+          const keepExistingError = true
           await this.repo.markRunError(
             runId,
             { location: 'all-streams-processed', message: 'Some streams failed!' },
-            true,
+            keepExistingError,
           )
 
           if (runInfo.onboarding) {

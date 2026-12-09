@@ -84,7 +84,6 @@
     "analytics-node": "^6.2.0",
     "aws-sdk": "2.814.0",
     "axios": "catalog:",
-    "bcrypt": "6.0.0",
     "body-parser": "^1.20.9",
     "bufferutil": "^4.0.7",
     "bunyan": "^1.8.15",
@@ -123,9 +122,6 @@
     "omit-deep-by-values": "^1.0.2",
     "passport": "0.6.0",
     "passport-facebook": "3.0.0",
-    "passport-github2": "^0.1.12",
-    "passport-google-oauth": "2.0.0",
-    "passport-google-oauth20": "^2.0.0",
     "passport-slack": "0.0.7",
     "peopledatalabs": "~6.1.5",
     "pg": "^8.7.3",
@@ -141,7 +137,6 @@
     "utf-8-validate": "^5.0.10",
     "uuid": "^9.0.0",
     "validator": "^13.7.0",
-    "verify-github-webhook": "^1.0.1",
     "zod": "catalog:"
   },
   "devDependencies": {

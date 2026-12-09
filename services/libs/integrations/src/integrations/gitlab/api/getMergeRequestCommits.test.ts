@@ -64,12 +64,23 @@ describe('getMergeRequestCommits', () => {
     const result = await fetchCommits()
 
     expect(showCommit).toHaveBeenNthCalledWith(1, '42', 'sha-1', { stats: true })
-    expect(showCommit).toHaveBeenNthCalledWith(2, '42', 'sha-1')
+    expect(showCommit).toHaveBeenNthCalledWith(2, '42', 'sha-1', { stats: false })
     expect(result.data).toEqual([{ data: commit, user: null }])
   })
 
-  it('skips the commit when it cannot be read without stats either', async () => {
-    showCommit.mockRejectedValue(requestError(500, '500 Internal Server Error'))
+  it('fails the stream when the commit cannot be read without stats either', async () => {
+    const outage = requestError(503, '503 Service Unavailable')
+    showCommit
+      .mockRejectedValueOnce(requestError(500, '500 Internal Server Error'))
+      .mockRejectedValueOnce(outage)
+
+    await expect(fetchCommits()).rejects.toBe(outage)
+  })
+
+  it('skips the commit when it disappears between the two attempts', async () => {
+    showCommit
+      .mockRejectedValueOnce(requestError(500, '500 Internal Server Error'))
+      .mockRejectedValueOnce(requestError(404, '404 Commit Not Found'))
 
     const result = await fetchCommits()
 
