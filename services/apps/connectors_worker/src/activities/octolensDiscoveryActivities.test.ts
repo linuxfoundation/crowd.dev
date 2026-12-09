@@ -4,7 +4,6 @@ import {
   discoverOctolensWorkspace,
   finishOctolensDiscovery,
   prepareOctolensDiscovery,
-  runOctolensDiscovery,
 } from './octolensDiscoveryActivities'
 
 const calls: string[] = []
@@ -337,25 +336,5 @@ describe('finishOctolensDiscovery', () => {
     expect(
       mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
     ).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('runOctolensDiscovery (legacy single activity)', () => {
-  it('discovers every workspace even after one reconciled, then soft-deletes once', async () => {
-    useWorkspaces('cncf', 'lfai', 'octolens-global')
-
-    await runOctolensDiscovery()
-
-    expect(mocks.runMappingDiscovery).toHaveBeenCalledTimes(3)
-    expect(
-      mocks.softDeleteOctolensSubprojectIntegrationsWithoutActiveMappings,
-    ).toHaveBeenCalledTimes(1)
-  })
-
-  it('throws when every workspace failed', async () => {
-    useWorkspaces('cncf', 'octolens-global')
-    mocks.runMappingDiscovery.mockRejectedValue(new Error('down'))
-
-    await expect(runOctolensDiscovery()).rejects.toThrow('down')
   })
 })

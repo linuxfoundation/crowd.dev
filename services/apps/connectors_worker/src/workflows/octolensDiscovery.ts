@@ -1,4 +1,4 @@
-import { ApplicationFailure, log, patched, proxyActivities } from '@temporalio/workflow'
+import { ApplicationFailure, deprecatePatch, log, proxyActivities } from '@temporalio/workflow'
 
 import type * as activities from '../activities/octolensDiscoveryActivities'
 import type { IOctolensWorkspaceDiscoveryResult } from '../activities/octolensDiscoveryActivities'
@@ -23,11 +23,8 @@ const workspaceActivity = proxyActivities<typeof activities>({
 const HOUR_MS = 60 * 60 * 1000
 
 export async function octolensDiscovery(): Promise<void> {
-  // Runs started before per-workspace activities shipped replay their single activity.
-  if (!patched('issue-1238-per-workspace-discovery')) {
-    await workspaceActivity.runOctolensDiscovery()
-    return
-  }
+  // Runs that recorded the patch still replay; drop this once none of them can be in flight.
+  deprecatePatch('issue-1238-per-workspace-discovery')
 
   const { anchorId, workspaces } = await activity.prepareOctolensDiscovery()
   if (!anchorId || workspaces.length === 0) {
