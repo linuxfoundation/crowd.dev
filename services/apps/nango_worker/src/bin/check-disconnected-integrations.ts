@@ -8,7 +8,7 @@ import {
   deleteNangoConnection,
   getNangoConnections,
   initNangoCloudClient,
-  nangoIntegrationToPlatform,
+  nangoIntegrationToPlatforms,
 } from '@crowd/nango'
 
 const log = getServiceLogger()
@@ -27,7 +27,7 @@ setImmediate(async () => {
 
   const deletedNangoIntegrations = await fetchNangoDeletedIntegrationData(pgpQx(db), [
     ...new Set(
-      ALL_NANGO_INTEGRATIONS.map(nangoIntegrationToPlatform).filter(
+      ALL_NANGO_INTEGRATIONS.flatMap(nangoIntegrationToPlatforms).filter(
         (platform) => platform !== null,
       ),
     ),

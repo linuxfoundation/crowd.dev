@@ -19,7 +19,7 @@ import {
   readBackendApiConfig,
 } from '@crowd/project-onboarding/src/onboarder'
 import type { IGithubOrgSettings } from '@crowd/project-onboarding/src/types'
-import { PlatformType } from '@crowd/types'
+import { isGithubIntegrationPlatform } from '@crowd/types'
 
 import type { TokenSource } from './githubInstallationToken'
 import { githubResolveSkipReason } from './githubSkipReasons'
@@ -505,7 +505,7 @@ export async function applyGithubRenames(
   const integration = await fetchGithubLifecycleIntegration(qx, integrationId)
   if (
     !integration ||
-    integration.platform !== PlatformType.GITHUB_NANGO ||
+    !isGithubIntegrationPlatform(integration.platform) ||
     integration.deletedAt !== null ||
     !integration.segmentId
   ) {

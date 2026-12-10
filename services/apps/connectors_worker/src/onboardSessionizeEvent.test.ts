@@ -69,7 +69,7 @@ describe('onboardSessionizeEvent', () => {
       'int-1',
       '4101',
       expect.any(Date),
-      'sessionize',
+      ['sessionize'],
     )
     const staleLockBefore: Date = mocks.hasActiveSyncUnitsForChannelElsewhere.mock.calls[0][3]
     expect(Date.now() - staleLockBefore.getTime()).toBeGreaterThanOrEqual(LIFECYCLE_STALE_LOCK_MS)

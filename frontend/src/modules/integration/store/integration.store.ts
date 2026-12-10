@@ -15,7 +15,10 @@ import { showIntegrationProgressNotification } from '@/modules/integration/helpe
 import type { IntegrationRecord } from '@/modules/integration/types/IntegrationResponse';
 import type { IntegrationApiError } from '@/modules/integration/types/IntegrationApiError';
 import type { GitHubSettings } from '@/config/integrations/github-nango/types/GithubSettings';
-import { githubRepoConnectionMatcher } from '@/config/integrations/github-nango/github-nango.helpers';
+import {
+  githubRepoConnectionMatcher,
+  isGithubIntegrationPlatform,
+} from '@/config/integrations/github-nango/github-nango.helpers';
 import type {
   ConfluenceConnectPayload,
   DevtoConnectPayload,
@@ -53,7 +56,7 @@ const getNangoStatus = (integration: IntegrationRecord) => {
 };
 
 const mapNangoIntegration = (row: IntegrationRecord): IntegrationRecord => {
-  if (row.platform === 'github-nango') {
+  if (isGithubIntegrationPlatform(row.platform)) {
     return {
       ...row,
       platform: 'github',

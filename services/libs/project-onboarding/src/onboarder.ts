@@ -1,5 +1,6 @@
 import { canonicalizeRepoUrl, groupBy, mapWithConcurrency } from '@crowd/common'
 import { organizationLabel } from '@crowd/slack'
+import { GITHUB_INTEGRATION_PLATFORMS } from '@crowd/types'
 
 import {
   IGithubIntegrationSnapshot,
@@ -53,7 +54,6 @@ export class BackendRequestError extends Error {
   }
 }
 
-const GITHUB_NANGO_PLATFORM = 'github-nango'
 const SEGMENT_QUERY_PAGE_SIZE = 20
 const BACKEND_REQUEST_TIMEOUT_MS = 30_000
 const GITHUB_REQUEST_TIMEOUT_MS = 10_000
@@ -262,7 +262,7 @@ async function queryGithubIntegration(
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       segments: [segmentId],
-      filter: { and: [{ platform: { eq: GITHUB_NANGO_PLATFORM } }] },
+      filter: { and: [{ platform: { in: GITHUB_INTEGRATION_PLATFORMS } }] },
       limit: 1,
       offset: 0,
     }),
