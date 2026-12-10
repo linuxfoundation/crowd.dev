@@ -183,11 +183,7 @@ describe('global not-connected integrations limited to given platforms', () => {
 describe('global not-connected github variants', () => {
   test('treats github-nango as github', async ({ qx }) => {
     const { groupId, connectedId, unconnectedId } = await createTree(qx)
-    const githubIds = [
-      await createIntegration(qx, 'github-nango', connectedId),
-      await createIntegration(qx, 'github', connectedId),
-    ].sort()
-    await createIntegration(qx, 'cvent', connectedId)
+    const nangoId = await createIntegration(qx, 'github-nango', connectedId)
 
     const rows = await fetchGlobalNotConnectedIntegrations(qx, null, '', 1000, 0, groupId, null, [
       'github',
@@ -195,6 +191,9 @@ describe('global not-connected github variants', () => {
 
     expect(rows.map((r) => r.platform)).toEqual(['github'])
     expect(segmentIdsOf(rows)).toEqual([unconnectedId])
+
+    const githubIds = [nangoId, await createIntegration(qx, 'github', connectedId)].sort()
+    await createIntegration(qx, 'cvent', connectedId)
 
     for (const platform of ['github', 'github-nango']) {
       const listed = await fetchGlobalIntegrations(qx, ['done'], platform, '', 1000, 0, groupId)
