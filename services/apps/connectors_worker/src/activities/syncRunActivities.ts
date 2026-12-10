@@ -19,6 +19,7 @@ import type {
   SyncOutcome,
 } from '@crowd/connectors'
 import {
+  deferClaimedRun,
   getUnitById,
   parkUnit,
   reassertUnitClaim,
@@ -28,7 +29,6 @@ import {
   recordRunSuccess,
   recordRunTimeout,
   recordShadowRecords,
-  rescheduleUnit,
 } from '@crowd/data-access-layer/src/connectors'
 import type { ISyncUnit } from '@crowd/data-access-layer/src/connectors'
 import { REPOSITORY_NOT_FOUND_ERROR_CLASS } from '@crowd/data-access-layer/src/connectors/types'
@@ -113,8 +113,10 @@ function nextRunAtFor(outcome: SyncOutcome, cadenceMinutes: number): Date {
 
 export async function executeSync(unitId: string): Promise<void> {
   const qx = dbStoreQx(svc.postgres.writer)
+  const activityContext = Context.current()
+  const runId = activityContext.info.workflowExecution.runId
 
-  if (!(await reassertUnitClaim(qx, unitId))) {
+  if (!(await reassertUnitClaim(qx, unitId, runId))) {
     svc.log.info({ unitId }, 'sync unit is no longer active, skipping run and releasing its claim')
     return
   }
@@ -123,8 +125,17 @@ export async function executeSync(unitId: string): Promise<void> {
     throw new Error(`sync unit ${unitId} not found`)
   }
 
-  const activityContext = Context.current()
   const log = getChildLogger('syncRun', svc.log, syncRunLogFields(activityContext, unit))
+
+  const heldClaim = (written: number): boolean => {
+    if (written === 0) {
+      log.warn(
+        { event: 'sync_run_claim_lost' },
+        'sync run lost its claim to a newer run, its end state was not recorded',
+      )
+    }
+    return written > 0
+  }
 
   const heartbeat = setInterval(() => {
     try {
@@ -142,17 +153,19 @@ export async function executeSync(unitId: string): Promise<void> {
 
   const keepProgressOrPark = async (resumeAt: Date, err: ConnectorError): Promise<boolean> => {
     if (emitter && committedWatermark) {
-      await recordRunPartial(
-        qx,
-        unitId,
-        { watermark: committedWatermark, emittedCount: emitter.emittedCount() },
-        resumeAt,
-        err.errorClass,
-        err.message,
+      return heldClaim(
+        await recordRunPartial(
+          qx,
+          unitId,
+          runId,
+          { watermark: committedWatermark, emittedCount: emitter.emittedCount() },
+          resumeAt,
+          err.errorClass,
+          err.message,
+        ),
       )
-      return true
     }
-    await parkUnit(qx, unitId, resumeAt, err.errorClass, err.message)
+    heldClaim(await parkUnit(qx, unitId, runId, resumeAt, err.errorClass, err.message))
     return false
   }
 
@@ -260,7 +273,7 @@ export async function executeSync(unitId: string): Promise<void> {
       emitter.emittedCount() === 0
     if (cancelledBeforeAnyProgress) {
       const nextRunAt = shortDeferRunAt()
-      await rescheduleUnit(qx, unitId, nextRunAt)
+      heldClaim(await deferClaimedRun(qx, unitId, runId, nextRunAt))
       log.info(runSummary({ outcome: 'deferred', complete: false, nextRunAt }), 'sync run summary')
       return
     }
@@ -270,13 +283,13 @@ export async function executeSync(unitId: string): Promise<void> {
       complete: outcome.complete,
     }
     if (outcome.complete && outcome.finished) {
-      await recordRunFinished(qx, unitId, runResult)
+      heldClaim(await recordRunFinished(qx, unitId, runId, runResult))
       log.info(runSummary({ outcome: 'finished', complete: true }), 'sync run summary')
       return
     }
     const nextRunAt = nextRunAtFor(outcome, sync.cadenceMinutes)
 
-    await recordRunSuccess(qx, unitId, runResult, nextRunAt)
+    heldClaim(await recordRunSuccess(qx, unitId, runId, runResult, nextRunAt))
     log.info(
       runSummary({ outcome: 'success', complete: outcome.complete, nextRunAt }),
       'sync run summary',
@@ -344,14 +357,17 @@ export async function executeSync(unitId: string): Promise<void> {
       }),
       'sync run summary',
     )
-    await recordRunFailure(
-      qx,
-      unitId,
-      errorClass,
-      errorMessage,
-      deadLetterAfter,
-      nextRunAt,
-      committedWatermark === unit.watermark ? null : committedWatermark,
+    heldClaim(
+      await recordRunFailure(
+        qx,
+        unitId,
+        runId,
+        errorClass,
+        errorMessage,
+        deadLetterAfter,
+        nextRunAt,
+        committedWatermark === unit.watermark ? null : committedWatermark,
+      ),
     )
     throw ApplicationFailure.create({
       type: SYNC_RUN_FAILURE_RECORDED,
@@ -373,9 +389,16 @@ export async function recordSyncRunTimeout(
   if (!unit) {
     return
   }
-  const log = getChildLogger('syncRun', svc.log, syncRunLogFields(Context.current(), unit))
+  const activityContext = Context.current()
+  const log = getChildLogger('syncRun', svc.log, syncRunLogFields(activityContext, unit))
   const errorMessage = `sync run timed out (${timeoutType})`
-  const recorded = await recordRunTimeout(qx, unitId, errorMessage, new Date(attemptStartedAt))
+  const recorded = await recordRunTimeout(
+    qx,
+    unitId,
+    activityContext.info.workflowExecution.runId,
+    errorMessage,
+    new Date(attemptStartedAt),
+  )
   const consecutiveFailures =
     recorded === 1 ? unit.consecutiveFailures + 1 : await ownRecordedTimeoutFailures(qx, unitId)
   if (consecutiveFailures === null) {

@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
   requestedRunAt: vi.fn(),
   recordRunFailure: vi.fn(),
   recordRunTimeout: vi.fn(),
-  rescheduleUnit: vi.fn(),
+  deferClaimedRun: vi.fn(),
   recordRunPartial: vi.fn(),
   parkUnit: vi.fn(),
   startWorkflow: vi.fn(),
@@ -85,7 +85,7 @@ vi.mock('@crowd/data-access-layer/src/connectors', () => ({
   reassertUnitClaim: mocks.reassertUnitClaim,
   recordRunSuccess: mocks.recordRunSuccess,
   recordRunFinished: mocks.recordRunFinished,
-  rescheduleUnit: mocks.rescheduleUnit,
+  deferClaimedRun: mocks.deferClaimedRun,
   recordRunPartial: mocks.recordRunPartial,
   recordRunFailure: mocks.recordRunFailure,
   recordRunTimeout: mocks.recordRunTimeout,
@@ -143,6 +143,16 @@ beforeEach(() => {
   mocks.liveEmittedCount.mockReturnValue(2)
   mocks.getUnitById.mockResolvedValue(UNIT)
   mocks.reassertUnitClaim.mockResolvedValue(true)
+  for (const write of [
+    mocks.recordRunSuccess,
+    mocks.recordRunFinished,
+    mocks.recordRunPartial,
+    mocks.parkUnit,
+    mocks.recordRunFailure,
+    mocks.deferClaimedRun,
+  ]) {
+    write.mockResolvedValue(1)
+  }
   mocks.requestedRunAt.mockReturnValue(BOUNDED_REQUESTED_RUN_AT)
 })
 
@@ -163,6 +173,7 @@ describe('executeSync worker shutdown', () => {
     expect(mocks.recordRunSuccess).toHaveBeenCalledWith(
       {},
       UNIT.id,
+      'run',
       { watermark: { cursor: 'after' }, emittedCount: 3, complete: false },
       SHORT_DEFER_RUN_AT,
     )
@@ -186,8 +197,23 @@ describe('executeSync worker shutdown', () => {
 
     await executeSync(UNIT.id)
 
-    expect(mocks.rescheduleUnit).toHaveBeenCalledWith({}, UNIT.id, SHORT_DEFER_RUN_AT)
+    expect(mocks.deferClaimedRun).toHaveBeenCalledWith({}, UNIT.id, 'run', SHORT_DEFER_RUN_AT)
     expect(mocks.recordRunSuccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('executeSync claim', () => {
+  it('claims the unit for its workflow run and logs when a newer run took the claim', async () => {
+    runReturning({ complete: true })
+    mocks.recordRunSuccess.mockResolvedValueOnce(0)
+
+    await executeSync(UNIT.id)
+
+    expect(mocks.reassertUnitClaim).toHaveBeenCalledWith({}, UNIT.id, 'run')
+    expect(mocks.log.warn).toHaveBeenCalledWith(
+      { event: 'sync_run_claim_lost' },
+      'sync run lost its claim to a newer run, its end state was not recorded',
+    )
   })
 })
 
@@ -207,6 +233,7 @@ describe('executeSync outcome scheduling', () => {
     expect(mocks.recordRunSuccess).toHaveBeenCalledWith(
       {},
       UNIT.id,
+      'run',
       { watermark: { cursor: 'after' }, emittedCount: 3, complete },
       nextRunAt,
     )
@@ -238,7 +265,7 @@ describe('executeSync outcome scheduling', () => {
 
     await executeSync(UNIT.id)
 
-    expect(mocks.recordRunFinished).toHaveBeenCalledWith({}, UNIT.id, {
+    expect(mocks.recordRunFinished).toHaveBeenCalledWith({}, UNIT.id, 'run', {
       watermark: { cursor: 'after' },
       emittedCount: 3,
       complete: true,
@@ -257,7 +284,7 @@ describe('executeSync claim', () => {
 
     await executeSync(UNIT.id)
 
-    expect(mocks.reassertUnitClaim).toHaveBeenCalledWith({}, UNIT.id)
+    expect(mocks.reassertUnitClaim).toHaveBeenCalledWith({}, UNIT.id, 'run')
     expect(mocks.reassertUnitClaim.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.getUnitById.mock.invocationCallOrder[0],
     )
@@ -292,6 +319,7 @@ describe('executeSync failure', () => {
     expect(mocks.recordRunFailure).toHaveBeenCalledWith(
       {},
       UNIT.id,
+      'run',
       error.errorClass,
       error.message,
       deadLetterAfter,
@@ -310,6 +338,7 @@ describe('executeSync failure', () => {
     expect(mocks.recordRunFailure).toHaveBeenCalledWith(
       {},
       UNIT.id,
+      'run',
       'provider.access_denied',
       refusal.message,
       3,
@@ -345,6 +374,7 @@ describe('executeSync rename', () => {
     expect(mocks.recordRunPartial).toHaveBeenCalledWith(
       {},
       UNIT.id,
+      'run',
       { watermark: { cursor: 'after' }, emittedCount: 3 },
       CADENCE_RUN_AT,
       'provider.repository_renamed',
@@ -382,6 +412,7 @@ describe('executeSync rename', () => {
     expect(mocks.parkUnit).toHaveBeenCalledWith(
       {},
       UNIT.id,
+      'run',
       CADENCE_RUN_AT,
       'provider.repository_renamed',
       `repository renamed to ${CURRENT_URL}`,
@@ -418,6 +449,7 @@ describe('recordSyncRunTimeout', () => {
     expect(mocks.recordRunTimeout).toHaveBeenCalledWith(
       {},
       UNIT.id,
+      'run',
       'sync run timed out (HEARTBEAT)',
       new Date(ATTEMPT_STARTED_AT),
     )
