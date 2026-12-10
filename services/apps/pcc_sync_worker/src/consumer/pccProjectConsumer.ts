@@ -345,8 +345,8 @@ export class PccProjectConsumer {
         await this.releaseClaimBestEffort(job.id)
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.syncContributionVisibility(job)
-        await this.syncInsightsLfFlag(job)
         await this.createMissingProjects(job, projectsToCreate)
+        await this.syncInsightsLfFlag(job)
       } else {
         await this.metadataStore.markCompleted(job.id, {
           transformedCount: upsertedCount,
@@ -498,9 +498,7 @@ export class PccProjectConsumer {
           log.info(update, '[dry-run] Would update Insights project of PCC parent')
         }
       } else {
-        await applyParentMetadata(qx, plan, {
-          restoreLfFlag: this.insightsLfFlagMode === 'on',
-        })
+        await applyParentMetadata(qx, plan)
       }
 
       log.info(
@@ -787,8 +785,7 @@ export class PccProjectConsumer {
       if (showsOnInsights) {
         const qx = pgpQx(tx)
         const shown = await showInsightsProjectOfSegment(qx, segment.id)
-        const lfAgain =
-          this.insightsLfFlagMode === 'on' && (await restoreLfFlagOfSegment(qx, segment.id))
+        const lfAgain = await restoreLfFlagOfSegment(qx, segment.id)
         log.info(
           { segmentId: segment.id, from: segment.status, to: project.status, shown, lfAgain },
           'PCC moved the project out of formation or prospect',

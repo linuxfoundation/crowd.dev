@@ -153,7 +153,6 @@ export async function loadInsightsProjectsOfSegments(
 export async function applyParentMetadata(
   qx: QueryExecutor,
   plan: ParentMetadataPlan,
-  { restoreLfFlag }: { restoreLfFlag: boolean } = { restoreLfFlag: false },
 ): Promise<void> {
   await qx.tx(async (tx) => {
     for (const update of plan.segments) {
@@ -175,7 +174,7 @@ export async function applyParentMetadata(
       )
       if (update.showsOnInsights) {
         await showInsightsProjectOfSegment(tx, update.segmentId)
-        if (restoreLfFlag) await restoreLfFlagOfSegment(tx, update.segmentId)
+        await restoreLfFlagOfSegment(tx, update.segmentId)
       }
     }
 
