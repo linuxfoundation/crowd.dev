@@ -32,6 +32,7 @@ from crowdgit.services.utils import (
     get_remote_default_branch,
     get_repo_name,
     run_shell_command,
+    validate_remote_url,
 )
 from crowdgit.settings import (
     STUCK_ONBOARDING_REPO_TIMEOUT_HOURS,
@@ -54,6 +55,11 @@ retry_on_clone_error = retry(
 
 
 GERRIT_PATTERNS = {"gerrit.", "review.", "/gerrit/"}
+
+
+def fetch_refspec(branch: str) -> str:
+    """Fully qualify a branch name so git never reads it as an option; '*' is kept for detached HEAD."""
+    return branch if branch == "*" else f"refs/heads/{branch}"
 
 
 class CloneService(BaseService):
@@ -192,12 +198,12 @@ class CloneService(BaseService):
         self.logger.info("Initializing minimal clone")
         base_cmd = ["git", "clone", "--depth=1", "--no-tags", "--single-branch"]
         try:
-            await run_shell_command([*base_cmd, f"{remote}.git", "."], cwd=path)
+            await run_shell_command([*base_cmd, "--", f"{remote}.git", "."], cwd=path)
         except Exception:
             self.logger.warning(
                 f"Clone with .git suffix failed, falling back to bare URL: {remote}"
             )
-            await run_shell_command([*base_cmd, remote, "."], cwd=path)
+            await run_shell_command([*base_cmd, "--", remote, "."], cwd=path)
         self.logger.info("Minimal clone initialized successfully")
 
     async def _get_repo_size_mb(self, repo_path: str) -> float:
@@ -258,7 +264,14 @@ class CloneService(BaseService):
         )
         try:
             await run_shell_command(
-                ["git", "fetch", "origin", default_branch, f"--deepen={batch_depth}"],
+                [
+                    "git",
+                    "fetch",
+                    f"--deepen={batch_depth}",
+                    "--",
+                    "origin",
+                    fetch_refspec(default_branch),
+                ],
                 cwd=repo_path,
             )
         except RemoteServerError:
@@ -384,12 +397,12 @@ class CloneService(BaseService):
         self.logger.info(f"Performing full clone for repo {remote}...")
         base_cmd = ["git", "clone", "--no-tags", "--single-branch"]
         try:
-            await run_shell_command([*base_cmd, f"{remote}.git", "."], cwd=repo_path)
+            await run_shell_command([*base_cmd, "--", f"{remote}.git", "."], cwd=repo_path)
         except Exception:
             self.logger.warning(
                 f"Clone with .git suffix failed, falling back to bare URL: {remote}"
             )
-            await run_shell_command([*base_cmd, remote, "."], cwd=repo_path)
+            await run_shell_command([*base_cmd, "--", remote, "."], cwd=repo_path)
         self.logger.info(f"Successfully completed full clone of repository: {remote}")
 
     async def has_default_branch_changed(self, remote: str, saved_branch: str | None) -> bool:
@@ -491,6 +504,7 @@ class CloneService(BaseService):
             is_first_batch=True,
         )
         try:
+            validate_remote_url(remote)
             temp_repo_path = tempfile.mkdtemp(prefix=f"{get_repo_name(remote)}_")
             batch_start_time = time.time()
 

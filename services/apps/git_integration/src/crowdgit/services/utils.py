@@ -1,4 +1,5 @@
 import asyncio
+import os
 import re
 from urllib.parse import urlparse
 
@@ -67,6 +68,20 @@ def parse_repo_url(repo_url: str):
     raise ValidationError("Failed to get owner and repo_name from repo_url")
 
 
+ALLOWED_REMOTE_SCHEMES = ("https", "http", "git")
+GIT_ENV_OVERRIDES = {
+    "GIT_ALLOW_PROTOCOL": ":".join(ALLOWED_REMOTE_SCHEMES),
+    "GIT_TERMINAL_PROMPT": "0",
+}
+
+
+def validate_remote_url(remote_url: str) -> None:
+    """Raise ValidationError unless remote_url is an absolute http(s) or git URL with a host."""
+    parsed = urlparse(remote_url)
+    if parsed.scheme not in ALLOWED_REMOTE_SCHEMES or not parsed.hostname:
+        raise ValidationError(error_message=f"Unsupported repository remote: {remote_url}")
+
+
 def get_repo_name(remote: str) -> str:
     """
     Get the domain and path segments from the remote URL and join them with '-'.
@@ -105,7 +120,9 @@ async def get_remote_default_branch(remote_url: str) -> str | None:
     """
     try:
         # Use git ls-remote to get the symbolic reference for HEAD
-        output = await run_shell_command(["git", "ls-remote", "--symref", remote_url, "HEAD"])
+        output = await run_shell_command(
+            ["git", "ls-remote", "--symref", "--", remote_url, "HEAD"]
+        )
 
         # Parse the output to find the symbolic reference
         # Output format: "ref: refs/heads/main\tHEAD\n<commit_hash>\tHEAD"
@@ -119,7 +136,7 @@ async def get_remote_default_branch(remote_url: str) -> str | None:
         for branch in ["main", "master"]:
             try:
                 output = await run_shell_command(
-                    ["git", "ls-remote", "--heads", remote_url, branch]
+                    ["git", "ls-remote", "--heads", "--", remote_url, branch]
                 )
                 if output.strip():
                     return branch
@@ -239,19 +256,25 @@ async def run_shell_command(
     """
     process = None
     command_str = " ".join(cmd)
+    env = {**os.environ, **GIT_ENV_OVERRIDES} if cmd and cmd[0] == "git" else None
     try:
         # Create subprocess with stdin pipe if input is provided
         if input_text is not None:
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=cwd,
+                env=env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 stdin=asyncio.subprocess.PIPE,
             )
         else:
             process = await asyncio.create_subprocess_exec(
-                *cmd, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                *cmd,
+                cwd=cwd,
+                env=env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
             )
 
         # Prepare input if provided
