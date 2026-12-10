@@ -1,3 +1,9 @@
+import type { Logger } from '@crowd/logging'
+
+import type { ConnectorError } from '../../http/errors'
+import { ProviderUnavailableError } from '../../http/errors'
+import { GithubResourceLimitError } from './gql'
+
 export interface CoveredWindow {
   confirmedThrough: string
   coveredUntil: string
@@ -15,6 +21,49 @@ export const PAGE_SIZE = 100
 // GitHub GraphQL silently omits timeline/connection items from heavy nodes(ids:) batches
 // (no error, pageInfo claims completeness) — fetch per item, bounded by this concurrency.
 export const ITEM_FETCH_CONCURRENCY = 5
+
+const MIN_PAGE_SIZE = 5
+const SHRUNK_PAGE_MAX_ATTEMPTS = 2
+// One request may take 571s in the worst case (http/client.ts). A shrunk fetch takes up
+// to 121s, so shrinking stops 450s into a page to keep the page inside that same bound.
+const SHRINK_WINDOW_MS = 450_000
+
+export type PageFetcher = <T>(
+  fetchPage: (first: number, maxAttempts?: number) => Promise<T>,
+) => Promise<T>
+
+function isTooHeavyPage(err: unknown): err is ConnectorError {
+  return (
+    err instanceof GithubResourceLimitError ||
+    (err instanceof ProviderUnavailableError && (err.options?.status ?? 0) >= 500)
+  )
+}
+
+// A page GitHub answers with a 5xx or a resource-limit error fails again at the same size.
+export function shrinkingPageFetcher(log: Logger): PageFetcher {
+  let first = PAGE_SIZE
+  let maxAttempts: number | undefined
+  return async (fetchPage) => {
+    const startedAt = Date.now()
+    for (;;) {
+      try {
+        return await fetchPage(first, maxAttempts)
+      } catch (err) {
+        const smaller = Math.floor(first / 2)
+        const canShrink = smaller >= MIN_PAGE_SIZE && Date.now() - startedAt <= SHRINK_WINDOW_MS
+        if (!isTooHeavyPage(err) || !canShrink) {
+          throw err
+        }
+        log.warn(
+          { first, smaller, reason: err.message },
+          'github page too heavy, retrying with a smaller page',
+        )
+        first = smaller
+        maxAttempts = SHRUNK_PAGE_MAX_ATTEMPTS
+      }
+    }
+  }
+}
 
 function readCoveredWindows(raw: Record<string, unknown>): CoveredWindow[] {
   if (Array.isArray(raw.coveredWindows)) {
