@@ -165,24 +165,6 @@ describe('runProposedAction', () => {
     expect(result.error).toContain('Several CDP segments')
   })
 
-  it('fails when the segment has a legacy GitHub integration', async () => {
-    vi.mocked(deps.findCdpSegmentByPccProject).mockResolvedValue({
-      segmentId: 'seg',
-      name: 'Kubernetes',
-      slug: 'kubernetes',
-      integration: 'github-v1',
-    })
-
-    const result = await runProposedAction(
-      { ...project, proposedAction: 'update_integration', pccProjectId: 'pcc-1' },
-      deps,
-    )
-
-    expect(result.outcome).toBe('error')
-    expect(result.error).toContain('legacy GitHub integration')
-    expect(deps.connectReposToSegment).not.toHaveBeenCalled()
-  })
-
   it('never onboards a human_review row', async () => {
     const result = await runProposedAction({ ...project, proposedAction: 'human_review' }, deps)
 

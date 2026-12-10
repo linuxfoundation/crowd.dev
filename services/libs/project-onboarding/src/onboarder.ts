@@ -539,27 +539,6 @@ export async function postGithubNangoConnect(
   }
 }
 
-export async function deleteIntegration(
-  integrationId: string,
-  segmentId: string,
-  config: IBackendApiConfig,
-  timeoutMs = BACKEND_REQUEST_TIMEOUT_MS,
-): Promise<void> {
-  const query = new URLSearchParams({ 'ids[]': integrationId, 'segments[]': segmentId })
-  const response = await fetch(`${config.apiUrl}/integration?${query}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${config.apiToken}` },
-    signal: AbortSignal.timeout(timeoutMs),
-  })
-
-  if (!response.ok) {
-    throw new BackendRequestError(
-      `Integration delete returned HTTP ${response.status}: ${response.statusText} - ${await readErrorBody(response)}`,
-      response.status,
-    )
-  }
-}
-
 async function createGithubIntegration(
   input: { owner: string; repo: string; repoUrl: string; segmentId: string },
   config: IOnboardingApiConfig,

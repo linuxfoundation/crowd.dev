@@ -61,11 +61,6 @@ async function resolveLfSegmentId(
   if (!segment) {
     return { error: `Several CDP segments share PCC project ${project.pccProjectId}` }
   }
-  if (segment.integration === 'github-v1') {
-    return {
-      error: `Segment ${segment.segmentId} has a legacy GitHub integration, needs human review`,
-    }
-  }
 
   return { segmentId: segment.segmentId }
 }
