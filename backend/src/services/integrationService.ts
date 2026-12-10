@@ -49,6 +49,7 @@ import {
   stripReposFromGithubSettings,
 } from '@crowd/data-access-layer/src/repositories'
 import {
+  findSegmentById,
   getMappedAllWithSegmentName,
   getMappedRepos,
   hasMappedRepos,
@@ -311,14 +312,16 @@ export default class IntegrationService {
           ],
         })
 
+        const qx = SequelizeRepository.getQueryExecutor({ ...this.options, transaction })
         const current = await queryInsightsProjectById(
-          SequelizeRepository.getQueryExecutor({ ...this.options, transaction }),
+          qx,
           insightsProjectId,
           CURATED_INSIGHTS_PROJECT_FIELDS,
         )
+        const segment = await findSegmentById(qx, segmentId)
         Object.assign(
           data,
-          mergeGithubInsightsIntoProject(current ?? { isLF: false }, githubInsights),
+          mergeGithubInsightsIntoProject(current ?? null, segment, githubInsights),
         )
       }
     }

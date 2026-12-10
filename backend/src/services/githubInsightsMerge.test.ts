@@ -24,7 +24,7 @@ describe('mergeGithubInsightsIntoProject', () => {
       keywords: ['old'],
     }
 
-    expect(mergeGithubInsightsIntoProject(current, insights)).toEqual({
+    expect(mergeGithubInsightsIntoProject(current, null, insights)).toEqual({
       description: insights.description,
       github: insights.github,
       keywords: insights.topics,
@@ -47,7 +47,7 @@ describe('mergeGithubInsightsIntoProject', () => {
       twitter: null,
     }
 
-    expect(mergeGithubInsightsIntoProject(current, insights)).toEqual({
+    expect(mergeGithubInsightsIntoProject(current, null, insights)).toEqual({
       github: insights.github,
       keywords: insights.topics,
       twitter: insights.twitter,
@@ -72,7 +72,7 @@ describe('mergeGithubInsightsIntoProject', () => {
       github: undefined,
     }
 
-    expect(mergeGithubInsightsIntoProject(current, sparseInsights)).toEqual({})
+    expect(mergeGithubInsightsIntoProject(current, null, sparseInsights)).toEqual({})
   })
 
   it('changes nothing on an LF project that already has every field', () => {
@@ -87,6 +87,39 @@ describe('mergeGithubInsightsIntoProject', () => {
       twitter: 'StrongLoop',
     }
 
-    expect(mergeGithubInsightsIntoProject(current, insights)).toEqual({})
+    expect(mergeGithubInsightsIntoProject(current, null, insights)).toEqual({})
+  })
+
+  it('keeps the curated fields of a formation project that Insights shows as not LF', () => {
+    const current = {
+      isLF: false,
+      name: 'Kmesh',
+      description: 'curated',
+      logoUrl: 'curated-logo',
+      website: 'https://kmesh.net',
+      keywords: ['curated'],
+      github: '',
+      twitter: 'kmesh',
+    }
+
+    expect(mergeGithubInsightsIntoProject(current, { isLF: true }, insights)).toEqual({
+      github: insights.github,
+    })
+  })
+
+  it('replaces every field when the segment is not LF, whatever Insights shows', () => {
+    const current = { isLF: true, name: 'Old name', description: 'Old description' }
+
+    expect(mergeGithubInsightsIntoProject(current, { isLF: false }, insights)).toMatchObject({
+      name: insights.name,
+      description: insights.description,
+    })
+  })
+
+  it('replaces every field when the Insights project is not found', () => {
+    expect(mergeGithubInsightsIntoProject(null, { isLF: true }, insights)).toMatchObject({
+      name: insights.name,
+      logoUrl: insights.logoUrl,
+    })
   })
 })
