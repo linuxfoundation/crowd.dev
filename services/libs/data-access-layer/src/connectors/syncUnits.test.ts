@@ -386,8 +386,8 @@ describe('hasActiveSyncUnitsForChannelElsewhere', () => {
   test('sees live or still-running units of another integration of the same platform only', async ({
     qx,
   }) => {
-    const owner = await createIntegration(qx, { platform: 'github-nango' })
-    const other = await createIntegration(qx, { platform: 'github' })
+    const owner = await createIntegration(qx, { platform: 'github' })
+    const other = await createIntegration(qx, { platform: 'github-nango' })
     const unitId = await createSyncUnit(qx, owner, { channelName: 'R_1', syncName: 'issues' })
     const elsewhere = (integrationId: string, channelId: string) =>
       hasActiveSyncUnitsForChannelElsewhere(qx, integrationId, channelId, staleLockBefore, [
