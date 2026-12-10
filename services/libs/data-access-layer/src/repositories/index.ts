@@ -406,6 +406,7 @@ export async function findTrackedRepoProjects(
 }
 
 // Returned owners are lowercased regardless of input case, matching canonicalizeRepoUrl's `owner`.
+// The segment decides: a formation or prospect project is not LF on Insights, but its owner is.
 export async function findGithubOwnersWithLfProjects(
   qx: QueryExecutor,
   owners: string[],
@@ -425,9 +426,10 @@ export async function findGithubOwnersWithLfProjects(
       ) AS owner
       FROM public.repositories r
       JOIN "insightsProjects" ip ON ip.id = r."insightsProjectId"
+      LEFT JOIN segments s ON s.id = ip."segmentId"
       WHERE r."deletedAt" IS NULL
         AND ip."deletedAt" IS NULL
-        AND ip."isLF"
+        AND COALESCE(s."isLF", ip."isLF")
         AND r.url ~* '^${GITHUB_URL_PREFIX_PATTERN}[^/]+/[^/]+'
     )
     SELECT c.owner AS owner
@@ -440,8 +442,8 @@ export async function findGithubOwnersWithLfProjects(
   return new Set(rows.map((row) => row.owner))
 }
 
-// Symmetric to findGithubOwnersWithLfProjects: a repo with no insightsProjectId,
-// or mapped to a non-LF project, counts as non-LF evidence for its owner.
+// Symmetric to findGithubOwnersWithLfProjects: a repo with no live insights project,
+// or whose project is not LF by the same segment-first rule, is non-LF evidence for its owner.
 export async function findGithubOwnersWithNonLfRepos(
   qx: QueryExecutor,
   owners: string[],
@@ -461,9 +463,10 @@ export async function findGithubOwnersWithNonLfRepos(
       ) AS owner
       FROM public.repositories r
       LEFT JOIN "insightsProjects" ip ON ip.id = r."insightsProjectId" AND ip."deletedAt" IS NULL
+      LEFT JOIN segments s ON s.id = ip."segmentId"
       WHERE r."deletedAt" IS NULL
         AND r.url ~* '^${GITHUB_URL_PREFIX_PATTERN}[^/]+/[^/]+'
-        AND COALESCE(ip."isLF", false) = false
+        AND COALESCE(s."isLF", ip."isLF", false) = false
     )
     SELECT c.owner AS owner
     FROM candidates c

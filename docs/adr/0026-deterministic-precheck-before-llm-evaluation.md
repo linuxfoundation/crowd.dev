@@ -68,6 +68,11 @@ computed in TypeScript as `lfOwners \ nonLfOwners` (`computeExclusivelyLfOwners`
 query — this keeps both DAL functions independently testable and reusable, and means CM-1450's
 original function didn't need to change shape for CM-1452 to build on it.
 
+Update 2026-12-10 (linuxfoundation/lfx-cdp-insights-ops#1410): both lookups now take the LF flag
+from the project's segment (`segments.isLF`) and fall back to `insightsProjects.isLF` only when
+the project has no segment. Formation and prospect projects are no longer LF on Insights, but
+their owners still count as LF owners here.
+
 ### CM-1451 — discovery-time pre-check (`automatic_projects_discovery_worker`)
 
 Before a freshly-discovered candidate is even inserted into `projectCatalog`, `findRepoUrlsInCdp`

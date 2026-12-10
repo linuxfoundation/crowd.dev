@@ -22,11 +22,19 @@ async function createIntegration(qx: QueryExecutor): Promise<string> {
   return id
 }
 
+async function createLinkedSegment(qx: QueryExecutor, isLF: boolean): Promise<string> {
+  const [group] = (
+    await createSegments(qx, [{ name: generateUUIDv1(), slug: generateUUIDv1(), isLF }])
+  ).projectGroups
+  return group.row.id
+}
+
 async function createRepository(
   qx: QueryExecutor,
   overrides: {
     url: string
     isLF?: boolean
+    segmentIsLF?: boolean
     repoDeletedAt?: string | null
     projectDeletedAt?: string | null
   },
@@ -38,6 +46,10 @@ async function createRepository(
     name: generateUUIDv1(),
     slug: generateUUIDv1(),
     isLF: overrides.isLF ?? true,
+    segmentId:
+      overrides.segmentIsLF === undefined
+        ? undefined
+        : await createLinkedSegment(qx, overrides.segmentIsLF),
   })
   const gitIntegrationId = await createIntegration(qx)
   const sourceIntegrationId = await createIntegration(qx)
@@ -83,6 +95,30 @@ describe('findGithubOwnersWithLfProjects', () => {
     const result = await findGithubOwnersWithLfProjects(qx, ['kubernetes'])
 
     expect(result.has('kubernetes')).toBe(true)
+  })
+
+  test('matches a project of an LF segment that Insights shows as not LF', async ({ qx }) => {
+    await createRepository(qx, {
+      url: 'https://github.com/kmesh-net/kmesh',
+      isLF: false,
+      segmentIsLF: true,
+    })
+
+    const result = await findGithubOwnersWithLfProjects(qx, ['kmesh-net'])
+
+    expect(result.has('kmesh-net')).toBe(true)
+  })
+
+  test('does not match a project of a non-LF segment, whatever Insights shows', async ({ qx }) => {
+    await createRepository(qx, {
+      url: 'https://github.com/some-owner/some-repo',
+      isLF: true,
+      segmentIsLF: false,
+    })
+
+    const result = await findGithubOwnersWithLfProjects(qx, ['some-owner'])
+
+    expect(result.size).toBe(0)
   })
 
   test('matches regardless of the case of the requested owner', async ({ qx }) => {
