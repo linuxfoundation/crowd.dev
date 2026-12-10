@@ -41,6 +41,11 @@ import {
 } from './insightsLfFlag'
 import { becomesVisibleOnStatusChange } from './insightsVisibility'
 import {
+  countFormationProjectsInLfCollection,
+  readLfCollectionId,
+  removeNotLfFormationProjectsFromLfCollection,
+} from './lfCollection'
+import {
   PROJECT_CREATION_BLOCKED,
   PROJECT_CREATION_FAILED,
   buildCreationFailureAlert,
@@ -106,6 +111,7 @@ export class PccProjectConsumer {
     private readonly parentMetadataMode: SyncStepMode = 'off',
     private readonly contributionVisibilityMode: SyncStepMode = 'off',
     private readonly insightsLfFlagMode: SyncStepMode = 'off',
+    private readonly lfCollectionId: string | null = null,
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -420,8 +426,30 @@ export class PccProjectConsumer {
         )
       }
 
+      const inLfCollection = this.lfCollectionId
+        ? await countFormationProjectsInLfCollection(qx, this.lfCollectionId)
+        : null
+      const removedFromLfCollection =
+        this.lfCollectionId && mode === 'on'
+          ? await removeNotLfFormationProjectsFromLfCollection(qx, this.lfCollectionId)
+          : []
+
+      for (const insightsProjectId of removedFromLfCollection) {
+        log.info(
+          { insightsProjectId, lfCollectionId: this.lfCollectionId },
+          'Removed a formation or prospect project from the Linux Foundation collection',
+        )
+      }
+
       log.info(
-        { jobId: job.id, mode, toMarkAsNotLf: listed.length, marked: markedIds?.size ?? 0 },
+        {
+          jobId: job.id,
+          mode,
+          toMarkAsNotLf: listed.length,
+          marked: markedIds?.size ?? 0,
+          inLfCollection,
+          removedFromLfCollection: removedFromLfCollection.length,
+        },
         'PCC Insights LF flag sync completed',
       )
     } catch (err) {
@@ -498,7 +526,7 @@ export class PccProjectConsumer {
           log.info(update, '[dry-run] Would update Insights project of PCC parent')
         }
       } else {
-        await applyParentMetadata(qx, plan)
+        await applyParentMetadata(qx, plan, this.lfCollectionId)
       }
 
       log.info(
@@ -785,7 +813,7 @@ export class PccProjectConsumer {
       if (showsOnInsights) {
         const qx = pgpQx(tx)
         const shown = await showInsightsProjectOfSegment(qx, segment.id)
-        const lfAgain = await restoreLfFlagOfSegment(qx, segment.id)
+        const lfAgain = await restoreLfFlagOfSegment(qx, segment.id, this.lfCollectionId)
         log.info(
           { segmentId: segment.id, from: segment.status, to: project.status, shown, lfAgain },
           'PCC moved the project out of formation or prospect',
@@ -1129,7 +1157,13 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   log.info({ contributionVisibilityMode }, 'PCC contribution visibility sync settings')
 
   const insightsLfFlagMode = readInsightsLfFlagMode()
-  log.info({ insightsLfFlagMode }, 'PCC Insights LF flag sync settings')
+  const lfCollectionId = readLfCollectionId()
+  if (!lfCollectionId && process.env.PCC_LF_COLLECTION_ID?.trim()) {
+    log.error(
+      'PCC_LF_COLLECTION_ID is not a valid UUID: the Linux Foundation collection is left as it is',
+    )
+  }
+  log.info({ insightsLfFlagMode, lfCollectionId }, 'PCC Insights LF flag sync settings')
 
   return new PccProjectConsumer(
     metadataStore,
@@ -1142,5 +1176,6 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     parentMetadataMode,
     contributionVisibilityMode,
     insightsLfFlagMode,
+    lfCollectionId,
   )
 }
