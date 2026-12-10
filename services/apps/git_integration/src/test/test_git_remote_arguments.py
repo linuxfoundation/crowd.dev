@@ -37,6 +37,9 @@ def test_validate_remote_url_accepts_supported_remotes(remote):
         "ext::anything",
         "https://",
         " https://github.com/linuxfoundation/crowd.dev",
+        "https:example.org/org/repo",
+        "https:///example.org/org/repo",
+        "https://[broken/org/repo",
         "",
     ],
 )
@@ -105,3 +108,21 @@ async def test_clone_rejects_an_unsupported_remote_before_running_any_command(mo
             pass
 
     assert commands == []
+
+
+@pytest.mark.asyncio
+async def test_clone_records_a_malformed_remote_as_a_validation_failure(monkeypatch):
+    executions = []
+
+    async def fake_save_service_execution(execution):
+        executions.append(execution)
+
+    monkeypatch.setattr(clone_module, "save_service_execution", fake_save_service_execution)
+
+    with pytest.raises(ValidationError):
+        async for _ in CloneService().clone_batches_generator(
+            Repository(id="repo-1", url="https://[broken/org/repo")
+        ):
+            pass
+
+    assert [e.error_code for e in executions] == ["validation"]
