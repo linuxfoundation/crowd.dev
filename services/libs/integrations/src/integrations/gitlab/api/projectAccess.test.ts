@@ -62,8 +62,18 @@ describe('handleProjectListingError', () => {
     ).rejects.toBeInstanceOf(GitlabProjectNotReadableError)
   })
 
-  it('fails when the project itself is gone or hidden from the token', async () => {
+  it('skips a project that no longer exists, with a warning', async () => {
     const { api } = apiReturning(requestError(404, '404 Project Not Found'))
+    vi.mocked(ctx.log.warn).mockClear()
+
+    await expect(
+      run(api, 'stars', requestError(404, '404 Project Not Found')),
+    ).resolves.toBeUndefined()
+    expect(ctx.log.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails when the project exists but is hidden from the token', async () => {
+    const { api } = apiReturning(requestError(403, '403 Forbidden'))
 
     await expect(
       run(api, 'stars', requestError(404, '404 Project Not Found')),

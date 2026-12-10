@@ -36,6 +36,11 @@ const isAccessError = (error: unknown): boolean => {
   return /^40[34]\b/.test(getErrorMessage(error))
 }
 
+const isProjectGone = (error: unknown): boolean => {
+  const status = getGitlabErrorStatus(error)
+  return status !== undefined ? status === 404 : /^404\b/.test(getErrorMessage(error))
+}
+
 export class GitlabProjectNotReadableError extends Error {
   readonly retryable = false
 
@@ -48,8 +53,8 @@ export class GitlabProjectNotReadableError extends Error {
   }
 }
 
-// Returning means the feature is switched off and the listing counts as empty. Anything else
-// throws, so the run fails and its start point stays put until access is fixed.
+// Returning means the listing counts as empty: the feature is off or the project is gone.
+// Anything else throws, so the run fails and its start point stays put until access is fixed.
 export const handleProjectListingError = async (
   api: InstanceType<typeof Gitlab>,
   projectId: string,
@@ -69,6 +74,13 @@ export const handleProjectListingError = async (
   } catch (projectError) {
     if (isGitlabRateLimitError(projectError) || !isAccessError(projectError)) {
       throw handleGitlabError(projectError, `project:${projectId}`, ctx.log)
+    }
+    if (isProjectGone(projectError)) {
+      ctx.log.warn(
+        { projectId, listing, error: getErrorMessage(projectError) },
+        'GitLab project no longer exists, skipping it; unmap it from the integration',
+      )
+      return
     }
     throw new GitlabProjectNotReadableError(projectId, listing, getErrorMessage(projectError))
   }

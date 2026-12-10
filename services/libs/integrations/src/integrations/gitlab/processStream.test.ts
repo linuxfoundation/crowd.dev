@@ -46,9 +46,18 @@ function buildContext() {
 }
 
 describe('GitLab stream handler', () => {
-  it('fails the stream without retries when the project can no longer be read', async () => {
+  it('skips a project that no longer exists', async () => {
     listIssues.mockRejectedValue(requestError(404, '404 Project Not Found'))
     showProject.mockRejectedValue(requestError(404, '404 Project Not Found'))
+    const { ctx, processData } = buildContext()
+
+    await expect(handler(ctx)).resolves.toBeUndefined()
+    expect(processData).not.toHaveBeenCalled()
+  })
+
+  it('fails the stream without retries when the token can no longer read the project', async () => {
+    listIssues.mockRejectedValue(requestError(404, '404 Project Not Found'))
+    showProject.mockRejectedValue(requestError(403, '403 Forbidden'))
     const { ctx } = buildContext()
 
     const failure = handler(ctx)
