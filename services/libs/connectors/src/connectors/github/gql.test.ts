@@ -8,7 +8,7 @@ import {
   RepositoryNotFoundError,
   RepositoryRenamedError,
 } from '../../http/errors'
-import { githubGraphql } from './gql'
+import { GithubResourceLimitError, githubGraphql } from './gql'
 
 const log = {
   warn: vi.fn(),
@@ -86,6 +86,22 @@ describe('githubGraphql', () => {
 
     await expect(githubGraphql(http, 'query', {}, log)).resolves.toEqual(partial.data)
     expect(http.request).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a page cut short by resource limits only for a caller that asks for it', async () => {
+    const truncated = {
+      data: { repository: { issues: { nodes: [{ id: 'x', timelineItems: { nodes: null } }] } } },
+      errors: [
+        { type: 'RESOURCE_LIMITS_EXCEEDED', message: 'Resource limits for this query exceeded.' },
+      ],
+    }
+    const http = httpReturning([truncated])
+
+    const strict = githubGraphql(http, 'query', {}, log, undefined, { rejectResourceLimits: true })
+    await expect(strict).rejects.toBeInstanceOf(GithubResourceLimitError)
+    await expect(strict).rejects.toMatchObject({ errorClass: 'provider.contract' })
+    await expect(githubGraphql(http, 'query', {}, log)).resolves.toEqual(truncated.data)
+    expect(http.request).toHaveBeenCalledTimes(2)
   })
 
   it('fails fast on a forbidden error without retrying', async () => {
