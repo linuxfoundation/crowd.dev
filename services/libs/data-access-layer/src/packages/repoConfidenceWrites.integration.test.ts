@@ -2,10 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { getDbConnection } from '@crowd/database'
 
+import { deleteMavenPackageRepoLinks } from '../osspckgs/repos'
 import { BEST_REPO_LINK_JOIN } from '../osspckgs/sqlFragments'
 import type { QueryExecutor } from '../queryExecutor'
 import { pgpQx } from '../queryExecutor'
-import { upsertPackageRepo } from './repos'
+import { removeDeclaredPackageRepo, upsertPackageRepo } from './repos'
 
 // Integration test: hits the running packages-db, where V1788307300 defines
 // package_repo_confidence and rescore_package_repo_confidence. Skipped when the DB env
@@ -100,7 +101,8 @@ describe.skipIf(!HAVE_DB)('package_repos write and rescore policy', () => {
 
       const link = await storedLink(githubRepoId)
       expect(link.source).toBe('declared')
-      expect(link.confidence).toBeCloseTo(0.85, 2)
+      // 0.85 declared tier, minus 0.10 for no ownership evidence (V1788393601).
+      expect(link.confidence).toBeCloseTo(0.75, 2)
     })
 
     it('hands the row to a stronger source', async () => {
@@ -253,6 +255,116 @@ describe.skipIf(!HAVE_DB)('package_repos write and rescore policy', () => {
       await expect(
         qx.result(`CALL rescore_package_repo_confidence(NULL::bigint[], 0)`, {}),
       ).rejects.toThrow(/chunk_size must be positive/)
+    })
+  })
+
+  describe('soft delete', () => {
+    // packages-db returns timestamptz as strings, so compare epoch milliseconds instead.
+    type LinkState = { deleted: boolean; verifiedMs: number }
+
+    async function linkState(repoId: string): Promise<LinkState> {
+      return qx.selectOne(
+        `SELECT deleted_at IS NOT NULL AS deleted,
+                (EXTRACT(EPOCH FROM verified_at) * 1000)::float8 AS "verifiedMs"
+           FROM package_repos
+          WHERE package_id = $(packageId)::bigint AND repo_id = $(repoId)::bigint`,
+        { packageId, repoId },
+      )
+    }
+
+    it('keeps the removed row with deleted_at set and a newer verified_at', async () => {
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      const before = await linkState(githubRepoId)
+
+      const changed = await removeDeclaredPackageRepo(qx, packageId)
+
+      const after = await linkState(githubRepoId)
+      expect(changed).toEqual(['package_repos.repo_id'])
+      expect(after.deleted).toBe(true)
+      expect(after.verifiedMs).toBeGreaterThan(before.verifiedMs)
+    })
+
+    it('soft-deletes only the declared links of the Maven repository_url backfill', async () => {
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      await upsertPackageRepo(qx, packageId, gitlabRepoId, { source: 'manual' })
+      const declaredBefore = await linkState(githubRepoId)
+      const manualBefore = await linkState(gitlabRepoId)
+
+      await deleteMavenPackageRepoLinks(qx, [Number(packageId)])
+
+      const declaredAfter = await linkState(githubRepoId)
+      expect(declaredAfter.deleted).toBe(true)
+      expect(declaredAfter.verifiedMs).toBeGreaterThan(declaredBefore.verifiedMs)
+      expect(await linkState(gitlabRepoId)).toEqual(manualBefore)
+    })
+
+    it('does not touch a link that is already deleted', async () => {
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      await removeDeclaredPackageRepo(qx, packageId)
+      const first = await linkState(githubRepoId)
+
+      expect(await removeDeclaredPackageRepo(qx, packageId)).toEqual([])
+      expect(await linkState(githubRepoId)).toEqual(first)
+    })
+
+    it('revives a re-declared link with the new claim, not the dead one', async () => {
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      await removeDeclaredPackageRepo(qx, packageId)
+      const removed = await linkState(githubRepoId)
+
+      const changed = await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'heuristic' })
+
+      const link = await storedLink(githubRepoId)
+      const state = await linkState(githubRepoId)
+      expect(state.deleted).toBe(false)
+      expect(state.verifiedMs).toBeGreaterThan(removed.verifiedMs)
+      expect(link.source).toBe('heuristic')
+      expect(link.confidence).toBeCloseTo(0.3, 2)
+      expect(changed).toContain('package_repos.repo_id')
+    })
+
+    it('lifts the competing-GitHub penalty when the GitHub link is removed', async () => {
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      await upsertPackageRepo(qx, packageId, gitlabRepoId, { source: 'declared' })
+      const penalized = await storedLink(gitlabRepoId)
+
+      await removeDeclaredPackageRepo(qx, packageId, gitlabRepoId)
+
+      const lifted = await storedLink(gitlabRepoId)
+      expect(lifted.confidence - penalized.confidence).toBeCloseTo(0.05, 9)
+    })
+
+    it('leaves a deleted link out of the best repo link', async () => {
+      await upsertPackageRepo(qx, packageId, gitlabRepoId, { source: 'declared' })
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'heuristic' })
+
+      await removeDeclaredPackageRepo(qx, packageId)
+
+      const row: { repo_id: string | null } = await qx.selectOne(
+        `SELECT pr.repo_id::text AS repo_id
+           FROM packages p
+           ${BEST_REPO_LINK_JOIN}
+          WHERE p.id = $(packageId)::bigint`,
+        { packageId },
+      )
+      expect(row.repo_id).toBe(githubRepoId)
+    })
+
+    it('is skipped by rescore_package_repo_confidence', async () => {
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      await removeDeclaredPackageRepo(qx, packageId)
+      const before = await storedLink(githubRepoId)
+      const beforeState = await linkState(githubRepoId)
+
+      await qx.result(`UPDATE repos SET archived = TRUE WHERE id = $(repoId)::bigint`, {
+        repoId: githubRepoId,
+      })
+      await qx.result(`CALL rescore_package_repo_confidence($(repoIds)::bigint[], 1000)`, {
+        repoIds: [githubRepoId],
+      })
+
+      expect((await storedLink(githubRepoId)).confidence).toBeCloseTo(before.confidence, 9)
+      expect(await linkState(githubRepoId)).toEqual(beforeState)
     })
   })
 

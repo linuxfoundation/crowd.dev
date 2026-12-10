@@ -112,6 +112,7 @@ UPDATE package_repos pr
   FROM packages p, repos r
  WHERE p.id = pr.package_id
    AND r.id = pr.repo_id
+   AND pr.deleted_at IS NULL
    AND COALESCE(r.host, '') <> 'github'
    AND NOT (pr.source = 'deps_dev' AND pr.provenance IS NULL)
    AND ${competingGithubRepoExpr('p.id', 'r.id')}

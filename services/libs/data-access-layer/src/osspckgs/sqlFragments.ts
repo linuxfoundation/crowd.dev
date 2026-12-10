@@ -29,6 +29,7 @@ export const BEST_REPO_LINK_JOIN = `LEFT JOIN LATERAL (
       SELECT pr2.repo_id, ROUND(pr2.confidence, 2) AS confidence
       FROM package_repos pr2
       WHERE pr2.package_id = p.id
+        AND pr2.deleted_at IS NULL
       ${bestRepoLinkOrderBy('pr2')}
       LIMIT 1
     ) pr ON true

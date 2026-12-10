@@ -32,7 +32,7 @@ async function selectUnparsedBlobs(qx: QueryExecutor, limit: number): Promise<Bl
        SELECT DISTINCT ON (w.blob_oid) w.blob_oid, r.url
        FROM repo_well_known_files w
        JOIN repos r ON r.id = w.repo_id AND r.host = 'github'
-       JOIN package_repos pr ON pr.repo_id = w.repo_id
+       JOIN package_repos pr ON pr.repo_id = w.repo_id AND pr.deleted_at IS NULL
        JOIN packages p ON p.id = pr.package_id AND p.is_critical
        LEFT JOIN security_policy_parses sp
               ON sp.blob_oid = w.blob_oid AND sp.parser_version = $(parserVersion)

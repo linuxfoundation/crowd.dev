@@ -629,6 +629,7 @@ export async function listMyPackages(
       FROM package_repos pr
       JOIN repos r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
+        AND pr.deleted_at IS NULL
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) r_sc ON true

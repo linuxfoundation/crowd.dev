@@ -6,6 +6,7 @@ import {
   competingGithubRepoExpr,
   packageRepoConfidenceCall,
   packageRepoLinkClaimParams,
+  softDeletePackageReposSql,
 } from './repoConfidence'
 
 export async function getOrCreateRepoByUrl(
@@ -65,10 +66,9 @@ export async function removeDeclaredPackageRepo(
   await lockPackage(qx, packageId)
 
   const rowCount = await qx.result(
-    `DELETE FROM package_repos
-      WHERE package_id = $(packageId)::bigint
+    softDeletePackageReposSql(`package_id = $(packageId)::bigint
         AND source = 'declared'
-        AND ($(exceptRepoId)::bigint IS NULL OR repo_id <> $(exceptRepoId)::bigint)`,
+        AND ($(exceptRepoId)::bigint IS NULL OR repo_id <> $(exceptRepoId)::bigint)`),
     { packageId, exceptRepoId: exceptRepoId ?? null },
   )
   if (rowCount === 0) return []
@@ -97,6 +97,7 @@ export async function upsertPackageRepo(
     `WITH old AS (
        SELECT source, signal, ownership_match, confidence FROM package_repos
         WHERE package_id = $(packageId)::bigint AND repo_id = $(repoId)::bigint
+          AND deleted_at IS NULL
      ),
      scored AS (
        SELECT ${packageRepoConfidenceCall('p', 'r')} AS confidence
@@ -144,7 +145,8 @@ function rescoreQuery(targetPredicate: string): string {
   return `WITH target AS (
        SELECT pr.id
          FROM package_repos pr
-        WHERE ${targetPredicate}
+        WHERE (${targetPredicate})
+          AND pr.deleted_at IS NULL
         ORDER BY pr.id
           FOR UPDATE
      )
@@ -201,6 +203,7 @@ export async function rescorePackageReposForRepoState(
                   SELECT hosted.package_id
                     FROM package_repos hosted
                    WHERE hosted.repo_id = ANY($(hostChangedRepoIds)::bigint[])
+                     AND hosted.deleted_at IS NULL
                 ))`),
     { repoIds, hostChangedRepoIds },
   )

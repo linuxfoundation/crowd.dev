@@ -80,6 +80,7 @@ export async function selectGithubContributorRepos(
         SELECT 1 FROM package_repos pr
         JOIN packages p ON p.id = pr.package_id AND p.is_critical
         WHERE pr.repo_id = r.id
+          AND pr.deleted_at IS NULL
       )
       AND NOT EXISTS (
         SELECT 1 FROM repo_contributors rc WHERE rc.repo_id = r.id AND rc.source = 'git_activity'

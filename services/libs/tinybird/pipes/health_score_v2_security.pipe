@@ -214,7 +214,13 @@ SQL >
                                 ) AS repoUrl,
                                 count(DISTINCT pd.dependsOnId) AS vulnerableDeps
                             FROM repos r
-                            INNER JOIN packageRepos pr ON pr.repoId = r.id
+                            INNER JOIN
+                                (
+                                    SELECT packageId, repoId
+                                    FROM packageRepos FINAL
+                                    WHERE isNull (deletedAt)
+                                ) pr
+                                ON pr.repoId = r.id
                             INNER JOIN packageDependencies pd ON pd.packageId = pr.packageId
                             WHERE
                                 pd.dependsOnId IN (
@@ -244,7 +250,13 @@ SQL >
                                 ) AS repoUrl,
                                 count() AS pkgCount
                             FROM repos r
-                            INNER JOIN packageRepos pr ON pr.repoId = r.id
+                            INNER JOIN
+                                (
+                                    SELECT packageId, repoId
+                                    FROM packageRepos FINAL
+                                    WHERE isNull (deletedAt)
+                                ) pr
+                                ON pr.repoId = r.id
                             GROUP BY repoUrl
                         ) AS pkgs
                         ON pkgs.repoUrl = if(
