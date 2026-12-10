@@ -36,7 +36,7 @@ export async function onboardCredlyTemplate(
         integrationId,
         badgeTemplateId,
         staleLockBefore,
-        PlatformType.CREDLY,
+        [PlatformType.CREDLY],
       )
     ) {
       return {

@@ -4,14 +4,13 @@ import {
   IRequestQuestion,
   IRequestQuestionOption,
 } from '@crowd/data-access-layer/src/project-catalog/types'
+import { isGithubIntegrationPlatform } from '@crowd/types'
 
 import { MAX_BUTTON_TEXT_LENGTH } from './botCopy'
 import { OnboardingConfigurationError } from './errors'
 import { IParsedOnboardingRequest } from './requestParser'
 
 export const PCC_MATCH_THRESHOLDS = { strong: 0.97, weak: 0.85 } as const
-
-const GITHUB_NANGO_PLATFORM = 'github-nango'
 
 export interface IPccCandidate {
   projectId: string
@@ -90,7 +89,7 @@ export const INTEGRATION_ACTIONS: Record<CdpIntegrationState, CdpIntegrationActi
 }
 
 export function toCdpIntegrationState(platforms: string[]): CdpIntegrationState {
-  return platforms.includes(GITHUB_NANGO_PLATFORM) ? 'github-nango' : 'none'
+  return platforms.some(isGithubIntegrationPlatform) ? 'github-nango' : 'none'
 }
 
 export function normalizeName(value: string): string {

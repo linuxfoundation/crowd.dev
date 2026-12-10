@@ -94,7 +94,7 @@ describe('listGithubIntegrationsNeedingReconcile', () => {
   test('lists each reason once and nothing else', async ({ qx }) => {
     const segmentId = await createSegmentId(qx)
 
-    const a = await createIntegration(qx, 'github-nango', segmentId)
+    const a = await createIntegration(qx, 'github', segmentId)
     await createLiveRepository(qx, segmentId, a, `https://github.com/acme/${a}`)
 
     const b = await createIntegration(qx, 'github-nango', segmentId)
@@ -113,7 +113,7 @@ describe('listGithubIntegrationsNeedingReconcile', () => {
     const f = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
     await createLiveRepository(qx, segmentId, f, `https://github.com/acme/${f}`)
 
-    const g = await createIntegration(qx, 'github', segmentId)
+    const g = await createIntegration(qx, 'gitlab', segmentId)
     await createLiveRepository(qx, segmentId, g, `https://github.com/acme/${g}`)
 
     const h = await createIntegration(qx, 'github-nango', segmentId)
@@ -175,13 +175,13 @@ describe('addRepoToGitIntegration', () => {
 })
 
 describe('listGithubRepoKeysUnderOwners', () => {
-  test('returns lower-cased repo keys of live github-nango integrations under the owners', async ({
+  test('returns lower-cased repo keys of live github integrations under the owners', async ({
     qx,
   }) => {
     const segmentId = await createSegmentId(qx)
     const token = generateUUIDv1()
     const owner = `acme-${token}`
-    const own = await createIntegration(qx, 'github-nango', segmentId)
+    const own = await createIntegration(qx, 'github', segmentId)
     const deleted = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
 
     await createLiveRepository(qx, segmentId, own, `https://github.com/Acme-${token}/Own`)
@@ -204,7 +204,7 @@ describe('listGithubChannelsOwnedElsewhere', () => {
     const url = (name: string) => `https://github.com/acme-${token}/${name}`
 
     const x = await createIntegration(qx, 'github-nango', segmentId)
-    const y = await createIntegration(qx, 'github-nango', segmentId)
+    const y = await createIntegration(qx, 'github', segmentId)
     const w = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
 
     await createSyncUnit(qx, y, url('one'))

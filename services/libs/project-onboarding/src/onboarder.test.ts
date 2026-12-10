@@ -444,6 +444,9 @@ describe('connectRepoToSegment', () => {
           return new Response('', { status: 404 })
         }
         if (url.endsWith('/integration/query')) {
+          expect(JSON.parse(init?.body ?? '{}').filter).toEqual({
+            and: [{ platform: { in: ['github', 'github-nango'] } }],
+          })
           const rows = existingIntegration
             ? [{ id: existingIntegration.id, settings: { orgs: existingIntegration.orgs } }]
             : []

@@ -596,11 +596,7 @@ class SegmentRepository extends RepositoryBase<
         await Promise.all(
           row.subprojects.map(async (subproject) => {
             const integrations = integrationsBySegments[subproject.id] || []
-            const githubIntegration = integrations.find((i) => i.platform === 'github')
-
-            if (githubIntegration) {
-              githubIntegration.type = 'primary'
-            } else if (mappedGithubReposBySegments[subproject.id]) {
+            if (mappedGithubReposBySegments[subproject.id]) {
               integrations.push({
                 platform: 'github',
                 segmentId: subproject.id,

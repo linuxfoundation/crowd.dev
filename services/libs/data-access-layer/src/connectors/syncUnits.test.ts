@@ -387,16 +387,13 @@ describe('hasActiveSyncUnitsForChannelElsewhere', () => {
     qx,
   }) => {
     const owner = await createIntegration(qx, { platform: 'github-nango' })
-    const other = await createIntegration(qx, { platform: 'github-nango' })
+    const other = await createIntegration(qx, { platform: 'github' })
     const unitId = await createSyncUnit(qx, owner, { channelName: 'R_1', syncName: 'issues' })
     const elsewhere = (integrationId: string, channelId: string) =>
-      hasActiveSyncUnitsForChannelElsewhere(
-        qx,
-        integrationId,
-        channelId,
-        staleLockBefore,
+      hasActiveSyncUnitsForChannelElsewhere(qx, integrationId, channelId, staleLockBefore, [
+        'github',
         'github-nango',
-      )
+      ])
 
     expect(await elsewhere(other, 'R_1')).toBe(true)
     expect(await elsewhere(owner, 'R_1')).toBe(false)

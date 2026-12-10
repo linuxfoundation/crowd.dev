@@ -36,7 +36,7 @@ import {
   softDeleteRepositoriesForIntegration,
   upsertRepository,
 } from '@crowd/data-access-layer/src/repositories'
-import { PlatformType } from '@crowd/types'
+import { isGithubIntegrationPlatform } from '@crowd/types'
 
 import { chunk } from '../chunk'
 import { type TokenSource, installationTokenSource } from '../githubInstallationToken'
@@ -196,7 +196,7 @@ function isLiveGithubNango(
 ): integration is IGithubLifecycleIntegration {
   return (
     integration !== null &&
-    integration.platform === PlatformType.GITHUB_NANGO &&
+    isGithubIntegrationPlatform(integration.platform) &&
     integration.deletedAt === null
   )
 }
@@ -819,7 +819,7 @@ export async function planGithubLifecycle({
     return { found: false, githubNango: false, deleted: false, ...nothing }
   }
   const deleted = integration.deletedAt !== null
-  if (integration.platform !== PlatformType.GITHUB_NANGO) {
+  if (!isGithubIntegrationPlatform(integration.platform)) {
     return { found: true, githubNango: false, deleted, ...nothing }
   }
 

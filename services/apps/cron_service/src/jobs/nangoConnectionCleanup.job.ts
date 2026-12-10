@@ -13,7 +13,7 @@ import {
   deleteNangoConnection,
   getNangoConnections,
   initNangoCloudClient,
-  nangoIntegrationToPlatform,
+  nangoIntegrationToPlatforms,
 } from '@crowd/nango'
 
 import { IJobDefinition } from '../types'
@@ -32,12 +32,12 @@ const job: IJobDefinition = {
 
     // Fetch all active integrations
     const activeIntegrations = await fetchNangoIntegrationData(qx, [
-      ...new Set(ALL_NANGO_INTEGRATIONS.map(nangoIntegrationToPlatform)),
+      ...new Set(ALL_NANGO_INTEGRATIONS.flatMap(nangoIntegrationToPlatforms)),
     ])
 
     // Fetch deleted integrations to clean up their connections
     const deletedIntegrations = await fetchNangoDeletedIntegrationData(qx, [
-      ...new Set(ALL_NANGO_INTEGRATIONS.map(nangoIntegrationToPlatform)),
+      ...new Set(ALL_NANGO_INTEGRATIONS.flatMap(nangoIntegrationToPlatforms)),
     ])
 
     // Build a set of deleted integration IDs for quick lookup

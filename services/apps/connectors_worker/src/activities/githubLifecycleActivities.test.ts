@@ -1065,8 +1065,11 @@ describe('github lifecycle activities', () => {
     expect(mocks.probeGithubRepoAvailability).not.toHaveBeenCalled()
   })
 
-  it('plans the lifecycle from live repos, channels and ownership, and flags non github-nango or missing integrations', async () => {
-    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(nangoIntegration([]))
+  it('plans the lifecycle from live repos, channels and ownership, and flags non github or missing integrations', async () => {
+    mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
+      ...nangoIntegration([]),
+      platform: 'github',
+    })
     mocks.getReposForGithubIntegration.mockResolvedValue(
       ['New', 'Kept', 'NangoOnly', 'Gone', 'GoneNoUnits'].map((name) => ({
         url: `https://github.com/Acme/${name}`,
@@ -1112,7 +1115,7 @@ describe('github lifecycle activities', () => {
     }
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
       ...nangoIntegration([]),
-      platform: 'github',
+      platform: 'gitlab',
     })
     await expect(planGithubLifecycle({ integrationId: 'int-1' })).resolves.toEqual({
       found: true,
