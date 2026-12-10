@@ -1,5 +1,5 @@
 loglevel: info
-write-directory: evaluation_results
+write-directory: $WRITE_DIRECTORY
 write: true
 services:
   $REPO_NAME:
