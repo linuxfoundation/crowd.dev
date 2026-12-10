@@ -182,15 +182,20 @@ describe('listGithubRepoKeysUnderOwners', () => {
     const token = generateUUIDv1()
     const owner = `acme-${token}`
     const own = await createIntegration(qx, 'github', segmentId)
+    const ownNango = await createIntegration(qx, 'github-nango', segmentId)
     const deleted = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
 
     await createLiveRepository(qx, segmentId, own, `https://github.com/Acme-${token}/Own`)
+    await createLiveRepository(qx, segmentId, ownNango, `https://github.com/acme-${token}/Nango`)
     await createLiveRepository(qx, segmentId, deleted, `https://github.com/acme-${token}/gone`)
     await createLiveRepository(qx, segmentId, own, `https://github.com/beta-${token}/elsewhere`)
 
     const keys = await listGithubRepoKeysUnderOwners(qx, [owner])
 
-    expect(keys).toEqual([`https://github.com/${owner}/own`])
+    expect(keys.sort()).toEqual([
+      `https://github.com/${owner}/nango`,
+      `https://github.com/${owner}/own`,
+    ])
     expect(await listGithubRepoKeysUnderOwners(qx, [])).toEqual([])
   })
 })
@@ -205,9 +210,11 @@ describe('listGithubChannelsOwnedElsewhere', () => {
 
     const x = await createIntegration(qx, 'github-nango', segmentId)
     const y = await createIntegration(qx, 'github', segmentId)
+    const z = await createIntegration(qx, 'github-nango', segmentId)
     const w = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
 
     await createSyncUnit(qx, y, url('one'))
+    await createSyncUnit(qx, z, url('two'))
     await createSyncUnit(qx, w, url('three'))
     await createSyncUnit(qx, x, url('four'))
 
@@ -219,7 +226,7 @@ describe('listGithubChannelsOwnedElsewhere', () => {
       url('five'),
     ])
 
-    expect(owned).toEqual([url('one')])
+    expect(owned.sort()).toEqual([url('one'), url('two')])
     expect(await listGithubChannelsOwnedElsewhere(qx, x, [])).toEqual([])
   })
 })

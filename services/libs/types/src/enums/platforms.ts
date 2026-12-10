@@ -47,7 +47,7 @@ export const GITHUB_INTEGRATION_PLATFORMS: readonly PlatformType[] = [
   PlatformType.GITHUB_NANGO,
 ]
 
-export const GITHUB_INTEGRATION_WRITE_PLATFORM = PlatformType.GITHUB_NANGO
+export const GITHUB_INTEGRATION_WRITE_PLATFORM = PlatformType.GITHUB
 
 export const LEGACY_GITHUB_INTEGRATION_PLATFORM = 'github-legacy'
 

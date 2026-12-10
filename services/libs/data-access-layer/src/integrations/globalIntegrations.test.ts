@@ -183,7 +183,7 @@ describe('global not-connected integrations limited to given platforms', () => {
 describe('global not-connected github variants', () => {
   test('treats github-nango as github', async ({ qx }) => {
     const { groupId, connectedId, unconnectedId } = await createTree(qx)
-    await createIntegration(qx, 'github-nango', connectedId)
+    const nangoId = await createIntegration(qx, 'github-nango', connectedId)
 
     const rows = await fetchGlobalNotConnectedIntegrations(qx, null, '', 1000, 0, groupId, null, [
       'github',
@@ -191,6 +191,20 @@ describe('global not-connected github variants', () => {
 
     expect(rows.map((r) => r.platform)).toEqual(['github'])
     expect(segmentIdsOf(rows)).toEqual([unconnectedId])
+
+    const githubIds = [nangoId, await createIntegration(qx, 'github', connectedId)].sort()
+    await createIntegration(qx, 'cvent', connectedId)
+
+    for (const platform of ['github', 'github-nango']) {
+      const listed = await fetchGlobalIntegrations(qx, ['done'], platform, '', 1000, 0, groupId)
+      const [{ count }] = await fetchGlobalIntegrationsCount(qx, ['done'], platform, '', groupId)
+      const statusCounts = await fetchGlobalIntegrationsStatusCount(qx, platform, groupId)
+
+      expect(listed.map((i) => i.id).sort()).toEqual(githubIds)
+      expect(Number(count)).toBe(2)
+      expect(statusCounts).toEqual([{ status: 'done', count: expect.anything() }])
+      expect(Number(statusCounts[0].count)).toBe(2)
+    }
   })
 })
 
