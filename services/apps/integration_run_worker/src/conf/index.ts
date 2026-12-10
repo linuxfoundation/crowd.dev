@@ -11,11 +11,6 @@ export interface INangoConfig {
   secretKey: string
 }
 
-export interface ILokiDbConfig {
-  url: string
-  token: string
-}
-
 let queueConfig: IQueueClientConfig
 export const QUEUE_CONFIG = (): IQueueClientConfig => {
   if (queueConfig) return queueConfig
@@ -85,12 +80,4 @@ export const PLATFORM_CONFIG = (platform: string): unknown | undefined => {
 
 export const SEARCH_SYNC_API_CONFIG = (): ISearchSyncApiConfig => {
   return config.get<ISearchSyncApiConfig>('searchSyncApi')
-}
-
-let lokiDbConfig: ILokiDbConfig
-export const LOKI_DB_CONFIG = (): ILokiDbConfig => {
-  if (lokiDbConfig) return lokiDbConfig
-
-  lokiDbConfig = config.get<ILokiDbConfig>('loki')
-  return lokiDbConfig
 }

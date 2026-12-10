@@ -10,6 +10,7 @@ import OrganizationMergeSuggestionsRepository from '@crowd/data-access-layer/src
 import {
   insertOrganizationNoMerge,
   removeOrganizationToMerge,
+  removeRawOrganizationToMerge,
 } from '@crowd/data-access-layer/src/org_merge'
 import { fetchOrgIdentities, findOrgAttributes } from '@crowd/data-access-layer/src/organizations'
 import { QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
@@ -514,6 +515,16 @@ export async function removeOrganizationMergePair(suggestion: string[]): Promise
 
   const qx = pgpQx(svc.postgres.writer.connection())
   await removeOrganizationToMerge(qx, suggestion[0], suggestion[1])
+}
+
+export async function removeRawOrganizationMergePair(suggestion: string[]): Promise<void> {
+  if (suggestion.length !== 2) {
+    svc.log.debug(`Suggestions array must have two ids!`)
+    return
+  }
+
+  const qx = pgpQx(svc.postgres.writer.connection())
+  await removeRawOrganizationToMerge(qx, suggestion[0], suggestion[1])
 }
 
 export async function addOrganizationSuggestionToNoMerge(suggestion: string[]): Promise<void> {

@@ -83,7 +83,7 @@
             <lf-integration-list-item
               v-for="key in platformsByStatus"
               :key="key"
-              :config="lfIntegrations(useGitHubNango)[key]"
+              :config="lfIntegrations()[key]"
               :progress="progress"
               :progress-error="progressError"
             />
@@ -134,13 +134,6 @@ const { array, loadingFetch } = storeToRefs(integrationStore);
 
 const { id, grandparentId } = route.params;
 
-const useGitHubNango = computed(() => {
-  const githubIntegration = array.value.find(
-    (integration: Integration<unknown>) => integration.platform === 'github',
-  );
-  return !githubIntegration || !!githubIntegration.isNango;
-});
-
 const subproject = ref<Pick<Project, 'name' | 'grandparentName'>>();
 
 const tab = ref('all');
@@ -148,7 +141,7 @@ const tab = ref('all');
 const platformsByStatus = computed(() => {
   const statusConfig = lfIntegrationStatusesTabs[tab.value];
   const connectedPlatforms = array.value.map((integration: { platform: string }) => integration.platform);
-  const all = Object.entries(lfIntegrations(useGitHubNango.value))
+  const all = Object.entries(lfIntegrations())
     .filter(([platform, integrationConfig]) => !integrationConfig.autoManaged || connectedPlatforms.includes(platform))
     .map(([platform]) => platform);
   if (!statusConfig) {

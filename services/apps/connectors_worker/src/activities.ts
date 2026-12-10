@@ -39,7 +39,6 @@ import {
   discoverOctolensWorkspace,
   finishOctolensDiscovery,
   prepareOctolensDiscovery,
-  runOctolensDiscovery,
 } from './activities/octolensDiscoveryActivities'
 import {
   reportSessionizeEventMatchingFailure,
@@ -79,7 +78,6 @@ export {
   discoverOctolensWorkspace,
   finishOctolensDiscovery,
   prepareOctolensDiscovery,
-  runOctolensDiscovery,
   runSessionizeEventMatching,
   softDeleteIntegrationRepositories,
   startRun,

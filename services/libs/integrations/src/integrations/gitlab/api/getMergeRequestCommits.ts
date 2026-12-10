@@ -62,21 +62,21 @@ export const getMergeRequestCommits = async ({
         }
 
         try {
-          const commitWithoutStats = await api.Commits.show(projectId, commit.id)
+          // GitLab computes stats unless told not to: https://docs.gitlab.com/api/commits/
+          const commitWithoutStats = await api.Commits.show(projectId, commit.id, {
+            stats: false,
+          })
           extendedCommits.push(commitWithoutStats as ExpandedCommitSchema)
           ctx.log.warn(
             { projectId, commitId: commit.id, status, error: error?.message },
             'Commit with stats failed, ingesting it without line counts',
           )
         } catch (retryError) {
-          const retryStatus = getGitlabErrorStatus(retryError)
-          if (isGitlabRateLimitError(retryError) || retryStatus === 401 || retryStatus === 403) {
-            throw handleGitlabError(retryError, endpoint, ctx.log)
+          if (!isGitlabRateLimitError(retryError) && getGitlabErrorStatus(retryError) === 404) {
+            ctx.log.warn({ projectId, commitId: commit.id }, 'Commit no longer exists, skipping it')
+            continue
           }
-          ctx.log.warn(
-            { projectId, commitId: commit.id, status, error: retryError?.message },
-            'Commit not readable with or without stats, skipping it',
-          )
+          throw handleGitlabError(retryError, endpoint, ctx.log)
         }
       }
     }
