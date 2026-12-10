@@ -47,6 +47,12 @@ to a segment.
 | `integration."octolensKeywordMappings"`                  | Octolens keyword → subproject routing (fan-out exception)                       |
 | `integration."credlyTemplateMappings"`, `"credlyBadges"` | Credly resolver decisions (mapped/held, drives onboarding only) and badge state |
 
+## Sync unit claims
+
+- The dispatcher claims a due unit by setting `lockedAt`; the claim is a 5-minute lease. Each tick it re-claims lapsed leases and renews the ones whose `syncRun` workflow is still running, so a long run stays claimed.
+- `executeSync` re-asserts the claim before reading the unit and stores its Temporal workflow `runId` in `claimRunId`.
+- Every run-end write (success, finished, partial, park, failure, the in-run deferral and the timeout recorder) only applies while `claimRunId` still holds that run's `runId`. An activity that Temporal timed out but that kept running writes nothing once a newer run has claimed the unit, and logs `sync_run_claim_lost`.
+
 ## Octolens keyword backfill
 
 Each Octolens workspace has one `mentionPoll` unit on the segment-less anchor. A poll only reads
