@@ -137,7 +137,7 @@ export default class IntegrationService {
           'Integration Updated',
           {
             id: data.id,
-            platform: data.platform,
+            platform: record.platform,
             status: data.status,
           },
           { ...this.options },
