@@ -78,7 +78,11 @@ GIT_ENV_OVERRIDES = {
 def validate_remote_url(remote_url: str) -> None:
     """Raise ValidationError unless remote_url is an absolute http(s) or git URL with a host."""
     parsed = urlparse(remote_url)
-    if parsed.scheme not in ALLOWED_REMOTE_SCHEMES or not parsed.hostname:
+    if (
+        remote_url != remote_url.strip()
+        or parsed.scheme not in ALLOWED_REMOTE_SCHEMES
+        or not parsed.hostname
+    ):
         raise ValidationError(error_message=f"Unsupported repository remote: {remote_url}")
 
 

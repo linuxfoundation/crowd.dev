@@ -9,6 +9,8 @@ function parseUrl(value: string): URL | null {
 }
 
 export function isSupportedGitRemoteUrl(remote: string): boolean {
+  if (remote !== remote.trim()) return false
+
   const url = parseUrl(remote)
   return !!url && ALLOWED_GIT_REMOTE_PROTOCOLS.has(url.protocol) && url.hostname !== ''
 }

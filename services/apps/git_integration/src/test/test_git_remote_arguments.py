@@ -36,6 +36,7 @@ def test_validate_remote_url_accepts_supported_remotes(remote):
         "ssh://git@example.org/project",
         "ext::anything",
         "https://",
+        " https://github.com/linuxfoundation/crowd.dev",
         "",
     ],
 )

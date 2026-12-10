@@ -19,6 +19,8 @@ describe('isSupportedGitRemoteUrl', () => {
     'ssh://git@example.org/project',
     'ext::anything',
     'https://',
+    ' https://github.com/linuxfoundation/crowd.dev',
+    'https://github.com/linuxfoundation/crowd.dev\n',
     '',
   ])('rejects %j', (remote) => {
     expect(isSupportedGitRemoteUrl(remote)).toBe(false)
