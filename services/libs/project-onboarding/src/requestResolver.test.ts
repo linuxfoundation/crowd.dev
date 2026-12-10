@@ -125,7 +125,6 @@ describe('resolveOnboardingRequest', () => {
   it.each([
     ['none', 'create_integration'],
     ['github-nango', 'update_integration'],
-    ['github-v1', 'human_review'],
   ] as const)('maps the %s integration to %s', async (integration, action) => {
     const pccProject = candidate()
     const cdpSegment = segment({ integration })
@@ -749,8 +748,6 @@ describe('toCdpIntegrationState', () => {
     [[], 'none'],
     [['slack', 'discord'], 'none'],
     [['github-nango'], 'github-nango'],
-    [['github'], 'github-v1'],
-    [['github-nango', 'github'], 'github-v1'],
   ] as const)('maps platforms %j to %s', (platforms, expected) => {
     expect(toCdpIntegrationState([...platforms])).toBe(expected)
   })

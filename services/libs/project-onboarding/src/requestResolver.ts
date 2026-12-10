@@ -11,7 +11,6 @@ import { IParsedOnboardingRequest } from './requestParser'
 
 export const PCC_MATCH_THRESHOLDS = { strong: 0.97, weak: 0.85 } as const
 
-const GITHUB_V1_PLATFORM = 'github'
 const GITHUB_NANGO_PLATFORM = 'github-nango'
 
 export interface IPccCandidate {
@@ -22,7 +21,7 @@ export interface IPccCandidate {
   isLeaf: boolean
 }
 
-export type CdpIntegrationState = 'none' | 'github-nango' | 'github-v1'
+export type CdpIntegrationState = 'none' | 'github-nango'
 
 export interface ICdpSegmentMatch {
   segmentId: string
@@ -88,14 +87,9 @@ export type OnboardingResolutionKind = OnboardingResolution['kind']
 export const INTEGRATION_ACTIONS: Record<CdpIntegrationState, CdpIntegrationAction> = {
   none: 'create_integration',
   'github-nango': 'update_integration',
-  'github-v1': 'human_review',
 }
 
 export function toCdpIntegrationState(platforms: string[]): CdpIntegrationState {
-  if (platforms.includes(GITHUB_V1_PLATFORM)) {
-    return 'github-v1'
-  }
-
   return platforms.includes(GITHUB_NANGO_PLATFORM) ? 'github-nango' : 'none'
 }
 
