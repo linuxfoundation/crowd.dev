@@ -39,7 +39,6 @@ function isTooHeavyPage(err: unknown): err is ConnectorError {
   )
 }
 
-// A page GitHub answers with a 5xx or a resource-limit error fails again at the same size.
 export function shrinkingPageFetcher(log: Logger): PageFetcher {
   let first = PAGE_SIZE
   let maxAttempts: number | undefined
