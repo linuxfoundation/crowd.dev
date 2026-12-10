@@ -6,7 +6,6 @@ const mocks = vi.hoisted(() => ({
   prepareOctolensDiscovery: vi.fn(),
   discoverOctolensWorkspace: vi.fn(),
   finishOctolensDiscovery: vi.fn(),
-  deprecatePatch: vi.fn(),
   log: { info: vi.fn(), warn: vi.fn() },
 }))
 
@@ -16,7 +15,6 @@ vi.mock('@temporalio/workflow', () => ({
     discoverOctolensWorkspace: mocks.discoverOctolensWorkspace,
     finishOctolensDiscovery: mocks.finishOctolensDiscovery,
   }),
-  deprecatePatch: mocks.deprecatePatch,
   log: mocks.log,
   ApplicationFailure: {
     create: ({ message }: { message: string }) => new Error(message),
