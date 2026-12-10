@@ -103,7 +103,7 @@ export async function triggerSecurityInsightsCheckForRepos(
             initialInterval: 2000,
             backoffCoefficient: 2,
             maximumInterval: 30000,
-            nonRetryableErrorTypes: ['Token403Error', 'TokenAuthError'],
+            nonRetryableErrorTypes: ['Token403Error', 'TokenAuthError', 'InvalidRepositoryUrl'],
           },
           args: [
             {

@@ -1,6 +1,8 @@
-import { exec, spawn } from 'child_process'
+import { spawn } from 'child_process'
+import { randomUUID } from 'crypto'
 import { existsSync, readFileSync } from 'fs'
-import { promisify } from 'util'
+import { mkdir, readFile, rm, writeFile } from 'fs/promises'
+import path from 'path'
 
 import { ApplicationFailure } from '@temporalio/client'
 import { load as parseYaml } from 'js-yaml'
@@ -19,28 +21,47 @@ import { ISecurityInsightsObsoleteRepo } from '@crowd/types'
 
 import { svc } from '../main'
 import { ISecurityInsightsPrivateerResult, ITokenInfo } from '../types'
+import { githubRepoFromUrl, renderPrivateerConfig } from './privateerConfig'
 
 export const BINARY_HOME = '/.privateer'
 
-const execAsync = promisify(exec)
-
 export async function getOSPSBaselineInsights(repoUrl: string, token: string): Promise<string> {
-  // get owner and repo name from url
-  const [owner, repoName] = repoUrl.split('/').slice(-2)
+  const githubRepo = githubRepoFromUrl(repoUrl)
+  if (!githubRepo) {
+    throw ApplicationFailure.create({
+      message: `Unsupported GitHub repository URL: ${repoUrl}`,
+      type: 'InvalidRepositoryUrl',
+      nonRetryable: true,
+    })
+  }
 
-  const REPORT_OUTPUT_FILE_PATH = `${BINARY_HOME}/evaluation_results/${repoName.toLowerCase()}/${repoName.toLowerCase()}.yaml`
+  const writeDirectory = path.join('evaluation_results', randomUUID())
+  const runDirectory = path.join(BINARY_HOME, writeDirectory)
+  const configPath = path.join(runDirectory, 'config.yml')
+  const serviceName = githubRepo.repo.toLowerCase()
+  const reportPath = path.join(runDirectory, serviceName, `${serviceName}.yaml`)
 
-  // prepare config file for privateer
-  await execAsync(
-    `cp ${BINARY_HOME}/example-config.yml ${BINARY_HOME}/${repoName}.yml &&
-     sed -i.bak -e "s/\\$REPO_NAME/${repoName}/g" -e "s/\\$REPO_OWNER/${owner}/g" -e "s/\\$GITHUB_TOKEN/${token}/g" ${BINARY_HOME}/${repoName}.yml && rm ${BINARY_HOME}/${repoName}.yml.bak`,
-  )
+  try {
+    const template = await readFile(path.join(BINARY_HOME, 'example-config.yml'), 'utf8')
+    await mkdir(runDirectory, { recursive: true, mode: 0o700 })
+    await writeFile(
+      configPath,
+      renderPrivateerConfig(template, { ...githubRepo, token, writeDirectory }),
+      { mode: 0o600 },
+    )
 
+    return await runPrivateer(configPath, reportPath)
+  } finally {
+    await cleanupFiles(runDirectory)
+  }
+}
+
+async function runPrivateer(configPath: string, reportPath: string): Promise<string> {
   try {
     const { stdout, stderr } = await runBinary(`${BINARY_HOME}/bin/privateer`, [
       'run',
       '--config',
-      `${BINARY_HOME}/${repoName}.yml`,
+      configPath,
     ])
 
     const combinedOutput = `${stdout}\n${stderr}`
@@ -55,13 +76,13 @@ export async function getOSPSBaselineInsights(repoUrl: string, token: string): P
   }
 
   // check if the output file exists
-  if (!existsSync(`${REPORT_OUTPUT_FILE_PATH}`)) {
-    throw new Error(`Expected output file not found at ${REPORT_OUTPUT_FILE_PATH}!`)
+  if (!existsSync(reportPath)) {
+    throw new Error(`Expected output file not found at ${reportPath}!`)
   }
 
   let parsedYaml: ISecurityInsightsPrivateerResult
   try {
-    const fileContents = readFileSync(REPORT_OUTPUT_FILE_PATH, 'utf8')
+    const fileContents = readFileSync(reportPath, 'utf8')
     parsedYaml = parseYaml(fileContents) as ISecurityInsightsPrivateerResult
   } catch (err) {
     throw new Error(`Failed to parse YAML from file: ${err}`)
@@ -70,9 +91,6 @@ export async function getOSPSBaselineInsights(repoUrl: string, token: string): P
   // save file contents to redis
   const key = Math.random().toString(36).substring(7)
   await saveOSPSBaselineInsightsToRedis(key, parsedYaml)
-
-  // cleanup generated files
-  await cleanupFiles(repoName)
 
   return key
 }
@@ -226,17 +244,12 @@ function computeRunDuration(start: string | undefined, end: string | undefined):
   return `${endMs - startMs}ms`
 }
 
-async function cleanupFiles(repoName: string): Promise<void> {
-  // Delete the file
+async function cleanupFiles(runDirectory: string): Promise<void> {
   try {
-    await execAsync(
-      `rm -rf ${BINARY_HOME}/evaluation_results/${repoName} && rm ${BINARY_HOME}/${repoName}.yml`,
-    )
-
-    svc.log.info(`Cleaned generated files for repo: ${repoName}`)
-  } catch {
-    svc.log.error(`Failed to clean generated files for repo: ${repoName}`)
-    throw new Error(`Failed to clean generated files for repo: ${repoName}`)
+    await rm(runDirectory, { recursive: true, force: true })
+    svc.log.info(`Cleaned generated files in ${runDirectory}`)
+  } catch (err) {
+    svc.log.error(`Failed to clean generated files in ${runDirectory}: ${err.code ?? err.name}`)
   }
 }
 
