@@ -3,7 +3,7 @@ import { githubGraphql } from '../gql'
 import type { IssueNode, IssuesPage } from '../graphql/issues'
 import { ISSUES_QUERY } from '../graphql/issues'
 import { toIssueActivities } from '../mappers/issue'
-import { PAGE_SIZE, parseRepoChannel, readWatermark } from '../paging'
+import { parseRepoChannel, readWatermark, shrinkingPageFetcher } from '../paging'
 import { githubActivitySchema } from '../schemas'
 
 async function runIssuesSync(ctx: SyncContext): Promise<SyncOutcome> {
@@ -15,19 +15,19 @@ async function runIssuesSync(ctx: SyncContext): Promise<SyncOutcome> {
   const querySince = watermark.since
   let since = watermark.since
   let cursor: string | null = null
+  const fetchIssuesPage = shrinkingPageFetcher(ctx.log)
 
   while (ctx.hasRunBudget()) {
-    const data = await githubGraphql<IssuesPage>(
-      ctx.http,
-      ISSUES_QUERY,
-      {
-        owner,
-        repo,
-        first: PAGE_SIZE,
-        cursor,
-        since: querySince,
-      },
-      ctx.log,
+    const after = cursor
+    const data = await fetchIssuesPage((first, maxAttempts) =>
+      githubGraphql<IssuesPage>(
+        ctx.http,
+        ISSUES_QUERY,
+        { owner, repo, first, cursor: after, since: querySince },
+        ctx.log,
+        maxAttempts,
+        { rejectResourceLimits: true },
+      ),
     )
 
     const { pageInfo, nodes } = data.repository.issues
