@@ -1,3 +1,5 @@
+import { EventEmitter } from 'events'
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getOSPSBaselineInsights } from './index'
@@ -8,9 +10,18 @@ const mocks = vi.hoisted(() => ({
   mkdir: vi.fn(),
   writeFile: vi.fn(),
   rm: vi.fn(),
+  existsSync: vi.fn(),
+  readFileSync: vi.fn(),
+  redisSet: vi.fn(),
 }))
 
 vi.mock('child_process', () => ({ spawn: mocks.spawn }))
+vi.mock('fs', () => ({ existsSync: mocks.existsSync, readFileSync: mocks.readFileSync }))
+vi.mock('@crowd/redis', () => ({
+  RedisCache: class {
+    set = mocks.redisSet
+  },
+}))
 vi.mock('fs/promises', () => ({
   readFile: mocks.readFile,
   mkdir: mocks.mkdir,
@@ -22,6 +33,18 @@ vi.mock('../main', () => ({
 }))
 
 const TOKEN = 'ghp_example_token_value'
+const RUN_DIRECTORY = /^\/\.privateer\/evaluation_results\/[0-9a-f-]{36}$/
+
+function scannerExitingWith(code: number) {
+  return () => {
+    const proc = Object.assign(new EventEmitter(), {
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+    })
+    setImmediate(() => proc.emit('close', code))
+    return proc
+  }
+}
 
 describe('getOSPSBaselineInsights', () => {
   beforeEach(() => {
@@ -60,10 +83,10 @@ describe('getOSPSBaselineInsights', () => {
     expect(String(error.message)).not.toContain(TOKEN)
     expect(JSON.stringify(error)).not.toContain(TOKEN)
     expect(mocks.spawn).not.toHaveBeenCalled()
-    expect(mocks.rm).toHaveBeenCalledWith(
-      expect.stringMatching(/^\/\.privateer\/evaluation_results\/[0-9a-f-]{36}$/),
-      { recursive: true, force: true },
-    )
+    expect(mocks.rm).toHaveBeenCalledWith(expect.stringMatching(RUN_DIRECTORY), {
+      recursive: true,
+      force: true,
+    })
   })
 
   it('writes each run to its own directory and passes only the config path to the scanner', async () => {
@@ -89,5 +112,45 @@ describe('getOSPSBaselineInsights', () => {
       ['run', '--config', secondConfig],
     ])
     expect(JSON.stringify(scannerArgs)).not.toContain(TOKEN)
+  })
+
+  it('reads the report from the run directory, saves it, then removes the directory', async () => {
+    mocks.writeFile.mockResolvedValue(undefined)
+    mocks.spawn.mockImplementation(scannerExitingWith(0))
+    mocks.existsSync.mockReturnValue(true)
+    mocks.readFileSync.mockReturnValue('evaluation-suites: []')
+    mocks.redisSet.mockResolvedValue(undefined)
+
+    const key = await getOSPSBaselineInsights('https://github.com/linuxfoundation/Crowd.dev', TOKEN)
+
+    const [[runDirectory]] = mocks.rm.mock.calls
+    expect(runDirectory).toMatch(RUN_DIRECTORY)
+    expect(mocks.readFileSync).toHaveBeenCalledWith(
+      `${runDirectory}/crowd.dev/crowd.dev.yaml`,
+      'utf8',
+    )
+    expect(mocks.redisSet).toHaveBeenCalledWith(
+      key,
+      JSON.stringify({ 'evaluation-suites': [] }),
+      60 * 60 * 24,
+    )
+    expect(mocks.rm.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.redisSet.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('removes the run directory when the scanner fails', async () => {
+    mocks.writeFile.mockResolvedValue(undefined)
+    mocks.spawn.mockImplementation(scannerExitingWith(2))
+
+    await expect(
+      getOSPSBaselineInsights('https://github.com/linuxfoundation/crowd.dev', TOKEN),
+    ).rejects.toThrow('Binary exited with code 2')
+
+    expect(mocks.readFileSync).not.toHaveBeenCalled()
+    expect(mocks.rm).toHaveBeenCalledWith(expect.stringMatching(RUN_DIRECTORY), {
+      recursive: true,
+      force: true,
+    })
   })
 })
