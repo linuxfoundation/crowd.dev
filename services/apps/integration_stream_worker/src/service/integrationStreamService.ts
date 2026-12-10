@@ -444,6 +444,16 @@ export default class IntegrationStreamService extends LoggerBase {
       return false
     }
 
+    // The stream stays pending, so script:continue-run can still resume the run once the
+    // cause is fixed. Processing it would publish more child streams for a run that failed.
+    if (streamInfo.runState === IntegrationRunState.ERROR) {
+      this.log.warn(
+        { streamId, runId: streamInfo.runId },
+        'Run failed! Skipping stream processing!',
+      )
+      return false
+    }
+
     if (streamInfo.runState === IntegrationRunState.INTEGRATION_DELETED) {
       this.log.warn('Integration was deleted! Skipping stream processing! Deleting the stream!')
       await this.repo.deleteStream(streamId)
