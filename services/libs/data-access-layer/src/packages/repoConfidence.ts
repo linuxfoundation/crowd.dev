@@ -34,7 +34,7 @@ export function packageRepoLinkClaimParams(claim: PackageRepoLinkClaim): {
 }
 
 // A competing GitHub repo demotes a non-GitHub link (see package_repo_confidence).
-// Correlated on the package and repo aliases the caller has in scope.
+// Only live links compete, so removing a GitHub link lifts the penalty on the others.
 export function competingGithubRepoExpr(packageIdExpr: string, repoIdExpr: string): string {
   return `EXISTS (
         SELECT 1
@@ -42,8 +42,25 @@ export function competingGithubRepoExpr(packageIdExpr: string, repoIdExpr: strin
           JOIN repos competing_repo ON competing_repo.id = competing.repo_id
          WHERE competing.package_id = ${packageIdExpr}
            AND competing.repo_id <> ${repoIdExpr}
+           AND competing.deleted_at IS NULL
            AND competing_repo.host = 'github'
       )`
+}
+
+// Tinybird versions package_repos by verified_at, so every write, deletes included, must move it
+// forward. clock_timestamp(), not NOW(), keeps a delete and a revive in one transaction ordered.
+export function nextPackageRepoVersion(alias: string): string {
+  return `GREATEST(clock_timestamp(), ${alias}.verified_at + interval '1 millisecond')`
+}
+
+// Hard deletes never reach Tinybird (ADR-0001): writers soft-delete package_repos through this.
+// `predicate` uses unqualified columns.
+export function softDeletePackageReposSql(predicate: string): string {
+  return `UPDATE package_repos
+      SET deleted_at  = NOW(),
+          verified_at = ${nextPackageRepoVersion('package_repos')}
+    WHERE deleted_at IS NULL
+      AND (${predicate})`
 }
 
 export type PackageRepoClaimExprs = {
@@ -72,22 +89,28 @@ export function claimFromRow(alias: string): PackageRepoClaimExprs {
 }
 
 // Keep-highest arbitrates between sources, not within one: a same-source write restates its
-// own row and always replaces, downgrades included (ADR-0020).
-export const KEEP_HIGHEST_CONFLICT_UPDATE = `source           = CASE WHEN EXCLUDED.confidence > package_repos.confidence
+// own row and always replaces, downgrades included (ADR-0020). A deleted row is replaced wholesale.
+export const KEEP_HIGHEST_CONFLICT_UPDATE = `source           = CASE WHEN package_repos.deleted_at IS NOT NULL
+                                   OR EXCLUDED.confidence > package_repos.confidence
                                  THEN EXCLUDED.source ELSE package_repos.source END,
-         signal           = CASE WHEN EXCLUDED.source = package_repos.source
+         signal           = CASE WHEN package_repos.deleted_at IS NOT NULL
+                                   OR EXCLUDED.source = package_repos.source
                                    OR EXCLUDED.confidence > package_repos.confidence
                                  THEN EXCLUDED.signal ELSE package_repos.signal END,
-         ownership_match  = CASE WHEN EXCLUDED.source = package_repos.source
+         ownership_match  = CASE WHEN package_repos.deleted_at IS NOT NULL
+                                   OR EXCLUDED.source = package_repos.source
                                    OR EXCLUDED.confidence > package_repos.confidence
                                  THEN EXCLUDED.ownership_match ELSE package_repos.ownership_match END,
-         provenance       = CASE WHEN EXCLUDED.source = package_repos.source
+         provenance       = CASE WHEN package_repos.deleted_at IS NOT NULL
+                                   OR EXCLUDED.source = package_repos.source
                                    OR EXCLUDED.confidence > package_repos.confidence
                                  THEN EXCLUDED.provenance ELSE package_repos.provenance END,
-         confidence       = CASE WHEN EXCLUDED.source = package_repos.source
+         confidence       = CASE WHEN package_repos.deleted_at IS NOT NULL
+                                   OR EXCLUDED.source = package_repos.source
                                  THEN EXCLUDED.confidence
                                  ELSE GREATEST(EXCLUDED.confidence, package_repos.confidence) END,
-         verified_at      = NOW()`
+         deleted_at       = NULL,
+         verified_at      = ${nextPackageRepoVersion('package_repos')}`
 
 // The only path that may produce a package_repos confidence value (V1788393601). The caller
 // must have the package and repo rows joined — ecosystem and repo state are read off them.

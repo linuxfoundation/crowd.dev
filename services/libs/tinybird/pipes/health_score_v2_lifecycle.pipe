@@ -208,7 +208,9 @@ SQL >
                 ) AS repoUrl,
                 max(rd.releaseDay) AS latestReleaseDay
             FROM repos r2
-            INNER JOIN packageRepos pr ON pr.repoId = r2.id
+            INNER JOIN
+                (SELECT packageId, repoId FROM packageRepos FINAL WHERE isNull (deletedAt)) pr
+                ON pr.repoId = r2.id
             INNER JOIN
                 (
                     SELECT DISTINCT packageId, toDate(publishedAt) AS releaseDay

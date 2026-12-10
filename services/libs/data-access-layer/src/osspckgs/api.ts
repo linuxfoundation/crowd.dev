@@ -340,6 +340,7 @@ export async function getPackageStatusCounts(
       FROM package_repos pr
       JOIN repos r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
+        AND pr.deleted_at IS NULL
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) r_sc ON true
@@ -521,6 +522,7 @@ export async function listPackagesForApi(
       FROM package_repos pr
       JOIN repos r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
+        AND pr.deleted_at IS NULL
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) r_sc ON true`
@@ -977,6 +979,7 @@ export async function listPackagesForScatter(
       FROM package_repos pr
       JOIN repos r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
+        AND pr.deleted_at IS NULL
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) r_sc ON true
@@ -1204,6 +1207,7 @@ export async function getReportingProtocolByPurl(
       SELECT pr2.repo_id
       FROM package_repos pr2
       WHERE pr2.package_id = p.id
+        AND pr2.deleted_at IS NULL
       ${bestRepoLinkOrderBy('pr2')}
       LIMIT 1
     ) pr ON true
@@ -1236,6 +1240,7 @@ export async function getReportingProtocolsByPurls(
       SELECT pr2.repo_id
       FROM package_repos pr2
       WHERE pr2.package_id = p.id
+        AND pr2.deleted_at IS NULL
       ${bestRepoLinkOrderBy('pr2')}
       LIMIT 1
     ) pr ON true

@@ -1,6 +1,7 @@
 import {
   KEEP_HIGHEST_CONFLICT_UPDATE,
   QueryExecutor,
+  nextPackageRepoVersion,
   packageRepoConfidenceCall,
   rescorePackageReposForPackages,
 } from '@crowd/data-access-layer'
@@ -209,11 +210,14 @@ export async function enrichRepos(qx: QueryExecutor): Promise<EnrichReposResult>
          LEFT JOIN repos r ON r.url = rc.repository_url
        ),
        del AS (
-         DELETE FROM package_repos pr
-         USING targets t
-         WHERE pr.package_id = t.package_id
-           AND pr.source = $(source)
-           AND pr.repo_id IS DISTINCT FROM t.repo_id
+         UPDATE package_repos pr
+            SET deleted_at  = NOW(),
+                verified_at = ${nextPackageRepoVersion('pr')}
+           FROM targets t
+          WHERE pr.package_id = t.package_id
+            AND pr.source = $(source)
+            AND pr.repo_id IS DISTINCT FROM t.repo_id
+            AND pr.deleted_at IS NULL
          RETURNING pr.package_id
        ),
        ins_audit AS (
@@ -231,7 +235,8 @@ export async function enrichRepos(qx: QueryExecutor): Promise<EnrichReposResult>
       `WITH old AS (
          SELECT pr.package_id, pr.repo_id, pr.source, pr.signal, pr.confidence
          FROM package_repos pr
-         WHERE pr.package_id IN (
+         WHERE pr.deleted_at IS NULL
+           AND pr.package_id IN (
            SELECT package_id FROM ${STAGING_SCHEMA}.repo_choice WHERE repository_url IS NOT NULL
          )
        ),

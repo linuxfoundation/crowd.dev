@@ -1,3 +1,4 @@
+import { softDeletePackageReposSql } from '../packages/repoConfidence'
 import { QueryExecutor } from '../queryExecutor'
 import { IDbRepoScorecardCheckUpsert, IDbRepoScorecardUpdate, IDbRepoUpsert } from './types'
 
@@ -49,8 +50,7 @@ export async function deleteMavenPackageRepoLinks(
 ): Promise<void> {
   if (packageIds.length === 0) return
   await qx.result(
-    `DELETE FROM package_repos
-     WHERE package_id = ANY($(packageIds)::bigint[]) AND source = 'declared'`,
+    softDeletePackageReposSql(`package_id = ANY($(packageIds)::bigint[]) AND source = 'declared'`),
     { packageIds },
   )
 }

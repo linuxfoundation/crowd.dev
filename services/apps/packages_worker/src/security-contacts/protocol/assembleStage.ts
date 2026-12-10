@@ -33,7 +33,7 @@ async function selectReposToAssemble(qx: QueryExecutor, limit: number): Promise<
     `WITH stale AS (
        SELECT DISTINCT r.id
        FROM repos r
-       JOIN package_repos pr ON pr.repo_id = r.id
+       JOIN package_repos pr ON pr.repo_id = r.id AND pr.deleted_at IS NULL
        JOIN packages p ON p.id = pr.package_id AND p.is_critical
        LEFT JOIN repo_reporting_protocols rp ON rp.repo_id = r.id
        WHERE rp.repo_id IS NULL

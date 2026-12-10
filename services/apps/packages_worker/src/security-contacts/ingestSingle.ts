@@ -47,12 +47,14 @@ async function findBestRepoForPurl(qx: QueryExecutor, purl: string): Promise<Sin
              FROM package_repos pr2
              JOIN packages p2 ON p2.id = pr2.package_id
              WHERE pr2.repo_id = r.id
+               AND pr2.deleted_at IS NULL
            ) AS packages
     FROM packages p
     JOIN LATERAL (
       SELECT pr.repo_id
       FROM package_repos pr
       WHERE pr.package_id = p.id
+        AND pr.deleted_at IS NULL
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) best ON true
