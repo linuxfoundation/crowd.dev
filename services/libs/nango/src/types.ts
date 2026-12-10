@@ -51,7 +51,6 @@ export const platformToNangoIntegration = (
   switch (platform) {
     case PlatformType.GERRIT:
       return NangoIntegration.GERRIT
-    case PlatformType.GITHUB:
     case PlatformType.GITHUB_NANGO:
       return NangoIntegration.GITHUB
     case PlatformType.JIRA:
