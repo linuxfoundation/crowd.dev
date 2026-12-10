@@ -10,6 +10,7 @@ export interface ISyncUnit {
   status: SyncUnitStatus
   nextRunAt: string
   lockedAt: string | null
+  claimRunId: string | null
   lastRunAt: string | null
   lastSuccessAt: string | null
   consecutiveFailures: number

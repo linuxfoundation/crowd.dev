@@ -12,6 +12,9 @@ import type {
 const MIN_INITIAL_DELAY_SECONDS = 10
 const MAX_INITIAL_DELAY_SECONDS = 900
 const CLAIM_LEASE_MINUTES = 5
+// A run's end writes only apply while it still holds the unit: a run that Temporal timed out but
+// whose activity kept going must not overwrite the run that claimed the unit after it.
+const HELD_BY_RUN = `"claimRunId" = $(runId)`
 
 export async function upsertSyncUnits(qx: QueryExecutor, units: SyncUnitUpsert[]): Promise<number> {
   if (units.length === 0) {
@@ -162,6 +165,20 @@ export async function rescheduleUnit(
   )
 }
 
+export async function deferClaimedRun(
+  qx: QueryExecutor,
+  id: string,
+  runId: string,
+  nextRunAt: Date,
+): Promise<number> {
+  return qx.result(
+    `UPDATE integration.sync_units
+     SET "nextRunAt" = $(nextRunAt), "lockedAt" = NULL, "updatedAt" = now()
+     WHERE id = $(id) AND ${HELD_BY_RUN}`,
+    { id, runId, nextRunAt },
+  )
+}
+
 // Keeps a still-running unit claimed so lockedAt stays set for the whole run. A NULL lockedAt
 // means the run already recorded its end after this claim, so its own nextRunAt is kept.
 export async function renewRunningUnitLease(qx: QueryExecutor, id: string): Promise<number> {
@@ -177,13 +194,19 @@ export async function renewRunningUnitLease(qx: QueryExecutor, id: string): Prom
 
 // A previous run's end write can clear the lock between this run's claim and its start, so
 // every run re-locks before reading its unit and stays locked until its own end write.
-export async function reassertUnitClaim(qx: QueryExecutor, id: string): Promise<boolean> {
+export async function reassertUnitClaim(
+  qx: QueryExecutor,
+  id: string,
+  runId: string,
+): Promise<boolean> {
   const row = await qx.selectOneOrNone(
     `UPDATE integration.sync_units
-     SET "lockedAt" = CASE WHEN status = 'active' THEN now() END, "updatedAt" = now()
+     SET "lockedAt" = CASE WHEN status = 'active' THEN now() END,
+         "claimRunId" = CASE WHEN status = 'active' THEN $(runId) ELSE "claimRunId" END,
+         "updatedAt" = now()
      WHERE id = $(id)
      RETURNING status = 'active' AS claimed`,
-    { id },
+    { id, runId },
   )
   return row?.claimed === true
 }
@@ -191,10 +214,11 @@ export async function reassertUnitClaim(qx: QueryExecutor, id: string): Promise<
 export async function recordRunSuccess(
   qx: QueryExecutor,
   id: string,
+  runId: string,
   data: ISyncRunSuccess,
   nextRunAt: Date,
-): Promise<void> {
-  await qx.result(
+): Promise<number> {
+  return qx.result(
     `UPDATE integration.sync_units
      SET watermark = $(watermark)::jsonb,
          "emittedCount" = $(emittedCount),
@@ -207,9 +231,10 @@ export async function recordRunSuccess(
          "lastRunComplete" = $(complete),
          "lockedAt" = NULL,
          "updatedAt" = now()
-     WHERE id = $(id)`,
+     WHERE id = $(id) AND ${HELD_BY_RUN}`,
     {
       id,
+      runId,
       watermark: JSON.stringify(data.watermark),
       emittedCount: data.emittedCount,
       complete: data.complete,
@@ -221,9 +246,10 @@ export async function recordRunSuccess(
 export async function recordRunFinished(
   qx: QueryExecutor,
   id: string,
+  runId: string,
   data: ISyncRunSuccess,
-): Promise<void> {
-  await qx.result(
+): Promise<number> {
+  return qx.result(
     `UPDATE integration.sync_units
      SET watermark = $(watermark)::jsonb,
          "emittedCount" = $(emittedCount),
@@ -236,9 +262,10 @@ export async function recordRunFinished(
          "lastRunComplete" = true,
          "lockedAt" = NULL,
          "updatedAt" = now()
-     WHERE id = $(id)`,
+     WHERE id = $(id) AND ${HELD_BY_RUN}`,
     {
       id,
+      runId,
       watermark: JSON.stringify(data.watermark),
       emittedCount: data.emittedCount,
     },
@@ -248,12 +275,13 @@ export async function recordRunFinished(
 export async function recordRunPartial(
   qx: QueryExecutor,
   id: string,
+  runId: string,
   progress: ISyncRunProgress,
   resumeAt: Date,
   errorClass: string,
   errorMessage: string | null,
-): Promise<void> {
-  await qx.result(
+): Promise<number> {
+  return qx.result(
     `UPDATE integration.sync_units
      SET watermark = $(watermark)::jsonb,
          "emittedCount" = $(emittedCount),
@@ -264,9 +292,10 @@ export async function recordRunPartial(
          "lastRunComplete" = false,
          "lockedAt" = NULL,
          "updatedAt" = now()
-     WHERE id = $(id)`,
+     WHERE id = $(id) AND ${HELD_BY_RUN}`,
     {
       id,
+      runId,
       watermark: JSON.stringify(progress.watermark),
       emittedCount: progress.emittedCount,
       resumeAt,
@@ -279,11 +308,12 @@ export async function recordRunPartial(
 export async function parkUnit(
   qx: QueryExecutor,
   id: string,
+  runId: string,
   resumeAt: Date,
   errorClass: string,
   errorMessage: string | null,
-): Promise<void> {
-  await qx.result(
+): Promise<number> {
+  return qx.result(
     `UPDATE integration.sync_units
      SET "nextRunAt" = $(resumeAt),
          "lastRunAt" = now(),
@@ -292,21 +322,22 @@ export async function parkUnit(
          "lastRunComplete" = false,
          "lockedAt" = NULL,
          "updatedAt" = now()
-     WHERE id = $(id)`,
-    { id, resumeAt, errorClass, errorMessage: truncateErrorMessage(errorMessage) },
+     WHERE id = $(id) AND ${HELD_BY_RUN}`,
+    { id, runId, resumeAt, errorClass, errorMessage: truncateErrorMessage(errorMessage) },
   )
 }
 
 export async function recordRunFailure(
   qx: QueryExecutor,
   id: string,
+  runId: string,
   errorClass: string,
   errorMessage: string | null,
   deadLetterAfter: number | null,
   nextRunAt: Date,
   watermark: Record<string, unknown> | null = null,
-): Promise<void> {
-  await qx.result(
+): Promise<number> {
+  return qx.result(
     `UPDATE integration.sync_units
      SET "consecutiveFailures" = "consecutiveFailures" + 1,
          watermark = COALESCE($(watermark)::jsonb, watermark),
@@ -321,9 +352,10 @@ export async function recordRunFailure(
                         AND "consecutiveFailures" + 1 >= $(deadLetterAfter)
                        THEN 'dead_letter' ELSE status END,
          "updatedAt" = now()
-     WHERE id = $(id)`,
+     WHERE id = $(id) AND ${HELD_BY_RUN}`,
     {
       id,
+      runId,
       errorClass,
       errorMessage: truncateErrorMessage(errorMessage),
       deadLetterAfter,
@@ -333,9 +365,11 @@ export async function recordRunFailure(
   )
 }
 
+// A NULL claim is a run claimed before claimRunId existed, which only matters during the deploy.
 export async function recordRunTimeout(
   qx: QueryExecutor,
   id: string,
+  runId: string,
   errorMessage: string,
   attemptStartedAt: Date,
 ): Promise<number> {
@@ -348,8 +382,9 @@ export async function recordRunTimeout(
          "lastRunAt" = now(),
          "updatedAt" = now()
      WHERE id = $(id)
-       AND ("lastRunAt" IS NULL OR "lastRunAt" < $(attemptStartedAt))`,
-    { id, errorMessage: truncateErrorMessage(errorMessage), attemptStartedAt },
+       AND ("lastRunAt" IS NULL OR "lastRunAt" < $(attemptStartedAt))
+       AND ("claimRunId" IS NULL OR ${HELD_BY_RUN})`,
+    { id, runId, errorMessage: truncateErrorMessage(errorMessage), attemptStartedAt },
   )
 }
 

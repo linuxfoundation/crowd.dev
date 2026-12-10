@@ -22,11 +22,14 @@ import {
   listSyncUnitChannelNamesByErrorClass,
   listSyncUnitChannelsForIntegration,
   alignSyncUnitChannelName,
+  deferClaimedRun,
   lockSyncUnitChannel,
   mergeSyncUnitWatermark,
+  parkUnit,
   reassertUnitClaim,
   recordRunFailure,
   recordRunFinished,
+  recordRunPartial,
   recordRunSuccess,
   recordRunTimeout,
   renewRunningUnitLease,
@@ -39,6 +42,8 @@ import {
 } from './syncUnits'
 
 const test = withQx(base)
+
+const RUN_ID = 'run-1'
 
 async function createIntegration(
   qx: QueryExecutor,
@@ -72,15 +77,16 @@ async function createSyncUnit(
     watermark?: Record<string, unknown> | null
     platform?: string
     lockedAt?: string
+    claimRunId?: string
   },
 ): Promise<string> {
   const id = generateUUIDv1()
   await qx.result(
     `
     INSERT INTO integration.sync_units
-      (id, "integrationId", platform, "channelId", "channelName", "syncName", status, "emitEnabled", watermark, "lockedAt")
+      (id, "integrationId", platform, "channelId", "channelName", "syncName", status, "emitEnabled", watermark, "lockedAt", "claimRunId")
     VALUES
-      ($(id), $(integrationId), $(platform), $(channelId), $(channelName), $(syncName), $(status), $(emitEnabled), $(watermark)::jsonb, $(lockedAt)::timestamptz)
+      ($(id), $(integrationId), $(platform), $(channelId), $(channelName), $(syncName), $(status), $(emitEnabled), $(watermark)::jsonb, $(lockedAt)::timestamptz, $(claimRunId))
     `,
     {
       id,
@@ -93,6 +99,7 @@ async function createSyncUnit(
       emitEnabled: overrides.emitEnabled ?? false,
       watermark: overrides.watermark === undefined ? null : JSON.stringify(overrides.watermark),
       lockedAt: overrides.lockedAt ?? null,
+      claimRunId: overrides.claimRunId ?? null,
     },
   )
   return id
@@ -624,6 +631,14 @@ async function setClaimState(
   )
 }
 
+async function claimRunIdOf(qx: QueryExecutor, id: string): Promise<string | null> {
+  const row: { claimRunId: string | null } = await qx.selectOne(
+    `SELECT "claimRunId" FROM integration.sync_units WHERE id = $(id)`,
+    { id },
+  )
+  return row.claimRunId
+}
+
 async function readClaimState(
   qx: QueryExecutor,
   id: string,
@@ -680,6 +695,7 @@ describe('rescheduleUnit', () => {
         channelName: 'repo',
         syncName: 'issues',
         watermark: { cursor: 'before' },
+        claimRunId: RUN_ID,
       })
       await setClaimState(qx, id, { lockedAgo: '6 minutes', nextRunAgo: '1 minute' })
       expect((await claimDueUnits(qx, 100)).find((unit) => unit.id === id)?.leaseLapsed).toBe(true)
@@ -687,6 +703,7 @@ describe('rescheduleUnit', () => {
         await recordRunSuccess(
           qx,
           id,
+          RUN_ID,
           { watermark: { cursor: 'after' }, emittedCount: 3, complete: true },
           CADENCE_RUN_AT,
         )
@@ -824,9 +841,10 @@ describe('reassertUnitClaim', () => {
     const id = await createSyncUnit(qx, integrationId, { channelName: 'repo', syncName: 'issues' })
     await setClaimState(qx, id, { lockedAgo: null, nextRunAgo: '1 minute' })
 
-    expect(await reassertUnitClaim(qx, id)).toBe(true)
+    expect(await reassertUnitClaim(qx, id, RUN_ID)).toBe(true)
 
     expect((await readClaimState(qx, id)).lockedAgoSeconds).toBeLessThan(5)
+    expect(await claimRunIdOf(qx, id)).toBe(RUN_ID)
     expect((await claimDueUnits(qx, 100)).map((u) => u.id)).not.toContain(id)
   })
 
@@ -838,8 +856,103 @@ describe('reassertUnitClaim', () => {
     await setClaimState(qx, id, { lockedAgo: '10 seconds', nextRunAgo: '1 minute' })
     await qx.result(`UPDATE integration.sync_units SET status = 'paused' WHERE id = $(id)`, { id })
 
-    expect(await reassertUnitClaim(qx, id)).toBe(false)
+    expect(await reassertUnitClaim(qx, id, RUN_ID)).toBe(false)
     expect((await readClaimState(qx, id)).lockedAgoSeconds).toBeNull()
+    expect(await claimRunIdOf(qx, id)).toBeNull()
+  })
+})
+
+describe('run-end writes', () => {
+  const STALE_RUN_ID = 'run-stale'
+  const NEXT_RUN_AT = new Date(Date.now() + 3_600_000)
+  const RESULT = { watermark: { cursor: 'stale' }, emittedCount: 3, complete: true }
+
+  async function claimedByNewerRun(qx: QueryExecutor): Promise<string> {
+    const integrationId = await createIntegration(qx)
+    const id = await createSyncUnit(qx, integrationId, {
+      channelName: 'repo',
+      syncName: 'issues',
+      watermark: { cursor: 'newer' },
+    })
+    await reassertUnitClaim(qx, id, STALE_RUN_ID)
+    await reassertUnitClaim(qx, id, RUN_ID)
+    return id
+  }
+
+  async function readEndState(qx: QueryExecutor, id: string) {
+    return qx.selectOne(
+      `SELECT status, watermark, "nextRunAt", "lockedAt" IS NOT NULL AS locked, "consecutiveFailures",
+              "lastErrorClass", "lastRunAt"
+       FROM integration.sync_units WHERE id = $(id)`,
+      { id },
+    )
+  }
+
+  const writes: [string, (qx: QueryExecutor, id: string, runId: string) => Promise<number>][] = [
+    ['recordRunSuccess', (qx, id, runId) => recordRunSuccess(qx, id, runId, RESULT, NEXT_RUN_AT)],
+    ['recordRunFinished', (qx, id, runId) => recordRunFinished(qx, id, runId, RESULT)],
+    [
+      'recordRunPartial',
+      (qx, id, runId) =>
+        recordRunPartial(qx, id, runId, RESULT, NEXT_RUN_AT, 'provider.rate_limit', null),
+    ],
+    [
+      'parkUnit',
+      (qx, id, runId) => parkUnit(qx, id, runId, NEXT_RUN_AT, 'provider.unavailable', null),
+    ],
+    [
+      'recordRunFailure',
+      (qx, id, runId) =>
+        recordRunFailure(
+          qx,
+          id,
+          runId,
+          'provider.auth',
+          'rejected',
+          1,
+          NEXT_RUN_AT,
+          RESULT.watermark,
+        ),
+    ],
+    ['deferClaimedRun', (qx, id, runId) => deferClaimedRun(qx, id, runId, NEXT_RUN_AT)],
+  ]
+
+  test.for(writes)(
+    '%s from a run whose unit a newer run claimed writes nothing',
+    async ([, write], { qx }) => {
+      const id = await claimedByNewerRun(qx)
+      const before = await readEndState(qx, id)
+
+      expect(await write(qx, id, STALE_RUN_ID)).toBe(0)
+
+      expect(await readEndState(qx, id)).toEqual(before)
+      expect(await claimRunIdOf(qx, id)).toBe(RUN_ID)
+    },
+  )
+
+  test.for(writes)('%s from the run holding the claim releases it', async ([, write], { qx }) => {
+    const id = await claimedByNewerRun(qx)
+
+    expect(await write(qx, id, RUN_ID)).toBe(1)
+
+    expect((await readEndState(qx, id)).locked).toBe(false)
+  })
+
+  test('a timeout of a run whose unit a newer run claimed records nothing', async ({ qx }) => {
+    const id = await claimedByNewerRun(qx)
+    const before = await readEndState(qx, id)
+
+    expect(
+      await recordRunTimeout(
+        qx,
+        id,
+        STALE_RUN_ID,
+        'sync run timed out (HEARTBEAT)',
+        new Date(Date.now() - 60_000),
+      ),
+    ).toBe(0)
+
+    expect(await readEndState(qx, id)).toEqual(before)
   })
 })
 
@@ -946,10 +1059,12 @@ describe('sync unit lifecycle', () => {
     expect(await statusOf(untouched)).toBe('decommissioned')
 
     await qx.result(
-      `UPDATE integration.sync_units SET "consecutiveFailures" = 4, "lockedAt" = now() WHERE id = $(id)`,
-      { id: untouched },
+      `UPDATE integration.sync_units
+       SET "consecutiveFailures" = 4, "lockedAt" = now(), "claimRunId" = $(runId)
+       WHERE id = $(id)`,
+      { id: untouched, runId: RUN_ID },
     )
-    await recordRunFailure(qx, untouched, 'provider.auth', null, 5, new Date())
+    await recordRunFailure(qx, untouched, RUN_ID, 'provider.auth', null, 5, new Date())
     expect(
       await qx.selectOne(`SELECT status, "lockedAt" FROM integration.sync_units WHERE id = $(id)`, {
         id: untouched,
@@ -1106,7 +1221,9 @@ describe('recordRunTimeout', () => {
       nextRunAt: NEXT_RUN_AT,
     })
 
-    expect(await recordRunTimeout(qx, id, 'sync run timed out (HEARTBEAT)', minutesAgo(10))).toBe(1)
+    expect(
+      await recordRunTimeout(qx, id, RUN_ID, 'sync run timed out (HEARTBEAT)', minutesAgo(10)),
+    ).toBe(1)
 
     const run = await readRun(qx, id)
     expect(new Date(run.lockedAt).toISOString()).toBe(LOCKED_AT)
@@ -1133,7 +1250,9 @@ describe('recordRunTimeout', () => {
     })
     const before = await readRun(qx, id)
 
-    expect(await recordRunTimeout(qx, id, 'sync run timed out (HEARTBEAT)', minutesAgo(10))).toBe(0)
+    expect(
+      await recordRunTimeout(qx, id, RUN_ID, 'sync run timed out (HEARTBEAT)', minutesAgo(10)),
+    ).toBe(0)
 
     expect(await readRun(qx, id)).toEqual(before)
   })
@@ -1150,7 +1269,7 @@ describe('recordRunTimeout', () => {
       nextRunAt: NEXT_RUN_AT,
     })
 
-    await recordRunTimeout(qx, id, 'sync run timed out (START_TO_CLOSE)', minutesAgo(10))
+    await recordRunTimeout(qx, id, RUN_ID, 'sync run timed out (START_TO_CLOSE)', minutesAgo(10))
 
     expect((await readRun(qx, id)).status).toBe('active')
   })
@@ -1169,6 +1288,7 @@ describe('recordRunFinished', () => {
       status,
       watermark: { cursor: 'before' },
       lockedAt: LOCKED_AT,
+      claimRunId: RUN_ID,
     })
     await qx.result(
       `UPDATE integration.sync_units
@@ -1197,7 +1317,7 @@ describe('recordRunFinished', () => {
   }) => {
     const id = await createRunningUnit(qx, 'active')
 
-    await recordRunFinished(qx, id, {
+    await recordRunFinished(qx, id, RUN_ID, {
       watermark: { cursor: 'after' },
       emittedCount: 7,
       complete: true,
@@ -1222,7 +1342,7 @@ describe('recordRunFinished', () => {
   test('leaves a decommissioned unit decommissioned', async ({ qx }) => {
     const id = await createRunningUnit(qx, 'decommissioned')
 
-    await recordRunFinished(qx, id, {
+    await recordRunFinished(qx, id, RUN_ID, {
       watermark: { cursor: 'after' },
       emittedCount: 7,
       complete: true,

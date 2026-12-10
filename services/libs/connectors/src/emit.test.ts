@@ -25,6 +25,7 @@ const UNIT: ISyncUnit = {
   status: 'active',
   nextRunAt: new Date().toISOString(),
   lockedAt: null,
+  claimRunId: null,
   lastRunAt: null,
   lastSuccessAt: null,
   consecutiveFailures: 0,
