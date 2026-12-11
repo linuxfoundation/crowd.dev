@@ -174,7 +174,7 @@ export async function executeSync(unitId: string): Promise<void> {
     ...fields,
   })
 
-  log.debug(
+  log.info(
     {
       event: 'sync_run_started',
       consecutiveFailures: unit.consecutiveFailures,
