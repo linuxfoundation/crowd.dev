@@ -57,7 +57,7 @@ import {
 } from './missingProjectCreation'
 import type { CreationSettings } from './missingProjectCreation'
 import { loadAdoptionFacts, planNonLfAdoptions, readNonLfAdoptionMode } from './nonLfAdoption'
-import type { PccProjectWithNonLfCandidates } from './nonLfAdoption'
+import type { AdoptionPlan, PccProjectWithNonLfCandidates } from './nonLfAdoption'
 import {
   addParents,
   applyParentMetadata,
@@ -367,7 +367,7 @@ export class PccProjectConsumer {
         await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
         await this.syncInsightsLfFlag(job)
-        await this.reportNonLfAdoptions(job, projectsWithNonLfCandidates, cdpSegments)
+        await this.reportNonLfAdoptions(job, projectsWithNonLfCandidates)
       } else {
         await this.metadataStore.markCompleted(job.id, {
           transformedCount: upsertedCount,
@@ -381,7 +381,7 @@ export class PccProjectConsumer {
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.syncContributionVisibility(job)
         await this.syncInsightsLfFlag(job)
-        await this.reportNonLfAdoptions(job, projectsWithNonLfCandidates, cdpSegments)
+        await this.reportNonLfAdoptions(job, projectsWithNonLfCandidates)
         await this.resolveCreationFailuresOfProjectsInCdp(job, [
           ...syncedPccProjectIds,
           ...createdPccProjectIds,
@@ -416,13 +416,19 @@ export class PccProjectConsumer {
   private async reportNonLfAdoptions(
     job: SnowflakeExportJob,
     projects: PccProjectWithNonLfCandidates[],
-    cdpSegments: CdpSegmentIndex,
   ): Promise<void> {
     if (this.nonLfAdoptionMode === 'off') return
 
     try {
-      const facts = await loadAdoptionFacts(pgpQx(this.db), projects)
-      const plans = planNonLfAdoptions(projects, cdpSegments, facts)
+      let plans: AdoptionPlan[] = []
+      if (projects.length > 0) {
+        const qx = pgpQx(this.db)
+        const [cdpSegments, facts] = await Promise.all([
+          loadCdpSegmentIndex(qx),
+          loadAdoptionFacts(qx, projects),
+        ])
+        plans = planNonLfAdoptions(projects, cdpSegments, facts)
+      }
 
       const skippedByReason: Record<string, number> = {}
       for (const plan of plans) {

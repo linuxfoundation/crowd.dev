@@ -46,6 +46,7 @@ export type AdoptionSkipReason =
   | 'CANDIDATE_OF_SEVERAL_PCC_PROJECTS'
   | 'NEEDS_A_NEW_GROUP'
   | 'PARENT_MISSING_IN_CDP'
+  | 'PARENT_UNDER_ANOTHER_GROUP'
   | 'PARENT_AMBIGUOUS_IN_CDP'
   | 'PROJECT_HAS_OTHER_SUBPROJECTS'
   | 'PROJECT_IS_LF_OR_LINKED'
@@ -163,12 +164,14 @@ export function planNonLfAdoption(
   }
 
   if (target.project.pccProjectId !== pccProjectId) {
-    const projects = findLinkedSegments(
+    const linkedProjects = findLinkedSegments(
       index,
       SegmentType.PROJECT,
       target.project.pccProjectId,
-    ).filter((segment) => segment.parentId === group.id)
-    if (projects.length === 0) return skip('PARENT_MISSING_IN_CDP')
+    )
+    if (linkedProjects.length === 0) return skip('PARENT_MISSING_IN_CDP')
+    const projects = linkedProjects.filter((segment) => segment.parentId === group.id)
+    if (projects.length === 0) return skip('PARENT_UNDER_ANOTHER_GROUP')
     if (projects.length > 1) return skip('PARENT_AMBIGUOUS_IN_CDP')
     return { ...adoption, project: describeSegment(projects[0]), adoptedProject: null }
   }
@@ -197,29 +200,24 @@ export function planNonLfAdoptions(
   index: CdpSegmentIndex,
   facts: AdoptionFacts,
 ): AdoptionPlan[] {
-  const plans = projects.map((project) => planNonLfAdoption(project, index, facts))
-
-  const adoptionsBySubprojectId = new Map<string, number>()
-  for (const plan of plans) {
-    if (plan.action === 'ADOPT') {
-      adoptionsBySubprojectId.set(
-        plan.subproject.id,
-        (adoptionsBySubprojectId.get(plan.subproject.id) ?? 0) + 1,
-      )
-    }
+  const claimsByCandidateId = new Map<string, number>()
+  for (const candidate of projects.flatMap((project) => project.candidates)) {
+    claimsByCandidateId.set(candidate.id, (claimsByCandidateId.get(candidate.id) ?? 0) + 1)
   }
 
-  return plans.map((plan) =>
-    plan.action === 'ADOPT' && (adoptionsBySubprojectId.get(plan.subproject.id) ?? 0) > 1
-      ? {
-          action: 'SKIP',
-          reason: 'CANDIDATE_OF_SEVERAL_PCC_PROJECTS',
-          pccProjectId: plan.pccProjectId,
-          pccSlug: plan.pccSlug,
-          pccName: plan.pccName,
-        }
-      : plan,
-  )
+  return projects.map((project) => {
+    const plan = planNonLfAdoption(project, index, facts)
+    if (plan.action === 'SKIP' || (claimsByCandidateId.get(plan.subproject.id) ?? 0) <= 1) {
+      return plan
+    }
+    return {
+      action: 'SKIP',
+      reason: 'CANDIDATE_OF_SEVERAL_PCC_PROJECTS',
+      pccProjectId: plan.pccProjectId,
+      pccSlug: plan.pccSlug,
+      pccName: plan.pccName,
+    }
+  })
 }
 
 export async function loadAdoptionFacts(

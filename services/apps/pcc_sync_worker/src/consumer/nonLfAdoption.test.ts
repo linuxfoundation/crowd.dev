@@ -271,6 +271,23 @@ describe('planNonLfAdoption', () => {
       'PARENT_MISSING_IN_CDP',
     ],
     [
+      'the PCC project above it sits under another group in CDP',
+      () => {
+        const leaf = { pccProjectId: 'pcc-velero', name: 'Velero', slug: 'velero' }
+        const reactNode = { pccProjectId: 'pcc-react', name: 'React', slug: 'react' }
+        return plan(
+          velero({
+            creationTarget: {
+              group: { pccProjectId: 'pcc-cncf', name: CNCF.name, slug: 'cncf' },
+              project: reactNode,
+              subprojects: [reactNode, leaf],
+            },
+          }),
+        )
+      },
+      'PARENT_UNDER_ANOTHER_GROUP',
+    ],
+    [
       'another sub-project already carries the PCC id',
       () =>
         plan(velero(), facts(), [
@@ -388,9 +405,31 @@ describe('planNonLfAdoptions', () => {
   const index = buildCdpSegmentIndex(SEGMENTS)
 
   it('plans each PCC project', () => {
-    expect(
-      planNonLfAdoptions([velero(), velero({ status: SegmentStatus.FORMATION })], index, facts()),
-    ).toMatchObject([{ action: 'ADOPT' }, { action: 'SKIP', reason: 'NOT_ACTIVE_IN_PCC' }])
+    const unrelated = velero({
+      pccProjectId: 'pcc-osquery',
+      pccSlug: 'osquery',
+      name: 'osquery',
+      status: SegmentStatus.FORMATION,
+      candidates: [{ ...velero().candidates[0], id: 'subproject-osquery' }],
+    })
+
+    expect(planNonLfAdoptions([velero(), unrelated], index, facts())).toMatchObject([
+      { action: 'ADOPT' },
+      { action: 'SKIP', reason: 'NOT_ACTIVE_IN_PCC' },
+    ])
+  })
+
+  it('leaves a project as it is when a PCC project that is not active also matches it', () => {
+    const inFormation = velero({
+      pccProjectId: 'pcc-velero-2',
+      pccSlug: 'velero-2',
+      status: SegmentStatus.FORMATION,
+    })
+
+    expect(planNonLfAdoptions([velero(), inFormation], index, facts())).toMatchObject([
+      { action: 'SKIP', reason: 'CANDIDATE_OF_SEVERAL_PCC_PROJECTS', pccProjectId: 'pcc-velero' },
+      { action: 'SKIP', reason: 'NOT_ACTIVE_IN_PCC', pccProjectId: 'pcc-velero-2' },
+    ])
   })
 
   it('leaves a project as it is when several PCC projects would adopt it', () => {
