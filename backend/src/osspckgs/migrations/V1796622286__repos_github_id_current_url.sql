@@ -1,0 +1,3 @@
+ALTER TABLE repos
+    ADD COLUMN IF NOT EXISTS github_id BIGINT,
+    ADD COLUMN IF NOT EXISTS current_url TEXT;

@@ -13,6 +13,8 @@ export async function bulkUpdateEnrichedRepos(
     `WITH v AS (
       SELECT
         j->>'url'                                             AS url,
+        j->>'githubId'                                        AS github_id,
+        j->>'currentUrl'                                      AS current_url,
         j->>'description'                                     AS description,
         j->>'primaryLanguage'                                 AS primary_language,
         ARRAY(SELECT jsonb_array_elements_text(j->'topics')) AS topics,
@@ -44,6 +46,8 @@ export async function bulkUpdateEnrichedRepos(
     updated AS (
       UPDATE repos AS r
       SET
+        github_id        = v.github_id::bigint,
+        current_url      = v.current_url,
         description      = v.description,
         primary_language = v.primary_language,
         topics           = v.topics,

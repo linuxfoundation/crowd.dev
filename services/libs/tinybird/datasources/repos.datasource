@@ -37,6 +37,8 @@ DESCRIPTION >
     - `collaborationTier` is the collaboration tier: responsive | mixed | unresponsive | unknown | inactive (NULL until the scoring pass reaches the repo).
     - `updatedAt` is the row-level audit timestamp used as the Tinybird watermark for sync.
     - `deletedAt` is set when Postgres soft-deletes the repo; NULL means live. No writer sets it yet. Deleting a repo also soft-deletes its `packageRepos` links, so pipes that skip deleted links skip it too (see ADR-0041).
+    - `githubId` is GitHub's numeric repository id (`databaseId`). It survives renames and transfers, so rows with the same `githubId` are the same repo. NULL until the GitHub enricher runs, and for non-GitHub repos.
+    - `currentUrl` is the canonical repository URL GitHub reports now, after any rename or transfer, in the same form as `url`. `url` stays the URL the package declared. NULL until the GitHub enricher runs.
 
 SCHEMA >
     `id` UInt64 `json:$.record.id`,
@@ -73,7 +75,9 @@ SCHEMA >
     `collaborationScore` Nullable(Int32) `json:$.record.collaboration_score`,
     `collaborationTier` Nullable(String) `json:$.record.collaboration_tier`,
     `updatedAt` DateTime64(3) `json:$.record.updated_at`,
-    `deletedAt` Nullable(DateTime64(3)) `json:$.record.deleted_at`
+    `deletedAt` Nullable(DateTime64(3)) `json:$.record.deleted_at`,
+    `githubId` Nullable(UInt64) `json:$.record.github_id`,
+    `currentUrl` Nullable(String) `json:$.record.current_url`
 
 ENGINE ReplacingMergeTree
 ENGINE_PARTITION_KEY toYear(createdAt)

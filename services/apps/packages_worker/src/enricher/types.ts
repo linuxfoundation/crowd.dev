@@ -5,6 +5,8 @@ export interface LightRepoResult {
   host: 'github'
   owner: string
   name: string
+  githubId: number | null
+  currentUrl: string | null
   description: string | null
   primaryLanguage: string | null
   topics: string[]

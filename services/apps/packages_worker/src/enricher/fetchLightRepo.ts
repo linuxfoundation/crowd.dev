@@ -1,5 +1,6 @@
 import { getServiceChildLogger } from '@crowd/logging'
 
+import { canonicalizeRepoUrl } from '../utils/canonicalizeRepoUrl'
 import { FetchError, LightRepoResult } from './types'
 import {
   RepoTrees,
@@ -16,6 +17,8 @@ const REPO_QUERY = `
   query($owner: String!, $name: String!) {
     rateLimit { limit cost remaining resetAt }
     repository(owner: $owner, name: $name) {
+      databaseId
+      url
       description
       primaryLanguage { name }
       repositoryTopics(first: 25) { nodes { topic { name } } }
@@ -154,6 +157,8 @@ interface RepoGraphqlResponse {
   data?: {
     rateLimit: { limit: number; cost: number; remaining: number; resetAt: string }
     repository: {
+      databaseId: number | null
+      url: string
       description: string | null
       primaryLanguage: { name: string } | null
       repositoryTopics: { nodes: Array<{ topic: { name: string } }> }
@@ -250,6 +255,8 @@ export async function fetchLightRepo(
     host: 'github',
     owner,
     name,
+    githubId: repo.databaseId ?? null,
+    currentUrl: canonicalizeRepoUrl(repo.url)?.url ?? null,
     description: repo.description ?? null,
     primaryLanguage: repo.primaryLanguage?.name ?? null,
     topics: (repo.repositoryTopics?.nodes ?? []).map(
