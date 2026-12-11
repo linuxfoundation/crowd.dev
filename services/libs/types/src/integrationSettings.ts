@@ -1,7 +1,5 @@
 import { PlatformType } from './enums/platforms'
 
-// ── GitHub ──
-
 export interface IGithubRepo {
   url: string
   name: string
