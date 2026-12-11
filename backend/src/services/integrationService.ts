@@ -2627,9 +2627,7 @@ export default class IntegrationService {
 
   async getIntegrationMappedRepos(segmentId: string) {
     const qx = SequelizeRepository.getQueryExecutor(this.options)
-    const githubPlatforms = [PlatformType.GITHUB]
-
-    const hasRepos = await hasMappedRepos(qx, segmentId, githubPlatforms)
+    const hasRepos = await hasMappedRepos(qx, segmentId, PlatformType.GITHUB)
 
     if (!hasRepos) {
       return null
@@ -2639,7 +2637,7 @@ export default class IntegrationService {
       getMappedRepos(qx, segmentId, PlatformType.GITHUB),
       getMappedRepos(qx, segmentId, PlatformType.GITLAB),
     ])
-    const projects = await getMappedAllWithSegmentName(qx, segmentId, githubPlatforms)
+    const projects = await getMappedAllWithSegmentName(qx, segmentId, PlatformType.GITHUB)
 
     return {
       projects,

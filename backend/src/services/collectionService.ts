@@ -806,7 +806,7 @@ export class CollectionService extends LoggerBase {
       ]
 
       // Check for mapped repositories and add GitHub if there are any
-      const hasGithubMappedRepos = await hasMappedRepos(qx, segmentId, [PlatformType.GITHUB])
+      const hasGithubMappedRepos = await hasMappedRepos(qx, segmentId, PlatformType.GITHUB)
       if (hasGithubMappedRepos && !platforms.includes(PlatformType.GITHUB)) {
         platforms.push(PlatformType.GITHUB)
       }

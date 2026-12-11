@@ -553,12 +553,8 @@ export async function getRepoUrlsMappedToOtherSegments(
 export async function hasMappedRepos(
   qx: QueryExecutor,
   segmentId: string,
-  platforms: PlatformType[],
+  platform: PlatformType,
 ): Promise<boolean> {
-  if (platforms.length === 0) {
-    return false
-  }
-
   const result = await qx.selectOneOrNone(
     `
       SELECT EXISTS (
@@ -569,12 +565,12 @@ export async function hasMappedRepos(
           AND r."deletedAt" IS NULL
           AND (
             i.id IS NULL
-            OR (i.platform = ANY($(platforms)::text[]) AND i."segmentId" <> $(segmentId))
+            OR (i.platform = $(platform) AND i."segmentId" <> $(segmentId))
           )
         LIMIT 1
       ) as has_repos
     `,
-    { segmentId, platforms },
+    { segmentId, platform },
   )
 
   return result?.has_repos ?? false
@@ -583,12 +579,8 @@ export async function hasMappedRepos(
 export async function getMappedWithSegmentName(
   qx: QueryExecutor,
   segmentId: string,
-  platforms: PlatformType[],
+  platform: PlatformType,
 ): Promise<string | null> {
-  if (platforms.length === 0) {
-    return null
-  }
-
   const result = await qx.selectOneOrNone(
     `
       SELECT s.name as segment_name
@@ -599,11 +591,11 @@ export async function getMappedWithSegmentName(
         AND r."deletedAt" IS NULL
         AND (
           i.id IS NULL
-          OR (i.platform = ANY($(platforms)::text[]) AND i."segmentId" <> $(segmentId))
+          OR (i.platform = $(platform) AND i."segmentId" <> $(segmentId))
         )
       LIMIT 1
     `,
-    { segmentId, platforms },
+    { segmentId, platform },
   )
 
   return result?.segment_name ?? null
@@ -612,12 +604,8 @@ export async function getMappedWithSegmentName(
 export async function getMappedAllWithSegmentName(
   qx: QueryExecutor,
   segmentId: string,
-  platforms: PlatformType[],
+  platform: PlatformType,
 ): Promise<{ segmentName: string; url: string }[]> {
-  if (platforms.length === 0) {
-    return []
-  }
-
   const results = await qx.select(
     `
       SELECT DISTINCT s.name as segment_name, r.url
@@ -628,10 +616,10 @@ export async function getMappedAllWithSegmentName(
         AND r."deletedAt" IS NULL
         AND (
           i.id IS NULL
-          OR (i.platform = ANY($(platforms)::text[]) AND i."segmentId" <> $(segmentId))
+          OR (i.platform = $(platform) AND i."segmentId" <> $(segmentId))
         )
     `,
-    { segmentId, platforms },
+    { segmentId, platform },
   )
 
   return results
