@@ -26,7 +26,6 @@ const SYSTEM_VERIFIERS = new Set<string>([
   'slack',
   'discord',
   'github',
-  'github-nango',
   'twitter',
   'reddit',
   'hackernews',
