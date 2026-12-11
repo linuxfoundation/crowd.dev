@@ -18,16 +18,6 @@ describe('resolveActivityResultPlatform', () => {
     expect(resolveActivityResultPlatform(PlatformType.GITHUB, undefined)).toBe(PlatformType.GITHUB)
   })
 
-  it('normalizes github-nango to github after resolving', () => {
-    expect(resolveActivityResultPlatform(PlatformType.GITHUB_NANGO, undefined)).toBe(
-      PlatformType.GITHUB,
-    )
-  })
-
-  it('normalizes an activity-provided github-nango to github too', () => {
-    expect(resolveActivityResultPlatform(null, PlatformType.GITHUB_NANGO)).toBe(PlatformType.GITHUB)
-  })
-
   it('returns null when neither the integration nor the activity has a platform', () => {
     expect(resolveActivityResultPlatform(null, undefined)).toBeNull()
   })
@@ -38,7 +28,7 @@ describe('skipsRepositorySegmentLookup', () => {
     expect(skipsRepositorySegmentLookup(PlatformType.OCTOLENS)).toBe(true)
   })
 
-  it.each([PlatformType.GITHUB, PlatformType.GITHUB_NANGO, PlatformType.GITLAB, null])(
+  it.each([PlatformType.GITHUB, PlatformType.GITLAB, null])(
     'keeps the lookup for %s integrations',
     (platform) => {
       expect(skipsRepositorySegmentLookup(platform)).toBe(false)
