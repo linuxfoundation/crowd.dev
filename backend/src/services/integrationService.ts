@@ -210,7 +210,7 @@ export default class IntegrationService {
       const { platform } = data
 
       // Skip for GITHUB: repos are stripped from settings and aren't available at create time.
-      // githubNangoConnect calls updateInsightsProject after mapGithubRepos populates public.repositories.
+      // githubConnect calls updateInsightsProject after mapGithubRepos populates public.repositories.
       if (platform !== PlatformType.GITHUB) {
         await this.updateInsightsProject({
           insightsProjectId,
@@ -334,7 +334,7 @@ export default class IntegrationService {
     // don't hold the DB connection idle long enough to trigger a connection timeout.
     const gitlabWebhookRemovals: Array<{ token: string; projectIds: number[]; hookIds: number[] }> =
       []
-    const githubNangoIds: string[] = []
+    const githubIds: string[] = []
 
     const transaction = await SequelizeRepository.createTransaction(this.options)
 
@@ -471,7 +471,7 @@ export default class IntegrationService {
         }
 
         if (integration.platform === PlatformType.GITHUB) {
-          githubNangoIds.push(integration.id)
+          githubIds.push(integration.id)
         }
 
         if (integration.platform === PlatformType.GIT) {
@@ -534,11 +534,11 @@ export default class IntegrationService {
     )
 
     await Promise.all(
-      githubNangoIds.map((integrationId) =>
+      githubIds.map((integrationId) =>
         this.startGithubSyncUnitReconcile(integrationId).catch((err) =>
           this.options.log.error(
             err,
-            'Failed to start sync unit reconcile for deleted github-nango integration',
+            'Failed to start sync unit reconcile for deleted github integration',
             { integrationId },
           ),
         ),
@@ -626,12 +626,7 @@ export default class IntegrationService {
     return result
   }
 
-  async githubNangoConnect(
-    settings,
-    mapping,
-    integrationId?: string,
-    skipInsightsEnrichment = false,
-  ) {
+  async githubConnect(settings, mapping, integrationId?: string, skipInsightsEnrichment = false) {
     const existingTransaction = SequelizeRepository.getTransaction(this.options)
 
     const transaction =
@@ -681,7 +676,7 @@ export default class IntegrationService {
 
         // Re-run updateInsightsProject now that repos are mapped, so metadata can be fetched.
         // This is a best-effort enrichment step: failures here should not roll back the core
-        // GitHub Nango connection or repo mapping.
+        // GitHub connection or repo mapping.
         try {
           const collectionService = new CollectionService(txOptions)
           const [insightsProject] = await collectionService.findInsightsProjectsBySegmentId(
@@ -699,14 +694,11 @@ export default class IntegrationService {
         } catch (err) {
           // Log and continue; metadata enrichment is non-critical and should not block connection.
           // eslint-disable-next-line no-console
-          console.error(
-            'Failed to update insights project metadata after GitHub Nango connection',
-            {
-              integrationId: integration?.id,
-              segmentId: integration?.segmentId,
-              error: err,
-            },
-          )
+          console.error('Failed to update insights project metadata after GitHub connection', {
+            integrationId: integration?.id,
+            segmentId: integration?.segmentId,
+            error: err,
+          })
         }
       } else {
         // update existing integration
@@ -734,11 +726,9 @@ export default class IntegrationService {
       }
 
       await this.startGithubSyncUnitReconcile(integration.id).catch((err) =>
-        this.options.log.error(
-          err,
-          'Failed to start sync unit reconcile for github-nango integration',
-          { integrationId: integration.id },
-        ),
+        this.options.log.error(err, 'Failed to start sync unit reconcile for github integration', {
+          integrationId: integration.id,
+        }),
       )
 
       return await this.findById(integration.id)

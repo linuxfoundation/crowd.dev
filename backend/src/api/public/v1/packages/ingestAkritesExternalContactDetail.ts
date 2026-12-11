@@ -21,7 +21,7 @@ interface IngestSecurityContactsForPurlResult {
 
 // Deterministic, purl-derived workflowId: concurrent callers hitting the same purl attach
 // to the same running workflow (USE_EXISTING) instead of each starting their own ingest —
-// same pattern as integrationService.ts's github-nango-sync workflow start.
+// same pattern as integrationService.ts's reconcileGithubIntegration workflow start.
 function ingestWorkflowId(purl: string): string {
   return `${TemporalWorkflowId.SECURITY_CONTACTS_ONDEMAND}:${createHash('sha256').update(purl).digest('hex')}`
 }

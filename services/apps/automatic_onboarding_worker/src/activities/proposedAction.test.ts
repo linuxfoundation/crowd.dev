@@ -122,7 +122,7 @@ describe('runProposedAction', () => {
     vi.mocked(deps.findCdpSegmentByPccProject).mockResolvedValue({
       duplicates: [
         { segmentId: 'a', name: 'A', slug: 'a', integration: 'none' },
-        { segmentId: 'b', name: 'B', slug: 'b', integration: 'github-nango' },
+        { segmentId: 'b', name: 'B', slug: 'b', integration: 'github' },
       ],
     })
 
@@ -181,7 +181,7 @@ describe('runOrganizationProposedAction', () => {
       segmentId: 'seg',
       name: 'Kubernetes',
       slug: 'kubernetes',
-      integration: 'github-nango',
+      integration: 'github',
     })
   })
 

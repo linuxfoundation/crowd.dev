@@ -518,7 +518,7 @@ async function fetchGithubOrgSettings(
   return buildGithubOrgSettings({ ...input, orgLogo, forkedFrom })
 }
 
-export async function postGithubNangoConnect(
+export async function postGithubConnect(
   payload: Record<string, unknown>,
   apiUrl: string,
   token: string,
@@ -593,11 +593,7 @@ async function connectOrgsToSegment(
   { apiUrl, apiToken }: IOnboardingApiConfig,
 ): Promise<void> {
   if (!integration) {
-    await postGithubNangoConnect(
-      buildGithubIntegrationPayload({ orgs, segmentId }),
-      apiUrl,
-      apiToken,
-    )
+    await postGithubConnect(buildGithubIntegrationPayload({ orgs, segmentId }), apiUrl, apiToken)
     return
   }
 
@@ -607,7 +603,7 @@ async function connectOrgsToSegment(
     apiUrl,
     apiToken,
   )
-  await postGithubNangoConnect(
+  await postGithubConnect(
     buildGithubIntegrationPayload({
       orgs: orgs.reduce(mergeGithubOrgSettings, integration.orgs),
       segmentId,

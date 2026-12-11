@@ -12,7 +12,7 @@ import {
   mergeGithubOrgSettings,
   onboardOrganizationProject,
   withSuggestedSlug,
-  postGithubNangoConnect,
+  postGithubConnect,
   readBackendApiConfig,
   readErrorBody,
   resolveProjectSegment,
@@ -997,13 +997,13 @@ describe('backend api client', () => {
     })
   })
 
-  it('postGithubNangoConnect throws BackendRequestError with the status', async () => {
+  it('postGithubConnect throws BackendRequestError with the status', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response('bad', { status: 400 })),
     )
 
-    const failure = postGithubNangoConnect({}, 'http://api', 't')
+    const failure = postGithubConnect({}, 'http://api', 't')
 
     await expect(failure).rejects.toBeInstanceOf(BackendRequestError)
     await expect(failure).rejects.toMatchObject({ status: 400 })
