@@ -1088,7 +1088,6 @@ describe('github lifecycle activities', () => {
     await expect(planGithubLifecycle({ integrationId: 'int-1' })).resolves.toEqual({
       found: true,
       github: true,
-      githubNango: true,
       deleted: false,
       desired: 3,
       toCreate: ['https://github.com/acme/new', 'https://github.com/acme/nangoonly'],
@@ -1118,7 +1117,6 @@ describe('github lifecycle activities', () => {
     await expect(planGithubLifecycle({ integrationId: 'int-1' })).resolves.toEqual({
       found: true,
       github: false,
-      githubNango: false,
       deleted: false,
       ...nothing,
     })
@@ -1127,7 +1125,6 @@ describe('github lifecycle activities', () => {
     await expect(planGithubLifecycle({ integrationId: 'int-1' })).resolves.toEqual({
       found: false,
       github: false,
-      githubNango: false,
       deleted: false,
       ...nothing,
     })

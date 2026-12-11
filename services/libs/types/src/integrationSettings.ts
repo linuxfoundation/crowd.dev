@@ -1,6 +1,6 @@
 import { PlatformType } from './enums/platforms'
 
-// ── GitHub / GitHub-Nango ──
+// ── GitHub ──
 
 export interface IGithubRepo {
   url: string
