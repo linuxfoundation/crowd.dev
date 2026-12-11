@@ -32,7 +32,7 @@ import {
 import type { CdpSegmentIndex, CreationPlan } from './creationPlan'
 import type { ProjectToCreate } from './creationRun'
 import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existingProjects'
-import type { CdpSubprojectIndex } from './existingProjects'
+import type { CdpSubprojectIndex, ExistingProjectCandidate } from './existingProjects'
 import {
   loadFormationProjectsShownAsLf,
   markAsNotLfOnInsights,
@@ -56,6 +56,8 @@ import {
   toProjectToCreate,
 } from './missingProjectCreation'
 import type { CreationSettings } from './missingProjectCreation'
+import { loadAdoptionFacts, planNonLfAdoptions, readNonLfAdoptionMode } from './nonLfAdoption'
+import type { PccProjectWithNonLfCandidates } from './nonLfAdoption'
 import {
   addParents,
   applyParentMetadata,
@@ -112,6 +114,7 @@ export class PccProjectConsumer {
     private readonly contributionVisibilityMode: SyncStepMode = 'off',
     private readonly insightsLfFlagMode: SyncStepMode = 'off',
     private readonly lfCollectionId: string | null = null,
+    private readonly nonLfAdoptionMode: SyncStepMode = 'off',
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -181,6 +184,7 @@ export class PccProjectConsumer {
     let possibleExistingCount = 0
     const creationSummary = emptyCreationSummary()
     const projectsToCreate: ProjectToCreate[] = []
+    const projectsWithNonLfCandidates: PccProjectWithNonLfCandidates[] = []
     const parentsByPccProjectId = new Map<string, PccParentMetadata>()
     const syncedPccProjectIds: string[] = []
 
@@ -285,6 +289,16 @@ export class PccProjectConsumer {
             case 'SKIPPED':
               skippedCount++
               if (result.possibleExisting) possibleExistingCount++
+              if (result.existingCandidates) {
+                projectsWithNonLfCandidates.push({
+                  pccProjectId: project.pccProjectId,
+                  pccSlug: project.pccSlug,
+                  name: project.name,
+                  status: project.status,
+                  creationTarget: project.creationTarget,
+                  candidates: result.existingCandidates,
+                })
+              }
               if (result.creationPlan) {
                 addToCreationSummary(creationSummary, result.creationPlan)
                 const toCreate = toProjectToCreate(project, result.creationPlan, cdpSegments)
@@ -353,6 +367,7 @@ export class PccProjectConsumer {
         await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
         await this.syncInsightsLfFlag(job)
+        await this.reportNonLfAdoptions(job, projectsWithNonLfCandidates, cdpSegments)
       } else {
         await this.metadataStore.markCompleted(job.id, {
           transformedCount: upsertedCount,
@@ -366,6 +381,7 @@ export class PccProjectConsumer {
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.syncContributionVisibility(job)
         await this.syncInsightsLfFlag(job)
+        await this.reportNonLfAdoptions(job, projectsWithNonLfCandidates, cdpSegments)
         await this.resolveCreationFailuresOfProjectsInCdp(job, [
           ...syncedPccProjectIds,
           ...createdPccProjectIds,
@@ -393,6 +409,43 @@ export class PccProjectConsumer {
           log.error({ jobId: job.id, updateErr }, 'Failed to mark job as failed')
         }
       }
+    }
+  }
+
+  // Never throws: a failed report must not fail the sync.
+  private async reportNonLfAdoptions(
+    job: SnowflakeExportJob,
+    projects: PccProjectWithNonLfCandidates[],
+    cdpSegments: CdpSegmentIndex,
+  ): Promise<void> {
+    if (this.nonLfAdoptionMode === 'off') return
+
+    try {
+      const facts = await loadAdoptionFacts(pgpQx(this.db), projects)
+      const plans = planNonLfAdoptions(projects, cdpSegments, facts)
+
+      const skippedByReason: Record<string, number> = {}
+      for (const plan of plans) {
+        if (plan.action === 'ADOPT') {
+          log.info(plan, '[dry-run] Would turn a non-LF project into the LF project PCC has')
+        } else {
+          skippedByReason[plan.reason] = (skippedByReason[plan.reason] ?? 0) + 1
+          log.info(plan, '[dry-run] Would leave a non-LF project as it is')
+        }
+      }
+
+      log.info(
+        {
+          jobId: job.id,
+          mode: 'dry-run',
+          candidates: plans.length,
+          toAdopt: plans.filter((plan) => plan.action === 'ADOPT').length,
+          skippedByReason,
+        },
+        'PCC non-LF adoption report completed',
+      )
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC non-LF adoption report failed')
     }
   }
 
@@ -676,7 +729,12 @@ export class PccProjectConsumer {
     cdpSegments: CdpSegmentIndex,
   ): Promise<
     | { action: 'UPSERTED'; hierarchyMismatch: boolean }
-    | { action: 'SKIPPED'; possibleExisting: boolean; creationPlan?: CreationPlan }
+    | {
+        action: 'SKIPPED'
+        possibleExisting: boolean
+        creationPlan?: CreationPlan
+        existingCandidates?: ExistingProjectCandidate[]
+      }
   > {
     // Step 1: segment_id from Snowflake ACTIVE_SEGMENTS JOIN
     const exportedSegmentIds = project.segmentIdsFromSnowflake
@@ -734,7 +792,7 @@ export class PccProjectConsumer {
         'POSSIBLE_EXISTING_PROJECT',
         { name: project.name, candidates },
       )
-      return { action: 'SKIPPED', possibleExisting: true }
+      return { action: 'SKIPPED', possibleExisting: true, existingCandidates: candidates }
     }
 
     // Hierarchy mismatch detection: segment matched but parent/group differs.
@@ -1165,6 +1223,9 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   }
   log.info({ insightsLfFlagMode, lfCollectionId }, 'PCC Insights LF flag sync settings')
 
+  const nonLfAdoptionMode = readNonLfAdoptionMode()
+  log.info({ nonLfAdoptionMode }, 'PCC non-LF adoption settings')
+
   return new PccProjectConsumer(
     metadataStore,
     s3Service,
@@ -1177,5 +1238,6 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     contributionVisibilityMode,
     insightsLfFlagMode,
     lfCollectionId,
+    nonLfAdoptionMode,
   )
 }

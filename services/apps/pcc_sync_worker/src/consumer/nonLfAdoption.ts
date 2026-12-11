@@ -1,0 +1,272 @@
+import type { QueryExecutor } from '@crowd/database'
+import { SegmentStatus, SegmentType } from '@crowd/types'
+
+import type { ParsedPccProject } from '../parser'
+import { findLinkedSegments, typedKey } from './creationPlan'
+import type { CdpSegment, CdpSegmentIndex } from './creationPlan'
+import { nameKey, slugKey } from './existingProjects'
+import type { ExistingProjectCandidate } from './existingProjects'
+import { readSyncStepMode } from './syncStepMode'
+import type { SyncStepMode } from './syncStepMode'
+
+export function readNonLfAdoptionMode(env: NodeJS.ProcessEnv = process.env): SyncStepMode {
+  return readSyncStepMode(env.PCC_NON_LF_ADOPTION)
+}
+
+const STATUSES_ADOPTED_AS_LF = new Set<string>([SegmentStatus.ACTIVE, SegmentStatus.ARCHIVED])
+
+export type PccProjectWithNonLfCandidates = Pick<
+  ParsedPccProject,
+  'pccProjectId' | 'pccSlug' | 'name' | 'status' | 'creationTarget'
+> & { candidates: ExistingProjectCandidate[] }
+
+export interface NonLfCandidateFacts {
+  subprojectId: string
+  parentId: string
+  parentSlug: string
+  parentIsLF: boolean
+  parentSourceId: string | null
+  parentChildren: number
+  insightsProjectId: string | null
+  insightsSlug: string | null
+}
+
+export interface AdoptionFacts {
+  byCandidateId: Map<string, NonLfCandidateFacts>
+  insightsProjectIdBySlug: Map<string, string>
+}
+
+export type AdoptionSkipReason =
+  | 'NOT_ACTIVE_IN_PCC'
+  | 'INCOMPLETE_PCC_DATA'
+  | 'SEVERAL_CANDIDATES'
+  | 'CANDIDATE_IS_LF'
+  | 'CANDIDATE_LINKED_TO_ANOTHER_ID'
+  | 'CANDIDATE_NOT_FOUND'
+  | 'CANDIDATE_OF_SEVERAL_PCC_PROJECTS'
+  | 'NEEDS_A_NEW_GROUP'
+  | 'PARENT_MISSING_IN_CDP'
+  | 'PARENT_AMBIGUOUS_IN_CDP'
+  | 'PROJECT_HAS_OTHER_SUBPROJECTS'
+  | 'PROJECT_IS_LF_OR_LINKED'
+  | 'PCC_ID_LINKED_ELSEWHERE'
+  | 'SLUG_OR_NAME_TAKEN'
+  | 'INSIGHTS_SLUG_TAKEN'
+
+interface SlugChange {
+  id: string
+  slugFrom: string
+  slugTo: string
+}
+
+export interface Adoption {
+  action: 'ADOPT'
+  pccProjectId: string
+  pccSlug: string
+  pccName: string
+  group: Pick<CdpSegment, 'id' | 'slug' | 'name'>
+  project: Pick<CdpSegment, 'id' | 'slug' | 'name'> | null
+  adoptedProject: SlugChange | null
+  subproject: SlugChange
+  insightsProject: SlugChange | null
+  insightsUrlChanges: boolean
+}
+
+export interface AdoptionSkip {
+  action: 'SKIP'
+  reason: AdoptionSkipReason
+  pccProjectId: string
+  pccSlug: string | null
+  pccName: string
+}
+
+export type AdoptionPlan = Adoption | AdoptionSkip
+
+function isTakenByAnother(
+  index: CdpSegmentIndex,
+  type: SegmentType,
+  pccSlug: string,
+  name: string,
+  ownId: string,
+): boolean {
+  const sameSlugOrName = [
+    ...(index.bySlug.get(typedKey(type, slugKey(pccSlug))) ?? []),
+    ...(index.byName.get(typedKey(type, nameKey(name))) ?? []),
+  ]
+  return sameSlugOrName.some((segment) => segment.id !== ownId)
+}
+
+function describeSegment({ id, slug, name }: CdpSegment): Pick<CdpSegment, 'id' | 'slug' | 'name'> {
+  return { id, slug, name }
+}
+
+export function planNonLfAdoption(
+  project: PccProjectWithNonLfCandidates,
+  index: CdpSegmentIndex,
+  facts: AdoptionFacts,
+): AdoptionPlan {
+  const { pccProjectId, pccSlug, name } = project
+  const skip = (reason: AdoptionSkipReason): AdoptionSkip => ({
+    action: 'SKIP',
+    reason,
+    pccProjectId,
+    pccSlug,
+    pccName: name,
+  })
+
+  if (!project.status || !STATUSES_ADOPTED_AS_LF.has(project.status)) {
+    return skip('NOT_ACTIVE_IN_PCC')
+  }
+  const target = project.creationTarget
+  if (!target || !pccSlug) return skip('INCOMPLETE_PCC_DATA')
+
+  if (project.candidates.length !== 1) return skip('SEVERAL_CANDIDATES')
+  const [candidate] = project.candidates
+  if (candidate.isLF) return skip('CANDIDATE_IS_LF')
+  if (candidate.sourceId) return skip('CANDIDATE_LINKED_TO_ANOTHER_ID')
+  const candidateFacts = facts.byCandidateId.get(candidate.id)
+  if (!candidateFacts) return skip('CANDIDATE_NOT_FOUND')
+
+  if (target.group.pccProjectId === pccProjectId) return skip('NEEDS_A_NEW_GROUP')
+  const groups = findLinkedSegments(index, SegmentType.PROJECT_GROUP, target.group.pccProjectId)
+  if (groups.length === 0) return skip('PARENT_MISSING_IN_CDP')
+  if (groups.length > 1) return skip('PARENT_AMBIGUOUS_IN_CDP')
+  const [group] = groups
+
+  const linkedAtAnyLevel = index.byAnyLevelSourceId.get(pccProjectId) ?? []
+  if (linkedAtAnyLevel.length > 0) return skip('PCC_ID_LINKED_ELSEWHERE')
+  if (isTakenByAnother(index, SegmentType.SUB_PROJECT, pccSlug, name, candidate.id)) {
+    return skip('SLUG_OR_NAME_TAKEN')
+  }
+
+  const insightsSlugOwner = facts.insightsProjectIdBySlug.get(pccSlug)
+  if (insightsSlugOwner && insightsSlugOwner !== candidateFacts.insightsProjectId) {
+    return skip('INSIGHTS_SLUG_TAKEN')
+  }
+
+  const adoption = {
+    action: 'ADOPT' as const,
+    pccProjectId,
+    pccSlug,
+    pccName: name,
+    group: describeSegment(group),
+    subproject: { id: candidate.id, slugFrom: candidate.slug, slugTo: pccSlug },
+    insightsProject:
+      candidateFacts.insightsProjectId && candidateFacts.insightsSlug
+        ? {
+            id: candidateFacts.insightsProjectId,
+            slugFrom: candidateFacts.insightsSlug,
+            slugTo: pccSlug,
+          }
+        : null,
+    insightsUrlChanges: !!candidateFacts.insightsSlug && candidateFacts.insightsSlug !== pccSlug,
+  }
+
+  if (target.project.pccProjectId !== pccProjectId) {
+    const projects = findLinkedSegments(
+      index,
+      SegmentType.PROJECT,
+      target.project.pccProjectId,
+    ).filter((segment) => segment.parentId === group.id)
+    if (projects.length === 0) return skip('PARENT_MISSING_IN_CDP')
+    if (projects.length > 1) return skip('PARENT_AMBIGUOUS_IN_CDP')
+    return { ...adoption, project: describeSegment(projects[0]), adoptedProject: null }
+  }
+
+  if (candidateFacts.parentIsLF || candidateFacts.parentSourceId) {
+    return skip('PROJECT_IS_LF_OR_LINKED')
+  }
+  if (candidateFacts.parentChildren !== 1) return skip('PROJECT_HAS_OTHER_SUBPROJECTS')
+  if (isTakenByAnother(index, SegmentType.PROJECT, pccSlug, name, candidateFacts.parentId)) {
+    return skip('SLUG_OR_NAME_TAKEN')
+  }
+
+  return {
+    ...adoption,
+    project: null,
+    adoptedProject: {
+      id: candidateFacts.parentId,
+      slugFrom: candidateFacts.parentSlug,
+      slugTo: pccSlug,
+    },
+  }
+}
+
+export function planNonLfAdoptions(
+  projects: PccProjectWithNonLfCandidates[],
+  index: CdpSegmentIndex,
+  facts: AdoptionFacts,
+): AdoptionPlan[] {
+  const plans = projects.map((project) => planNonLfAdoption(project, index, facts))
+
+  const adoptionsBySubprojectId = new Map<string, number>()
+  for (const plan of plans) {
+    if (plan.action === 'ADOPT') {
+      adoptionsBySubprojectId.set(
+        plan.subproject.id,
+        (adoptionsBySubprojectId.get(plan.subproject.id) ?? 0) + 1,
+      )
+    }
+  }
+
+  return plans.map((plan) =>
+    plan.action === 'ADOPT' && (adoptionsBySubprojectId.get(plan.subproject.id) ?? 0) > 1
+      ? {
+          action: 'SKIP',
+          reason: 'CANDIDATE_OF_SEVERAL_PCC_PROJECTS',
+          pccProjectId: plan.pccProjectId,
+          pccSlug: plan.pccSlug,
+          pccName: plan.pccName,
+        }
+      : plan,
+  )
+}
+
+export async function loadAdoptionFacts(
+  qx: QueryExecutor,
+  projects: PccProjectWithNonLfCandidates[],
+): Promise<AdoptionFacts> {
+  const candidateIds = [...new Set(projects.flatMap((p) => p.candidates.map((c) => c.id)))]
+  const pccSlugs = [...new Set(projects.flatMap((p) => (p.pccSlug ? [p.pccSlug] : [])))]
+  if (candidateIds.length === 0) {
+    return { byCandidateId: new Map(), insightsProjectIdBySlug: new Map() }
+  }
+
+  const candidates: NonLfCandidateFacts[] = await qx.select(
+    `
+    SELECT
+      s.id AS "subprojectId",
+      p.id AS "parentId",
+      p.slug AS "parentSlug",
+      p."isLF" AS "parentIsLF",
+      p."sourceId" AS "parentSourceId",
+      (SELECT COUNT(*) FROM segments c WHERE c."parentId" = p.id)::int AS "parentChildren",
+      ip.id AS "insightsProjectId",
+      ip.slug AS "insightsSlug"
+    FROM segments s
+    JOIN segments p ON p.id = s."parentId"
+    LEFT JOIN "insightsProjects" ip ON ip."segmentId" = s.id AND ip."deletedAt" IS NULL
+    WHERE s.id = ANY($(candidateIds)::uuid[])
+      AND s.type = 'subproject'
+    `,
+    { candidateIds },
+  )
+
+  // Soft-deleted rows are included: the unique constraint on slug covers them too.
+  const insightsProjects: { id: string; slug: string }[] =
+    pccSlugs.length === 0
+      ? []
+      : await qx.select(
+          `
+          SELECT id, slug
+          FROM "insightsProjects"
+          WHERE slug = ANY($(pccSlugs)::text[])
+          `,
+          { pccSlugs },
+        )
+
+  return {
+    byCandidateId: new Map(candidates.map((facts) => [facts.subprojectId, facts])),
+    insightsProjectIdBySlug: new Map(insightsProjects.map(({ id, slug }) => [slug, id])),
+  }
+}
