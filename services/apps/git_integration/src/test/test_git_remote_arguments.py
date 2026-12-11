@@ -40,6 +40,9 @@ def test_validate_remote_url_accepts_supported_remotes(remote):
         "https:example.org/org/repo",
         "https:///example.org/org/repo",
         "https://[broken/org/repo",
+        "https://example.org\\@/org/repo",
+        "https://example.org/org\\repo",
+        "https://example.org/org/re po",
         "",
     ],
 )

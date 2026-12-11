@@ -83,7 +83,7 @@ def validate_remote_url(remote_url: str) -> None:
         parsed, hostname = None, None
     if (
         parsed is None
-        or remote_url != remote_url.strip()
+        or any(char == "\\" or char.isspace() for char in remote_url)
         or parsed.scheme not in ALLOWED_REMOTE_SCHEMES
         or not hostname
     ):

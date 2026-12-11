@@ -1,4 +1,4 @@
-const SUPPORTED_GIT_REMOTE = /^(?:https?|git):\/\/[^/\\?#\s]/i
+const SUPPORTED_GIT_REMOTE = /^(?:https?|git):\/\/[^/\\?#\s][^\\\s]*$/i
 const ALLOWED_GIT_REMOTE_PROTOCOLS = new Set(['https:', 'http:', 'git:'])
 
 function parseUrl(value: string): URL | null {
@@ -10,7 +10,7 @@ function parseUrl(value: string): URL | null {
 }
 
 export function isSupportedGitRemoteUrl(remote: string): boolean {
-  if (remote !== remote.trim() || !SUPPORTED_GIT_REMOTE.test(remote)) return false
+  if (!SUPPORTED_GIT_REMOTE.test(remote)) return false
 
   const url = parseUrl(remote)
   return !!url && ALLOWED_GIT_REMOTE_PROTOCOLS.has(url.protocol) && url.hostname !== ''
