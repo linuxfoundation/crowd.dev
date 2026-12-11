@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import githubNangoConnect from './githubNangoConnect'
+import githubConnect from './githubConnect'
 
 const mocks = vi.hoisted(() => ({
   validateHas: vi.fn(),
-  githubNangoConnect: vi.fn(),
+  githubConnect: vi.fn(),
 }))
 
 vi.mock('../../../services/user/permissionChecker', () => ({
@@ -15,7 +15,7 @@ vi.mock('../../../services/user/permissionChecker', () => ({
 
 vi.mock('../../../services/integrationService', () => ({
   default: class {
-    githubNangoConnect = mocks.githubNangoConnect
+    githubConnect = mocks.githubConnect
   },
 }))
 
@@ -24,7 +24,7 @@ const MAPPING = {
   'https://github.com/dummy-org/dummy-repo': '11111111-1111-4111-8111-111111111111',
 }
 
-describe('githubNangoConnect handler', () => {
+describe('githubConnect handler', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -41,9 +41,9 @@ describe('githubNangoConnect handler', () => {
         responseHandler: { success: vi.fn() },
       }
 
-      await githubNangoConnect(req, {})
+      await githubConnect(req, {})
 
-      expect(mocks.githubNangoConnect).toHaveBeenCalledWith(SETTINGS, MAPPING, undefined, skips)
+      expect(mocks.githubConnect).toHaveBeenCalledWith(SETTINGS, MAPPING, undefined, skips)
     },
   )
 })

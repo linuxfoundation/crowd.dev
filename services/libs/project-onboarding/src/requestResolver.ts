@@ -20,7 +20,7 @@ export interface IPccCandidate {
   isLeaf: boolean
 }
 
-export type CdpIntegrationState = 'none' | 'github-nango'
+export type CdpIntegrationState = 'none' | 'github'
 
 export interface ICdpSegmentMatch {
   segmentId: string
@@ -85,11 +85,11 @@ export type OnboardingResolutionKind = OnboardingResolution['kind']
 
 export const INTEGRATION_ACTIONS: Record<CdpIntegrationState, CdpIntegrationAction> = {
   none: 'create_integration',
-  'github-nango': 'update_integration',
+  github: 'update_integration',
 }
 
 export function toCdpIntegrationState(platforms: string[]): CdpIntegrationState {
-  return platforms.includes(PlatformType.GITHUB) ? 'github-nango' : 'none'
+  return platforms.includes(PlatformType.GITHUB) ? 'github' : 'none'
 }
 
 export function normalizeName(value: string): string {

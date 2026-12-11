@@ -33,7 +33,7 @@ export type ClassificationNode =
   | 'lf_not_in_pcc_flag_human'
   | 'lf_in_pcc_not_in_cdp_human_review'
   | 'lf_in_cdp_integration_none_create'
-  | 'lf_in_cdp_github_nango_update'
+  | 'lf_in_cdp_github_update'
   | 'lf_in_cdp_github_v1_human_review'
   | 'lf_owner_in_cdp_human_review'
   | 'ambiguous_human_review'
@@ -41,7 +41,7 @@ export type ClassificationNode =
 
 const LF_IN_CDP_NODES: Record<CdpIntegrationAction, ClassificationNode> = {
   create_integration: 'lf_in_cdp_integration_none_create',
-  update_integration: 'lf_in_cdp_github_nango_update',
+  update_integration: 'lf_in_cdp_github_update',
   human_review: 'lf_in_cdp_github_v1_human_review',
 }
 
