@@ -200,5 +200,10 @@ describe('token pool acquire', () => {
     await expect(pool.acquire('first')).resolves.toEqual({ id: 'second', value: 'minted-second' })
     await expect(pool.acquire('first')).resolves.toEqual({ id: 'second', value: 'minted-second' })
     expect(mint).toHaveBeenCalledTimes(3)
+    expect(pool.usage()).toEqual({
+      tokenIds: ['second'],
+      borrowedToken: true,
+      mintedTokenCount: 1,
+    })
   })
 })
