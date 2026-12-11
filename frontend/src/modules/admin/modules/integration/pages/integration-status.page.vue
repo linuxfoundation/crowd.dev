@@ -261,8 +261,7 @@ const integrationStore = useIntegrationStore();
 
 const { trackEvent } = useProductTracking();
 
-const integrationConfig = (integrationPlatform: string): IntegrationConfig | undefined => (integrationPlatform === 'github-nango'
-  ? lfIntegrations().github : lfIntegrations()[integrationPlatform]);
+const integrationConfig = (integrationPlatform: string): IntegrationConfig | undefined => lfIntegrations()[integrationPlatform];
 
 const visibleIntegrations = computed(() => (status.value === 'notConnected'
   ? integrations.value.filter((integration) => !!integration.platform && !!integrationConfig(integration.platform))
