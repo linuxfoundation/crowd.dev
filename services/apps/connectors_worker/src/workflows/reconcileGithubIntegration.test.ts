@@ -45,7 +45,6 @@ const ELSEWHERE = 'https://github.com/acme/elsewhere'
 const plan = (overrides: Record<string, unknown> = {}) => ({
   found: true,
   github: true,
-  githubNango: true,
   deleted: false,
   desired: 2,
   toCreate: [] as string[],
@@ -304,11 +303,7 @@ describe('reconcileGithubIntegration', () => {
 
     vi.clearAllMocks()
     calls.length = 0
-    answer(
-      'planGithubLifecycle',
-      plan({ toCreate: [NEW] }),
-      plan({ github: false, githubNango: false }),
-    )
+    answer('planGithubLifecycle', plan({ toCreate: [NEW] }), plan({ github: false }))
     answer('onboardGithubRepos', {
       created: 0,
       unitsInserted: 0,
@@ -485,33 +480,20 @@ describe('reconcileGithubIntegration', () => {
     expect(summary).toMatchObject({ created: 0, skipped: 3, deletedUnits: 8 })
   })
 
-  it('does nothing but log for a missing or non github integration, reading githubNango from plans recorded without github', async () => {
-    const recordedWithoutGithub = (githubNango: boolean) => {
-      const { github: _github, ...recorded } = plan({ githubNango })
-      return recorded
-    }
-    answer('planGithubLifecycle', plan({ found: false, github: false, githubNango: false }))
+  it('does nothing but log for a missing or non github integration', async () => {
+    answer('planGithubLifecycle', plan({ found: false, github: false }))
     const missing = await reconcileGithubIntegration({ integrationId })
 
-    answer('planGithubLifecycle', plan({ github: false, githubNango: false, toCreate: [NEW] }))
+    answer('planGithubLifecycle', plan({ github: false, toCreate: [NEW] }))
     const wrongPlatform = await reconcileGithubIntegration({ integrationId })
-
-    answer('planGithubLifecycle', recordedWithoutGithub(false))
-    const recordedWrongPlatform = await reconcileGithubIntegration({ integrationId })
 
     expect(missing.outcome).toBe('not_found')
     expect(wrongPlatform.outcome).toBe('not_github')
-    expect(recordedWrongPlatform.outcome).toBe('not_github')
-    expect(mocks.warn).toHaveBeenCalledTimes(3)
+    expect(mocks.warn).toHaveBeenCalledTimes(2)
     for (const name of lifecycleActivities) {
       expect(activities[name]).not.toHaveBeenCalled()
     }
     expect(activities.logLifecycleSkips).not.toHaveBeenCalled()
-
-    answer('planGithubLifecycle', recordedWithoutGithub(true))
-    const recordedGithub = await reconcileGithubIntegration({ integrationId })
-
-    expect(recordedGithub.outcome).toBeUndefined()
   })
 
   it('gives up on units still locked after 120 polls, reports them, and logs a failed summary when onboarding or discovery fails', async () => {

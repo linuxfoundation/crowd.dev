@@ -215,7 +215,7 @@ function ineligibleOutcome(
   if (!plan.found) {
     return 'not_found'
   }
-  return (plan.github ?? plan.githubNango) ? undefined : 'not_github'
+  return plan.github ? undefined : 'not_github'
 }
 
 function planSkips(plan: IGithubLifecyclePlan): ILifecycleSkip[] {
