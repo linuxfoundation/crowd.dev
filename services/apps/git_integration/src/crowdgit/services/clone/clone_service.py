@@ -58,7 +58,6 @@ GERRIT_PATTERNS = {"gerrit.", "review.", "/gerrit/"}
 
 
 def fetch_refspec(branch: str) -> str:
-    """Fully qualify a branch name so git never reads it as an option; '*' is kept for detached HEAD."""
     return branch if branch == "*" else f"refs/heads/{branch}"
 
 
