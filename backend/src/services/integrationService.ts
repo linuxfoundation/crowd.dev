@@ -87,6 +87,7 @@ import {
   startDocsReadinessForProjects,
 } from './docsReadinessOnFirstRepoLink'
 import { mergeGithubInsightsIntoProject } from './githubInsightsMerge'
+import { isSupportedGitRemoteUrl } from './gitRemoteUrl'
 import { IServiceOptions } from './IServiceOptions'
 
 const CURATED_INSIGHTS_PROJECT_FIELDS = [
@@ -1161,6 +1162,15 @@ export default class IntegrationService {
     if (!remotes || remotes.length === 0) {
       this.options.log.warn('No remotes provided - skipping git integration update')
       return null
+    }
+
+    const unsupportedRemotes = remotes.filter((r) => !isSupportedGitRemoteUrl(r.url))
+    if (unsupportedRemotes.length > 0) {
+      this.options.log.warn(
+        { remotes: unsupportedRemotes.map((r) => r.url) },
+        'Rejecting git remotes that are not http(s) or git URLs',
+      )
+      throw new Error400((options || this.options).language)
     }
 
     const currentOptions = options || this.options
