@@ -524,7 +524,7 @@ export async function postGithubNangoConnect(
   token: string,
   timeoutMs = BACKEND_REQUEST_TIMEOUT_MS,
 ): Promise<void> {
-  const response = await fetch(`${apiUrl}/github-nango-connect`, {
+  const response = await fetch(`${apiUrl}/github-connect`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(payload),

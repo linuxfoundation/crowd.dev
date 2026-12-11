@@ -462,7 +462,7 @@ describe('connectRepoToSegment', () => {
           )
           return jsonResponse(rows)
         }
-        if (url.endsWith('/github-nango-connect')) {
+        if (url.endsWith('/github-connect')) {
           connectPayloads.push(JSON.parse(init?.body ?? '{}'))
           return jsonResponse({})
         }
@@ -702,7 +702,7 @@ describe('onboardOrganizationProject', () => {
           const [segmentId, urls] = [...connectedRepoUrlsBySegment.entries()][0] ?? ['', []]
           return jsonResponse(urls.map((u) => ({ url: u, segment: { id: segmentId } })))
         }
-        if (url.endsWith('/github-nango-connect')) {
+        if (url.endsWith('/github-connect')) {
           connectPayloads.push(body)
           return jsonResponse({})
         }
