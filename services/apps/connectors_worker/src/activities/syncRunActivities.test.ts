@@ -330,7 +330,7 @@ describe('executeSync failure', () => {
 describe('executeSync rename', () => {
   const GITHUB_UNIT = {
     ...UNIT,
-    platform: 'github-nango',
+    platform: 'github',
     syncName: 'issues',
     channelId: '123456',
     channelName: 'https://github.com/facebookincubator/create-react-app',

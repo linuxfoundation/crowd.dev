@@ -571,12 +571,11 @@ class SegmentRepository extends RepositoryBase<
     const subprojects = projects.map((p) => p.subprojects).flat()
     const integrationsBySegments = await this.queryIntegrationsForSubprojects(subprojects)
     const qx = SequelizeRepository.getQueryExecutor(this.options)
-    const githubPlatforms = [PlatformType.GITHUB, PlatformType.GITHUB_NANGO]
     const mappedGithubReposBySegments = (
       await Promise.all(
         subprojects.map(async (s) => ({
           segmentId: s.id,
-          hasMappedRepo: await hasMappedRepos(qx, s.id, githubPlatforms),
+          hasMappedRepo: await hasMappedRepos(qx, s.id, PlatformType.GITHUB),
         })),
       )
     ).reduce((acc, { segmentId, hasMappedRepo }) => {
@@ -601,7 +600,7 @@ class SegmentRepository extends RepositoryBase<
                 platform: 'github',
                 segmentId: subproject.id,
                 type: 'mapped',
-                mappedWith: await getMappedWithSegmentName(qx, subproject.id, githubPlatforms),
+                mappedWith: await getMappedWithSegmentName(qx, subproject.id, PlatformType.GITHUB),
               })
             }
 

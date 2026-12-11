@@ -3,7 +3,6 @@ export enum PlatformType {
   SLACK = 'slack',
   DISCORD = 'discord',
   GITHUB = 'github',
-  GITHUB_NANGO = 'github-nango',
   TWITTER = 'twitter',
   REDDIT = 'reddit',
   HACKERNEWS = 'hackernews',
@@ -42,21 +41,10 @@ export enum PlatformType {
   SESSIONIZE = 'sessionize',
 }
 
-export const GITHUB_INTEGRATION_PLATFORMS: readonly PlatformType[] = [
-  PlatformType.GITHUB,
-  PlatformType.GITHUB_NANGO,
-]
-
-export const GITHUB_INTEGRATION_WRITE_PLATFORM = PlatformType.GITHUB
-
 export const LEGACY_GITHUB_INTEGRATION_PLATFORM = 'github-legacy'
-
-export const isGithubIntegrationPlatform = (platform: string): boolean =>
-  (GITHUB_INTEGRATION_PLATFORMS as readonly string[]).includes(platform)
 
 export type CodePlatform =
   | PlatformType.GITHUB
-  | PlatformType.GITHUB_NANGO
   | PlatformType.GITLAB
   | PlatformType.GIT
   | PlatformType.GERRIT

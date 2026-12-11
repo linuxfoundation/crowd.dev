@@ -41,9 +41,13 @@ export async function onboardSessionizeEvent(
     await lockSyncUnitChannel(txQx, eventKey)
     const staleLockBefore = new Date(Date.now() - LIFECYCLE_STALE_LOCK_MS)
     if (
-      await hasActiveSyncUnitsForChannelElsewhere(txQx, integrationId, eventKey, staleLockBefore, [
+      await hasActiveSyncUnitsForChannelElsewhere(
+        txQx,
+        integrationId,
+        eventKey,
+        staleLockBefore,
         PlatformType.SESSIONIZE,
-      ])
+      )
     ) {
       return {
         outcome: 'skipped',

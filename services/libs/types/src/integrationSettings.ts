@@ -19,8 +19,8 @@ export interface IGithubOrg {
   url: string
   fullSync: boolean
   updatedAt: string
-  /** @deprecated Repos are stored in public.repositories table for github-nango.
-   * Only used by the legacy github platform. */
+  /** @deprecated Repos are stored in the public.repositories table.
+   * Only the legacy GitHub integrations kept them here. */
   repos?: IGithubRepo[]
 }
 
@@ -199,7 +199,6 @@ export interface IConfluenceIntegrationSettings {
 
 export type IntegrationSettingsMap = {
   [PlatformType.GITHUB]: IGithubIntegrationSettings
-  [PlatformType.GITHUB_NANGO]: IGithubIntegrationSettings
   [PlatformType.GITLAB]: IGitlabIntegrationSettings
   [PlatformType.DISCORD]: IDiscordIntegrationSettings
   [PlatformType.SLACK]: ISlackIntegrationSettings

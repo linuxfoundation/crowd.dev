@@ -97,11 +97,11 @@ function memberView(member: ISubprojectMember): MemberView {
   const platforms = new Set<string>()
 
   for (const identity of identities) {
-    platforms.add(identityPlatform(identity.platform))
+    platforms.add(identity.platform)
     const value = identity.value.toLowerCase()
     if (
       identity.type === 'username' &&
-      identityPlatform(identity.platform) !== 'git' &&
+      identity.platform !== 'git' &&
       !value.includes('@') &&
       value.length >= 5
     ) {
@@ -149,11 +149,6 @@ function hasEmailLocalpartUsernameMatch(left: MemberView, right: MemberView): bo
   )
 }
 
-function identityPlatform(platform: string): string {
-  // github-nango identities are still github
-  return platform === 'github-nango' ? 'github' : platform
-}
-
 function isUsernameRule(rule: Rule): boolean {
   switch (rule) {
     case 'display_name_username':
@@ -170,12 +165,8 @@ function isUsernameRule(rule: Rule): boolean {
 }
 
 function isComplementary(left: ISubprojectMember, right: ISubprojectMember): boolean {
-  const leftPlatforms = new Set(
-    (left.identities ?? []).map((identity) => identityPlatform(identity.platform)),
-  )
-  const rightPlatforms = new Set(
-    (right.identities ?? []).map((identity) => identityPlatform(identity.platform)),
-  )
+  const leftPlatforms = new Set((left.identities ?? []).map((identity) => identity.platform))
+  const rightPlatforms = new Set((right.identities ?? []).map((identity) => identity.platform))
   const leftGitOnly = leftPlatforms.has('git') && !leftPlatforms.has('github')
   const rightGitOnly = rightPlatforms.has('git') && !rightPlatforms.has('github')
   const leftGithubOnly = leftPlatforms.has('github') && !leftPlatforms.has('git')
@@ -189,7 +180,7 @@ function hasVerifiedUsernameClash(left: ISubprojectMember, right: ISubprojectMem
     if (leftIdentity.type !== 'username' || !leftIdentity.verified) {
       continue
     }
-    const platform = identityPlatform(leftIdentity.platform)
+    const platform = leftIdentity.platform
     if (platform === 'git') {
       continue
     }
@@ -197,7 +188,7 @@ function hasVerifiedUsernameClash(left: ISubprojectMember, right: ISubprojectMem
       if (
         rightIdentity.type === 'username' &&
         rightIdentity.verified &&
-        identityPlatform(rightIdentity.platform) === platform &&
+        rightIdentity.platform === platform &&
         rightIdentity.value.toLowerCase() !== leftIdentity.value.toLowerCase()
       ) {
         return true

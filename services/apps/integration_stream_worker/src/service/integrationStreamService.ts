@@ -243,10 +243,7 @@ export default class IntegrationStreamService extends LoggerBase {
     }
 
     // Populate orgs[].repos from repositories table for github integrations
-    if (
-      streamInfo.integrationType === PlatformType.GITHUB ||
-      streamInfo.integrationType === PlatformType.GITHUB_NANGO
-    ) {
+    if (streamInfo.integrationType === PlatformType.GITHUB) {
       streamInfo.integrationSettings = await populateGithubSettingsWithRepos(
         dbStoreQx(this.store),
         streamInfo.integrationId,
@@ -423,10 +420,7 @@ export default class IntegrationStreamService extends LoggerBase {
     }
 
     // Populate orgs[].repos from repositories table for github integrations
-    if (
-      streamInfo.integrationType === PlatformType.GITHUB ||
-      streamInfo.integrationType === PlatformType.GITHUB_NANGO
-    ) {
+    if (streamInfo.integrationType === PlatformType.GITHUB) {
       streamInfo.integrationSettings = await populateGithubSettingsWithRepos(
         dbStoreQx(this.store),
         streamInfo.integrationId,

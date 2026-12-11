@@ -198,7 +198,7 @@ describe('applyGithubRenames', () => {
     mocks.readBackendApiConfig.mockReturnValue({ apiUrl: 'http://api', apiToken: 'agent' })
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
       id: 'int-1',
-      platform: 'github-nango',
+      platform: 'github',
       segmentId: 'seg-1',
       settings: null,
       deletedAt: null,
@@ -237,44 +237,33 @@ describe('applyGithubRenames', () => {
     expect(mocks.fetchGithubLifecycleIntegration).not.toHaveBeenCalled()
   })
 
-  it.each(['github', 'github-nango'])(
-    'applies all renames of a %s integration in one post',
-    async (platform) => {
-      mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
-        id: 'int-1',
-        platform,
-        segmentId: 'seg-1',
-        settings: null,
-        deletedAt: null,
-      })
+  it('applies all renames of an integration in one post', async () => {
+    const result = await applyGithubRenames(qx, 'int-1', [renameOld, renameTwo], token)
 
-      const result = await applyGithubRenames(qx, 'int-1', [renameOld, renameTwo], token)
-
-      expect(result).toEqual({ applied: 2, refused: 0, failed: 0 })
-      expect(mocks.fetchGithubIntegration).toHaveBeenCalledWith('int-1', 'seg-1', {
-        apiUrl: 'http://api',
-        apiToken: 'agent',
-      })
-      expect(mocks.fetchGithubIntegrationMapping).toHaveBeenCalledWith(
-        'int-1',
-        'seg-1',
-        'http://api',
-        'agent',
-      )
-      expect(mocks.resolveRepo).toHaveBeenCalledWith('ghs_token', 'acme', 'New')
-      expect(mocks.fetchGithubOrgLogo).not.toHaveBeenCalled()
-      expect(mocks.postGithubNangoConnect).toHaveBeenCalledTimes(1)
-      expect(postedPayload().mapping).toEqual({
-        'https://github.com/acme/keep': 'sub-keep',
-        'https://github.com/acme/New': 'sub-old',
-        'https://github.com/acme/Deux': 'sub-two',
-      })
-      expect(eventsOf('info', 'github_rename_applied')).toEqual([
-        { event: 'github_rename_applied', integrationId: 'int-1', ...renameOld, action: 'swapped' },
-        { event: 'github_rename_applied', integrationId: 'int-1', ...renameTwo, action: 'swapped' },
-      ])
-    },
-  )
+    expect(result).toEqual({ applied: 2, refused: 0, failed: 0 })
+    expect(mocks.fetchGithubIntegration).toHaveBeenCalledWith('int-1', 'seg-1', {
+      apiUrl: 'http://api',
+      apiToken: 'agent',
+    })
+    expect(mocks.fetchGithubIntegrationMapping).toHaveBeenCalledWith(
+      'int-1',
+      'seg-1',
+      'http://api',
+      'agent',
+    )
+    expect(mocks.resolveRepo).toHaveBeenCalledWith('ghs_token', 'acme', 'New')
+    expect(mocks.fetchGithubOrgLogo).not.toHaveBeenCalled()
+    expect(mocks.postGithubNangoConnect).toHaveBeenCalledTimes(1)
+    expect(postedPayload().mapping).toEqual({
+      'https://github.com/acme/keep': 'sub-keep',
+      'https://github.com/acme/New': 'sub-old',
+      'https://github.com/acme/Deux': 'sub-two',
+    })
+    expect(eventsOf('info', 'github_rename_applied')).toEqual([
+      { event: 'github_rename_applied', integrationId: 'int-1', ...renameOld, action: 'swapped' },
+      { event: 'github_rename_applied', integrationId: 'int-1', ...renameTwo, action: 'swapped' },
+    ])
+  })
 
   it('fetches the logo of a new owner only', async () => {
     mocks.fetchGithubOrgLogo.mockResolvedValue('L')
@@ -387,7 +376,7 @@ describe('applyGithubRenames', () => {
   it('posts nothing for a non-live integration', async () => {
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
       id: 'int-1',
-      platform: 'github-nango',
+      platform: 'github',
       segmentId: 'seg-1',
       settings: null,
       deletedAt: '2026-11-01T00:00:00Z',

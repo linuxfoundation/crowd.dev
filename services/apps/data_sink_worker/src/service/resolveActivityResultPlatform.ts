@@ -6,8 +6,7 @@ export function resolveActivityResultPlatform(
   integrationPlatform: PlatformType | null,
   activityPlatform: PlatformType | undefined,
 ): PlatformType | null {
-  const platform = activityPlatform ?? integrationPlatform
-  return platform === PlatformType.GITHUB_NANGO ? PlatformType.GITHUB : platform
+  return activityPlatform ?? integrationPlatform
 }
 
 // Octolens routes each mention to its keyword's project, never through public.repositories.

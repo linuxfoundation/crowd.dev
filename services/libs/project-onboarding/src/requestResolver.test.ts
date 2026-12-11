@@ -747,7 +747,6 @@ describe('toCdpIntegrationState', () => {
   it.each([
     [[], 'none'],
     [['slack', 'discord'], 'none'],
-    [['github-nango'], 'github-nango'],
     [['slack', 'github'], 'github-nango'],
   ] as const)('maps platforms %j to %s', (platforms, expected) => {
     expect(toCdpIntegrationState([...platforms])).toBe(expected)

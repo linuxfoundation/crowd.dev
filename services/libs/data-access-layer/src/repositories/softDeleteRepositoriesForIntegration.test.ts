@@ -15,7 +15,7 @@ async function createIntegration(qx: QueryExecutor): Promise<string> {
   await qx.result(
     `
     INSERT INTO public.integrations (id, platform, status, "tenantId", "createdAt", "updatedAt")
-    VALUES ($(id), 'github-nango', 'done', $(tenantId), NOW(), NOW())
+    VALUES ($(id), 'github', 'done', $(tenantId), NOW(), NOW())
     `,
     { id, tenantId: DEFAULT_TENANT_ID },
   )

@@ -231,10 +231,7 @@ export default class IntegrationRunService extends LoggerBase {
     }
 
     // Populate orgs[].repos from repositories table for github integrations
-    if (
-      runInfo.integrationType === PlatformType.GITHUB ||
-      runInfo.integrationType === PlatformType.GITHUB_NANGO
-    ) {
+    if (runInfo.integrationType === PlatformType.GITHUB) {
       runInfo.integrationSettings = await populateGithubSettingsWithRepos(
         dbStoreQx(this.store),
         runInfo.integrationId,

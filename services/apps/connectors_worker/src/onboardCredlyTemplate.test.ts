@@ -49,7 +49,7 @@ describe('onboardCredlyTemplate', () => {
       'int-k8s',
       'tpl-cka',
       expect.any(Date),
-      ['credly'],
+      'credly',
     )
     const staleLockBefore: Date = mocks.hasActiveSyncUnitsForChannelElsewhere.mock.calls[0][3]
     expect(Date.now() - staleLockBefore.getTime()).toBeGreaterThanOrEqual(LIFECYCLE_STALE_LOCK_MS)

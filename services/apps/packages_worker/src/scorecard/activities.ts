@@ -23,7 +23,7 @@ const ingestLog = getServiceChildLogger('ingestScorecard')
 const CDP_GITHUB_REPOS_FROM = `
     FROM public.repositories r
     JOIN public.integrations i ON r."sourceIntegrationId" = i.id
-    WHERE i.platform IN ('github', 'github-nango')
+    WHERE i.platform = 'github'
       AND r."deletedAt" IS NULL
       AND r.archived = false
       AND r.excluded = false
