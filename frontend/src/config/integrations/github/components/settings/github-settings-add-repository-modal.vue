@@ -227,8 +227,8 @@ import type {
   GitHubOrganization,
   GitHubRepository,
   GitHubSettingsRepository,
-} from '@/config/integrations/github-nango/types/GithubSettings';
-import { GithubApiService } from '@/config/integrations/github-nango/services/github.api.service';
+} from '@/config/integrations/github/types/GithubSettings';
+import { GithubApiService } from '@/config/integrations/github/services/github.api.service';
 import { ToastStore } from '@/shared/message/notification';
 import { dateHelper } from '@/shared/date-helper/date-helper';
 

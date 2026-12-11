@@ -4,7 +4,7 @@
     <slot>Connect</slot>
   </lf-button>
 
-  <lf-github-nango-settings-drawer
+  <lf-github-settings-drawer
     v-if="isSettingsDrawerOpen"
     v-model="isSettingsDrawerOpen"
     :integration="existingIntegration"
@@ -16,11 +16,11 @@
 
 <script setup lang="ts">
 import type { Integration } from '@/modules/admin/modules/integration/types/Integration';
-import type { GitHubSettings } from '@/config/integrations/github-nango/types/GithubSettings';
+import type { GitHubSettings } from '@/config/integrations/github/types/GithubSettings';
 import { computed, ref } from 'vue';
 import LfButton from '@/ui-kit/button/Button.vue';
 import LfIcon from '@/ui-kit/icon/Icon.vue';
-import LfGithubNangoSettingsDrawer from '@/config/integrations/github-nango/components/settings/github-settings-drawer.vue';
+import LfGithubSettingsDrawer from '@/config/integrations/github/components/settings/github-settings-drawer.vue';
 
 defineOptions({
   name: 'LfGithubConnect',

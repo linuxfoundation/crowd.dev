@@ -17,11 +17,11 @@
 
 <script setup lang="ts">
 import type { Integration, IntegrationMapping } from '@/modules/admin/modules/integration/types/Integration';
-import type { GitHubSettings } from '@/config/integrations/github-nango/types/GithubSettings';
+import type { GitHubSettings } from '@/config/integrations/github/types/GithubSettings';
 import { computed, onMounted, ref } from 'vue';
 import { IntegrationService } from '@/modules/integration/services/integration.api.service';
-import LfGithubMappingsDisplay from '@/config/integrations/github-nango/components/github-mappings-display.vue';
-import { githubRepoConnectionMatcher } from '@/config/integrations/github-nango/github-nango.helpers';
+import LfGithubMappingsDisplay from '@/config/integrations/github/components/github-mappings-display.vue';
+import { githubRepoConnectionMatcher } from '@/config/integrations/github/github.helpers';
 
 defineOptions({
   name: 'LfGithubParams',

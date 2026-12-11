@@ -46,7 +46,7 @@
         <!-- Custom content -->
         <div>
           <div class="text-small flex items-center" :class="status.actionBar.color">
-            <div v-if="isInProgress && !integration.isNango">
+            <div v-if="isInProgress && !integration.hasRepoBasedStatus">
               <app-integration-progress-bar :progress="selectedProgress" hide-bar text-class="!text-secondary-500 text-small" />
             </div>
             <div v-else-if="hasError">

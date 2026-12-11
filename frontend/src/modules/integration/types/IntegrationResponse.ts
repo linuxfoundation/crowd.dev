@@ -9,7 +9,7 @@ export interface IntegrationRecord extends Integration<Record<string, unknown>> 
   updatedAt?: string;
   lastProcessedAt?: string;
   loading?: boolean;
-  isNango?: boolean;
+  hasRepoBasedStatus?: boolean;
 }
 
 export interface IntegrationResponse extends IntegrationRecord {
