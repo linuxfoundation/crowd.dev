@@ -182,7 +182,7 @@ const job: IJobDefinition = {
     }
 
     const sent = await sendSlackNotificationAsync(
-      SlackChannel.CDP_CRITICAL_ALERTS,
+      unhealthy ? SlackChannel.CDP_CRITICAL_ALERTS : SlackChannel.CDP_ALERTS,
       unhealthy ? SlackPersona.WARNING_PROPAGATOR : SlackPersona.INFO_NOTIFIER,
       'Tinybird Health Report',
       sections,
