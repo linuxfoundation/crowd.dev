@@ -80,7 +80,7 @@
 
 <script lang="ts" setup>
 import type { SubProject } from '@/modules/lf/segments/types/Segments';
-import type { GitHubSettingsRepository } from '@/config/integrations/github-nango/types/GithubSettings';
+import type { GitHubSettingsRepository } from '@/config/integrations/github/types/GithubSettings';
 import { computed, reactive } from 'vue';
 import LfButton from '@/ui-kit/button/Button.vue';
 import LfModal from '@/ui-kit/modal/Modal.vue';

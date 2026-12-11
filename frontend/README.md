@@ -162,7 +162,7 @@ stay inside its module plus whatever it needs from `shared/` or `ui-kit/`.
    `src/config/identities/<key>/config.ts`.
 4. Add the integration's logo under `src/assets/images/integrations/`.
 
-Look at an existing integration (e.g. `github-nango` or `gitlab`) for the shape of `config.ts` and
+Look at an existing integration (e.g. `github` or `gitlab`) for the shape of `config.ts` and
 `IntegrationConfig`.
 
 ## How to add a ui-kit component

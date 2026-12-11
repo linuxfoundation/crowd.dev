@@ -80,14 +80,14 @@ import LfButton from '@/ui-kit/button/Button.vue';
 import LfIcon from '@/ui-kit/icon/Icon.vue';
 import LfSearch from '@/ui-kit/search/Search.vue';
 import LfGithubSettingsRepositoriesBulkSelect
-  from '@/config/integrations/github-nango/components/settings/github-settings-repositories-bulk-select.vue';
+  from '@/config/integrations/github/components/settings/github-settings-repositories-bulk-select.vue';
 import type {
   GitHubOrganization,
   GitHubSettingsRepository,
-} from '@/config/integrations/github-nango/types/GithubSettings';
-import LfGithubSettingsOrgItem from '@/config/integrations/github-nango/components/settings/github-settings-org-item.vue';
+} from '@/config/integrations/github/types/GithubSettings';
+import LfGithubSettingsOrgItem from '@/config/integrations/github/components/settings/github-settings-org-item.vue';
 import LfTable from '@/ui-kit/table/Table.vue';
-import LfGithubSettingsRepoItem from '@/config/integrations/github-nango/components/settings/github-settings-repo-item.vue';
+import LfGithubSettingsRepoItem from '@/config/integrations/github/components/settings/github-settings-repo-item.vue';
 import LfSvg from '@/shared/svg/svg.vue';
 
 defineOptions({

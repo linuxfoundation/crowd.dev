@@ -2,7 +2,7 @@ import authAxios from '@/shared/axios/auth-axios';
 import type {
   GitHubOrganization,
   GitHubRepository,
-} from '@/config/integrations/github-nango/types/GithubSettings';
+} from '@/config/integrations/github/types/GithubSettings';
 import type { Pagination } from '@/shared/types/Pagination';
 
 export class GithubApiService {
@@ -38,12 +38,8 @@ export class GithubApiService {
     return response.data;
   }
 
-  static async getOrganizationRepositories(
-    name: string,
-  ): Promise<GitHubRepository[]> {
-    const response = await authAxios.get(
-      `/integration/github/orgs/${name}/repos`,
-    );
+  static async getOrganizationRepositories(name: string): Promise<GitHubRepository[]> {
+    const response = await authAxios.get(`/integration/github/orgs/${name}/repos`);
 
     return response.data;
   }

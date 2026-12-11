@@ -2,7 +2,7 @@ import { defineAsyncComponent } from 'vue';
 import type { IntegrationConfig } from '@/config/integrations';
 
 const LfGithubSettingsDrawer = defineAsyncComponent(
-  () => import('@/config/integrations/github-nango/components/settings/github-settings-drawer.vue'),
+  () => import('@/config/integrations/github/components/settings/github-settings-drawer.vue'),
 );
 const GithubConnect = defineAsyncComponent(() => import('./components/github-connect.vue'));
 const GithubMappedRepos = defineAsyncComponent(
