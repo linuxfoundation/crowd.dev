@@ -54,6 +54,7 @@ export type AdoptionSkipReason =
   | 'PCC_ID_LINKED_ELSEWHERE'
   | 'SLUG_OR_NAME_TAKEN'
   | 'INSIGHTS_SLUG_TAKEN'
+  | 'NO_INSIGHTS_PROJECT'
 
 interface SlugChange {
   id: string
@@ -70,7 +71,7 @@ export interface Adoption {
   project: Pick<CdpSegment, 'id' | 'slug' | 'name'> | null
   adoptedProject: SlugChange | null
   subproject: SlugChange
-  insightsProject: SlugChange | null
+  insightsProject: SlugChange
   insightsUrlChanges: boolean
 }
 
@@ -142,8 +143,10 @@ export function planNonLfAdoption(
     return skip('SLUG_OR_NAME_TAKEN')
   }
 
+  const { insightsProjectId, insightsSlug } = candidateFacts
+  if (!insightsProjectId || !insightsSlug) return skip('NO_INSIGHTS_PROJECT')
   const insightsSlugOwner = facts.insightsProjectIdBySlug.get(pccSlug)
-  if (insightsSlugOwner && insightsSlugOwner !== candidateFacts.insightsProjectId) {
+  if (insightsSlugOwner && insightsSlugOwner !== insightsProjectId) {
     return skip('INSIGHTS_SLUG_TAKEN')
   }
 
@@ -154,15 +157,8 @@ export function planNonLfAdoption(
     pccName: name,
     group: describeSegment(group),
     subproject: { id: candidate.id, slugFrom: candidate.slug, slugTo: pccSlug },
-    insightsProject:
-      candidateFacts.insightsProjectId && candidateFacts.insightsSlug
-        ? {
-            id: candidateFacts.insightsProjectId,
-            slugFrom: candidateFacts.insightsSlug,
-            slugTo: pccSlug,
-          }
-        : null,
-    insightsUrlChanges: !!candidateFacts.insightsSlug && candidateFacts.insightsSlug !== pccSlug,
+    insightsProject: { id: insightsProjectId, slugFrom: insightsSlug, slugTo: pccSlug },
+    insightsUrlChanges: insightsSlug !== pccSlug,
   }
 
   if (target.project.pccProjectId !== pccProjectId) {
@@ -272,8 +268,8 @@ export async function loadAdoptionFacts(
 }
 
 export class AdoptionNoLongerApplies extends Error {
-  constructor(level: 'project' | 'subproject', adoption: Adoption) {
-    super(`The non-LF ${level} of ${adoption.pccSlug} changed since the plan was made`)
+  constructor(what: 'project' | 'subproject' | 'Insights project', adoption: Adoption) {
+    super(`The non-LF ${what} of ${adoption.pccSlug} changed since the plan was made`)
     this.name = 'AdoptionNoLongerApplies'
   }
 }
@@ -309,6 +305,12 @@ export async function applyNonLfAdoption(
           AND NOT s."isLF"
           AND s."sourceId" IS NULL
           AND s.slug = $(slugFrom)
+          AND EXISTS (
+            SELECT 1
+            FROM segments own
+            WHERE own.id = $(subprojectId)
+              AND own."parentId" = s.id
+          )
           AND NOT EXISTS (
             SELECT 1
             FROM segments other
@@ -370,9 +372,7 @@ export async function applyNonLfAdoption(
     )
     if (moved !== 1) throw new AdoptionNoLongerApplies('subproject', adoption)
 
-    if (!adoption.insightsProject) return
-
-    await tx.result(
+    const renamed = await tx.result(
       `
       UPDATE "insightsProjects"
       SET slug = $(pccSlug),
@@ -380,9 +380,17 @@ export async function applyNonLfAdoption(
           "updatedAt" = NOW()
       WHERE id = $(insightsProjectId)
         AND "deletedAt" IS NULL
+        AND "segmentId" = $(subprojectId)
+        AND slug = $(slugFrom)
       `,
-      { insightsProjectId: adoption.insightsProject.id, pccSlug },
+      {
+        insightsProjectId: adoption.insightsProject.id,
+        slugFrom: adoption.insightsProject.slugFrom,
+        subprojectId: adoption.subproject.id,
+        pccSlug,
+      },
     )
+    if (renamed !== 1) throw new AdoptionNoLongerApplies('Insights project', adoption)
     await tx.result(
       `
       INSERT INTO "collectionsInsightsProjects" ("collectionId", "insightsProjectId", starred)

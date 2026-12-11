@@ -399,10 +399,10 @@ describe('planNonLfAdoption', () => {
     ).toMatchObject({ action: 'ADOPT' })
   })
 
-  it('adopts a project that has no Insights project', () => {
+  it('leaves a project that has no Insights project as it is', () => {
     expect(
       plan(velero(), facts(veleroFacts({ insightsProjectId: null, insightsSlug: null }))),
-    ).toMatchObject({ action: 'ADOPT', insightsProject: null, insightsUrlChanges: false })
+    ).toMatchObject({ action: 'SKIP', reason: 'NO_INSIGHTS_PROJECT' })
   })
 })
 

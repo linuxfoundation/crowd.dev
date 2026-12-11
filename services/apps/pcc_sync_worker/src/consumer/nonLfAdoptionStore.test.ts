@@ -271,6 +271,11 @@ describe('applyNonLfAdoption', () => {
     const react = await createLfGroup(qx, 'react-foundation', 'react')
     const web = await createExternalProject(qx, 'nonlf_necolas-react-native-web')
     const [subprojectId] = web.subprojectIds
+    const insightsProjectId = await createInsightsProject(
+      qx,
+      'necolas-react-native-web',
+      subprojectId,
+    )
 
     await applyNonLfAdoption(
       qx,
@@ -287,8 +292,12 @@ describe('applyNonLfAdoption', () => {
           slugFrom: 'nonlf_necolas-react-native-web',
           slugTo: 'react-native-web',
         },
-        insightsProject: null,
-        insightsUrlChanges: false,
+        insightsProject: {
+          id: insightsProjectId,
+          slugFrom: 'necolas-react-native-web',
+          slugTo: 'react-native-web',
+        },
+        insightsUrlChanges: true,
       },
       null,
     )
@@ -384,8 +393,12 @@ describe('applyNonLfAdoption', () => {
             slugTo: 'velero',
           },
           subproject: { id: subprojectId, slugFrom: 'nonlf_vmware-tanzu-velero', slugTo: 'velero' },
-          insightsProject: null,
-          insightsUrlChanges: false,
+          insightsProject: {
+            id: await createInsightsProject(qx, 'vmware-tanzu-velero', subprojectId),
+            slugFrom: 'vmware-tanzu-velero',
+            slugTo: 'velero',
+          },
+          insightsUrlChanges: true,
         },
         null,
       ),
@@ -424,8 +437,12 @@ describe('applyNonLfAdoption', () => {
             slugTo: 'velero',
           },
           subproject: { id: subprojectId, slugFrom: 'nonlf_vmware-tanzu-velero', slugTo: 'velero' },
-          insightsProject: null,
-          insightsUrlChanges: false,
+          insightsProject: {
+            id: await createInsightsProject(qx, 'vmware-tanzu-velero', subprojectId),
+            slugFrom: 'vmware-tanzu-velero',
+            slugTo: 'velero',
+          },
+          insightsUrlChanges: true,
         },
         null,
       ),
@@ -479,5 +496,79 @@ describe('applyNonLfAdoption', () => {
     )
 
     expect(await collectionSlugsOf(qx, insightsProjectId)).toEqual([])
+  })
+
+  async function veleroReadyToAdopt(qx: QueryExecutor) {
+    const cncf = await createLfGroup(qx, 'cncf')
+    const velero = await createExternalProject(qx, 'nonlf_vmware-tanzu-velero')
+    const [subprojectId] = velero.subprojectIds
+    const insightsProjectId = await createInsightsProject(qx, 'vmware-tanzu-velero', subprojectId)
+    const adoption: Adoption = {
+      action: 'ADOPT',
+      pccProjectId: 'pcc-velero',
+      pccSlug: 'velero',
+      pccName: 'Velero',
+      group: { id: cncf.groupId, slug: 'cncf', name: 'cncf' },
+      project: null,
+      adoptedProject: {
+        id: velero.projectId,
+        slugFrom: 'nonlf_vmware-tanzu-velero',
+        slugTo: 'velero',
+      },
+      subproject: { id: subprojectId, slugFrom: 'nonlf_vmware-tanzu-velero', slugTo: 'velero' },
+      insightsProject: { id: insightsProjectId, slugFrom: 'vmware-tanzu-velero', slugTo: 'velero' },
+      insightsUrlChanges: true,
+    }
+    return { velero, subprojectId, insightsProjectId, adoption }
+  }
+
+  async function expectStillNonLf(qx: QueryExecutor, segmentIds: string[]) {
+    for (const id of segmentIds) {
+      expect(await segmentOf(qx, id)).toMatchObject({
+        slug: 'nonlf_vmware-tanzu-velero',
+        isLF: false,
+        sourceId: null,
+      })
+    }
+  }
+
+  test('changes nothing when the sub-project left the project since the plan', async ({ qx }) => {
+    const { velero, subprojectId, adoption } = await veleroReadyToAdopt(qx)
+    const other = await createExternalProject(qx, 'nonlf_other')
+    await qx.result(`UPDATE segments SET "parentId" = $(parentId) WHERE id = $(id)`, {
+      id: subprojectId,
+      parentId: other.projectId,
+    })
+
+    await expect(applyNonLfAdoption(qx, adoption, null)).rejects.toThrow(AdoptionNoLongerApplies)
+
+    await expectStillNonLf(qx, [velero.projectId, subprojectId])
+  })
+
+  test('undoes the segments when the Insights project is no longer as the plan saw it', async ({
+    qx,
+  }) => {
+    const { velero, subprojectId, insightsProjectId, adoption } = await veleroReadyToAdopt(qx)
+    await qx.result(`UPDATE "insightsProjects" SET slug = 'renamed-by-hand' WHERE id = $(id)`, {
+      id: insightsProjectId,
+    })
+
+    await expect(applyNonLfAdoption(qx, adoption, null)).rejects.toThrow(AdoptionNoLongerApplies)
+
+    await expectStillNonLf(qx, [velero.projectId, subprojectId])
+  })
+
+  test('undoes the segments when another Insights project took the PCC slug', async ({ qx }) => {
+    const { velero, subprojectId, insightsProjectId, adoption } = await veleroReadyToAdopt(qx)
+    await createInsightsProject(qx, 'velero', null)
+
+    await expect(applyNonLfAdoption(qx, adoption, null)).rejects.toThrow()
+
+    await expectStillNonLf(qx, [velero.projectId, subprojectId])
+    expect(
+      await qx.selectOne(`SELECT slug, "isLF" FROM "insightsProjects" WHERE id = $(id)`, {
+        id: insightsProjectId,
+      }),
+    ).toEqual({ slug: 'vmware-tanzu-velero', isLF: false })
   })
 })

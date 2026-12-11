@@ -436,7 +436,8 @@ export class PccProjectConsumer {
         plans = planNonLfAdoptions(projects, cdpSegments, facts)
       }
 
-      if (mode === 'on' && !this.lfCollectionId) {
+      const toAdopt = plans.filter((plan) => plan.action === 'ADOPT').length
+      if (mode === 'on' && toAdopt > 0 && !this.lfCollectionId) {
         log.warn(
           { jobId: job.id },
           'No Linux Foundation collection is set: adopted projects are not added to it',
@@ -471,7 +472,7 @@ export class PccProjectConsumer {
           jobId: job.id,
           mode,
           candidates: plans.length,
-          toAdopt: plans.filter((plan) => plan.action === 'ADOPT').length,
+          toAdopt,
           adopted,
           failed,
           skippedByReason,
