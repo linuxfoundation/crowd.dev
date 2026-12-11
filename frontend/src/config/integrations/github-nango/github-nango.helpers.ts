@@ -5,6 +5,3 @@ export const githubRepoConnectionMatcher = (settings: GitHubSettings) => {
 
   return (url: string): boolean => syncedUrls.has(url.toLowerCase());
 };
-
-export const isGithubIntegrationPlatform = (platform: string): boolean =>
-  platform === 'github' || platform === 'github-nango';
