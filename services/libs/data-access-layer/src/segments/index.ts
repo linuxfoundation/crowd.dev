@@ -489,13 +489,11 @@ export interface IRepoByPlatform {
  *
  * @param qx - Query executor
  * @param segmentId - The segment ID to get repos for
- * @param mergeGithubNango - If true, merges 'github-nango' platform into 'github' (default: true)
  * @returns Record of platform -> array of repo objects with url and enabled status
  */
 export async function getReposBySegmentGroupedByPlatform(
   qx: QueryExecutor,
   segmentId: string,
-  mergeGithubNango = true,
 ): Promise<Record<string, Array<{ url: string; enabled: boolean }>>> {
   const rows: IRepoByPlatform[] = await qx.select(
     `
@@ -516,18 +514,11 @@ export async function getReposBySegmentGroupedByPlatform(
   const result: Record<string, Array<{ url: string; enabled: boolean }>> = {}
 
   for (const row of rows) {
-    let platform = row.platform
-
-    // Merge github-nango into github if requested
-    if (mergeGithubNango && platform === PlatformType.GITHUB_NANGO) {
-      platform = PlatformType.GITHUB
+    if (!result[row.platform]) {
+      result[row.platform] = []
     }
 
-    if (!result[platform]) {
-      result[platform] = []
-    }
-
-    result[platform].push({ url: row.url, enabled: row.enabled })
+    result[row.platform].push({ url: row.url, enabled: row.enabled })
   }
 
   return result

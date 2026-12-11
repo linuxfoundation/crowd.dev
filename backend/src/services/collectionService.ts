@@ -713,9 +713,7 @@ export class CollectionService extends LoggerBase {
       const segment = await findSegmentById(qx, segmentId)
 
       const [githubIntegration] = integrations.filter(
-        (integration) =>
-          integration.platform === PlatformType.GITHUB ||
-          integration.platform === PlatformType.GITHUB_NANGO,
+        (integration) => integration.platform === PlatformType.GITHUB,
       )
 
       if (!githubIntegration) {
@@ -808,10 +806,7 @@ export class CollectionService extends LoggerBase {
       ]
 
       // Check for mapped repositories and add GitHub if there are any
-      const hasGithubMappedRepos = await hasMappedRepos(qx, segmentId, [
-        PlatformType.GITHUB,
-        PlatformType.GITHUB_NANGO,
-      ])
+      const hasGithubMappedRepos = await hasMappedRepos(qx, segmentId, [PlatformType.GITHUB])
       if (hasGithubMappedRepos && !platforms.includes(PlatformType.GITHUB)) {
         platforms.push(PlatformType.GITHUB)
       }

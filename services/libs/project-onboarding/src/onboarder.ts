@@ -1,6 +1,6 @@
 import { canonicalizeRepoUrl, groupBy, mapWithConcurrency } from '@crowd/common'
 import { organizationLabel } from '@crowd/slack'
-import { GITHUB_INTEGRATION_PLATFORMS } from '@crowd/types'
+import { PlatformType } from '@crowd/types'
 
 import {
   IGithubIntegrationSnapshot,
@@ -262,7 +262,7 @@ async function queryGithubIntegration(
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       segments: [segmentId],
-      filter: { and: [{ platform: { in: GITHUB_INTEGRATION_PLATFORMS } }] },
+      filter: { and: [{ platform: { eq: PlatformType.GITHUB } }] },
       limit: 1,
       offset: 0,
     }),

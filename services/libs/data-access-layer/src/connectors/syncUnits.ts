@@ -680,7 +680,7 @@ export async function hasActiveSyncUnitsForChannelElsewhere(
   integrationId: string,
   channelId: string,
   staleLockBefore: Date,
-  platforms: readonly string[],
+  platform: string,
 ): Promise<boolean> {
   const row = await qx.selectOne(
     `SELECT EXISTS (
@@ -689,13 +689,13 @@ export async function hasActiveSyncUnitsForChannelElsewhere(
        JOIN public.integrations i ON i.id = su."integrationId"
        WHERE su."channelId" = $(channelId)
          AND su."integrationId" <> $(integrationId)
-         AND i.platform = ANY($(platforms)::text[])
+         AND i.platform = $(platform)
          AND (
            (su.status <> 'decommissioned' AND i."deletedAt" IS NULL)
            OR su."lockedAt" >= $(staleLockBefore)
          )
      ) AS exists`,
-    { integrationId, channelId, platforms, staleLockBefore },
+    { integrationId, channelId, platform, staleLockBefore },
   )
   return row.exists === true
 }

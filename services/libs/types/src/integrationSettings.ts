@@ -199,7 +199,6 @@ export interface IConfluenceIntegrationSettings {
 
 export type IntegrationSettingsMap = {
   [PlatformType.GITHUB]: IGithubIntegrationSettings
-  [PlatformType.GITHUB_NANGO]: IGithubIntegrationSettings
   [PlatformType.GITLAB]: IGitlabIntegrationSettings
   [PlatformType.DISCORD]: IDiscordIntegrationSettings
   [PlatformType.SLACK]: ISlackIntegrationSettings

@@ -571,7 +571,7 @@ class SegmentRepository extends RepositoryBase<
     const subprojects = projects.map((p) => p.subprojects).flat()
     const integrationsBySegments = await this.queryIntegrationsForSubprojects(subprojects)
     const qx = SequelizeRepository.getQueryExecutor(this.options)
-    const githubPlatforms = [PlatformType.GITHUB, PlatformType.GITHUB_NANGO]
+    const githubPlatforms = [PlatformType.GITHUB]
     const mappedGithubReposBySegments = (
       await Promise.all(
         subprojects.map(async (s) => ({

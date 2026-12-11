@@ -445,7 +445,7 @@ describe('connectRepoToSegment', () => {
         }
         if (url.endsWith('/integration/query')) {
           expect(JSON.parse(init?.body ?? '{}').filter).toEqual({
-            and: [{ platform: { in: ['github', 'github-nango'] } }],
+            and: [{ platform: { eq: 'github' } }],
           })
           const rows = existingIntegration
             ? [{ id: existingIntegration.id, settings: { orgs: existingIntegration.orgs } }]

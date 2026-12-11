@@ -4,7 +4,7 @@ import {
   IRequestQuestion,
   IRequestQuestionOption,
 } from '@crowd/data-access-layer/src/project-catalog/types'
-import { isGithubIntegrationPlatform } from '@crowd/types'
+import { PlatformType } from '@crowd/types'
 
 import { MAX_BUTTON_TEXT_LENGTH } from './botCopy'
 import { OnboardingConfigurationError } from './errors'
@@ -89,7 +89,7 @@ export const INTEGRATION_ACTIONS: Record<CdpIntegrationState, CdpIntegrationActi
 }
 
 export function toCdpIntegrationState(platforms: string[]): CdpIntegrationState {
-  return platforms.some(isGithubIntegrationPlatform) ? 'github-nango' : 'none'
+  return platforms.includes(PlatformType.GITHUB) ? 'github-nango' : 'none'
 }
 
 export function normalizeName(value: string): string {

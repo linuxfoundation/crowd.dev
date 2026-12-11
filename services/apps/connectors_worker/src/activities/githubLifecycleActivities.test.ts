@@ -100,7 +100,7 @@ const owners = { gitIntegrationId: 'git-1', insightsProjectId: 'ip-1' }
 
 const nangoIntegration = (orgs: { name: string; fullSync: boolean }[]) => ({
   id: 'int-1',
-  platform: 'github-nango',
+  platform: 'github',
   segmentId: 'seg-1',
   settings: { orgs },
   deletedAt: null,
@@ -128,7 +128,7 @@ describe('github lifecycle activities', () => {
     mocks.sleep.mockImplementation(async (ms: number) => {
       vi.setSystemTime(Date.now() + ms)
     })
-    mocks.getCredential.mockResolvedValue({ platform: 'github-nango' })
+    mocks.getCredential.mockResolvedValue({ platform: 'github' })
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
       nangoIntegration([{ name: 'acme', fullSync: true }]),
     )
@@ -1066,10 +1066,7 @@ describe('github lifecycle activities', () => {
   })
 
   it('plans the lifecycle from live repos, channels and ownership, and flags non github or missing integrations', async () => {
-    mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
-      ...nangoIntegration([]),
-      platform: 'github',
-    })
+    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(nangoIntegration([]))
     mocks.getReposForGithubIntegration.mockResolvedValue(
       ['New', 'Kept', 'NangoOnly', 'Gone', 'GoneNoUnits'].map((name) => ({
         url: `https://github.com/Acme/${name}`,

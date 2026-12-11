@@ -112,10 +112,7 @@ export async function createActivityRelations(
 }
 
 function activityTypesFor(platform: PlatformType): string[] {
-  // Treat github-nango as github for activity types.
-  const key = platform === PlatformType.GITHUB_NANGO ? PlatformType.GITHUB : platform
-
-  const types = Object.keys(DEFAULT_ACTIVITY_TYPE_SETTINGS[key] ?? {})
+  const types = Object.keys(DEFAULT_ACTIVITY_TYPE_SETTINGS[platform] ?? {})
 
   return types.length > 0 ? types : ['activity']
 }
@@ -126,7 +123,6 @@ function channelFor(platform: PlatformType): string {
 
   switch (platform) {
     case PlatformType.GITHUB:
-    case PlatformType.GITHUB_NANGO:
     case PlatformType.GIT:
       return `https://github.com/${org}/${repo}`
 

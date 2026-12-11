@@ -2,14 +2,12 @@ import { DEFAULT_TENANT_ID, generateUUIDv4 } from '@crowd/common'
 import { getServiceChildLogger } from '@crowd/logging'
 import {
   AUTO_MANAGED_INTEGRATION_PLATFORMS,
-  GITHUB_INTEGRATION_PLATFORMS,
   IGithubIntegrationSettings,
   IIntegration,
   IntegrationRunState,
   IntegrationState,
   LEGACY_GITHUB_INTEGRATION_PLATFORM,
   PlatformType,
-  isGithubIntegrationPlatform,
 } from '@crowd/types'
 
 import { REPOSITORY_NOT_FOUND_ERROR_CLASS } from '../connectors/types'
@@ -24,13 +22,6 @@ const ADMIN_NOT_CONNECTABLE_PLATFORMS: string[] = [
   PlatformType.MAILINGLIST,
   LEGACY_GITHUB_INTEGRATION_PLATFORM,
 ]
-
-function integrationPlatformValues(platform: string | null): readonly string[] | null {
-  if (platform === null) {
-    return null
-  }
-  return isGithubIntegrationPlatform(platform) ? GITHUB_INTEGRATION_PLATFORMS : [platform]
-}
 
 export function normalizeRepoUrl(url: string): string {
   try {
@@ -123,7 +114,7 @@ export async function fetchGlobalIntegrations(
                JOIN segments s ON i."segmentId" = s.id
         WHERE i."status" = ANY ($(status)::text[])
           AND i."deletedAt" IS NULL
-          AND ($(platformValues)::text[] IS NULL OR i."platform" = ANY ($(platformValues)::text[]))
+          AND ($(platform) IS NULL OR i."platform" = $(platform))
           AND ($(segmentId) IS NULL OR s.id = $(segmentId) OR s."parentId" = $(segmentId) OR s."grandparentId" = $(segmentId))
           AND ($(isLF)::boolean IS NULL OR s."isLF" = $(isLF))
           AND s.name ILIKE $(query)
@@ -132,7 +123,7 @@ export async function fetchGlobalIntegrations(
       `,
     {
       status,
-      platformValues: integrationPlatformValues(platform),
+      platform,
       segmentId,
       isLF: isLF ?? null,
       query: `%${query}%`,
@@ -166,14 +157,14 @@ export async function fetchGlobalIntegrationsCount(
                JOIN segments s ON i."segmentId" = s.id
         WHERE i."status" = ANY ($(status)::text[])
           AND i."deletedAt" IS NULL
-          AND ($(platformValues)::text[] IS NULL OR i."platform" = ANY ($(platformValues)::text[]))
+          AND ($(platform) IS NULL OR i."platform" = $(platform))
           AND ($(segmentId) IS NULL OR s.id = $(segmentId) OR s."parentId" = $(segmentId) OR s."grandparentId" = $(segmentId))
           AND ($(isLF)::boolean IS NULL OR s."isLF" = $(isLF))
           AND s.name ILIKE $(query)
       `,
     {
       status,
-      platformValues: integrationPlatformValues(platform),
+      platform,
       segmentId,
       isLF: isLF ?? null,
       query: `%${query}%`,
@@ -209,12 +200,12 @@ export async function fetchGlobalNotConnectedIntegrations(
                                       UNION
                                       SELECT unnest(COALESCE($(platforms)::text[], '{}'::text[]))
                                       UNION
-                                      SELECT CASE WHEN platform = 'github-nango' THEN 'github' ELSE platform END
+                                      SELECT platform
                                       FROM public.integrations) known
                                 WHERE platform IS NOT NULL
                                   AND NOT platform = ANY ($(notConnectable)::text[])
                                   AND ($(platforms)::text[] IS NULL OR platform = ANY ($(platforms)::text[]))),
-           connected_platforms AS (SELECT CASE WHEN i.platform = 'github-nango' THEN 'github' ELSE i.platform END AS platform,
+           connected_platforms AS (SELECT i.platform,
                                           s.id as "segmentId"
                                    FROM integrations i
                                           JOIN "segments" s ON i."segmentId" = s.id
@@ -276,12 +267,12 @@ export async function fetchGlobalNotConnectedIntegrationsCount(
                                       UNION
                                       SELECT unnest(COALESCE($(platforms)::text[], '{}'::text[]))
                                       UNION
-                                      SELECT CASE WHEN platform = 'github-nango' THEN 'github' ELSE platform END
+                                      SELECT platform
                                       FROM public.integrations) known
                                 WHERE platform IS NOT NULL
                                   AND NOT platform = ANY ($(notConnectable)::text[])
                                   AND ($(platforms)::text[] IS NULL OR platform = ANY ($(platforms)::text[]))),
-           connected_platforms AS (SELECT CASE WHEN i.platform = 'github-nango' THEN 'github' ELSE i.platform END AS platform,
+           connected_platforms AS (SELECT i.platform,
                                           s.id as "segmentId"
                                    FROM integrations i
                                           JOIN "segments" s ON i."segmentId" = s.id
@@ -329,7 +320,7 @@ export async function fetchGlobalIntegrationsStatusCount(
                COUNT(*) AS count
         FROM "integrations" i
         WHERE i."deletedAt" IS NULL
-          AND ($(platformValues)::text[] IS NULL OR i."platform" = ANY ($(platformValues)::text[]))
+          AND ($(platform) IS NULL OR i."platform" = $(platform))
           AND ($(segmentId) IS NULL OR i."segmentId" = $(segmentId) OR
                EXISTS (SELECT 1 FROM segments s WHERE s.id = i."segmentId" AND (s."parentId" = $(segmentId) OR s."grandparentId" = $(segmentId))))
           AND ($(isLF)::boolean IS NULL OR
@@ -338,7 +329,7 @@ export async function fetchGlobalIntegrationsStatusCount(
         GROUP BY i.status
     `,
     {
-      platformValues: integrationPlatformValues(platform),
+      platform,
       segmentId,
       isLF: isLF ?? null,
       autoManaged: AUTO_MANAGED_INTEGRATION_PLATFORMS,
@@ -699,8 +690,7 @@ export async function findRepositoriesForSegment(
   qx: QueryExecutor,
   segmentId: string,
 ): Promise<Record<string, Array<{ url: string; label: string; enabled: boolean }>>> {
-  // Get all repos grouped by platform (github-nango merged into github)
-  const reposByPlatform = await getReposBySegmentGroupedByPlatform(qx, segmentId, true)
+  const reposByPlatform = await getReposBySegmentGroupedByPlatform(qx, segmentId)
 
   // Transform to include URLs, labels, and enabled status
   const result: Record<string, Array<{ url: string; label: string; enabled: boolean }>> = {}
@@ -765,11 +755,11 @@ export async function listGithubChannelsOwnedElsewhere(
     JOIN integration.sync_units su ON lower(su."channelName") = lower(k.key)
     JOIN integrations i
       ON i.id = su."integrationId"
-     AND i.platform = ANY($(platforms)::text[])
+     AND i.platform = $(platform)
      AND i."deletedAt" IS NULL
     WHERE su."integrationId" <> $(integrationId)
     `,
-    { channelKeys, integrationId, platforms: GITHUB_INTEGRATION_PLATFORMS },
+    { channelKeys, integrationId, platform: PlatformType.GITHUB },
   )
   return rows.map((row) => row.channelKey)
 }
@@ -787,7 +777,7 @@ export async function listGithubRepoKeysUnderOwners(
     WITH live_integrations AS (
       SELECT id
       FROM integrations
-      WHERE platform = ANY($(platforms)::text[])
+      WHERE platform = $(platform)
         AND "deletedAt" IS NULL
     )
     SELECT lower(r.url) AS key
@@ -798,7 +788,7 @@ export async function listGithubRepoKeysUnderOwners(
     WHERE r.url LIKE 'https://github.com/%'
       AND lower(split_part(r.url, '/', 4)) = ANY($(owners)::text[])
     `,
-    { owners, platforms: GITHUB_INTEGRATION_PLATFORMS },
+    { owners, platform: PlatformType.GITHUB },
   )
   return rows.map((row) => row.key)
 }
@@ -809,7 +799,7 @@ export async function listGithubIntegrationsNeedingReconcile(qx: QueryExecutor):
     WITH nango_integrations AS (
       SELECT id, settings, "deletedAt"
       FROM integrations
-      WHERE platform = ANY($(platforms)::text[])
+      WHERE platform = $(platform)
     ),
     live_integrations AS (
       SELECT id, settings
@@ -900,7 +890,7 @@ export async function listGithubIntegrationsNeedingReconcile(qx: QueryExecutor):
     SELECT "integrationId" FROM not_found_units
     `,
     {
-      platforms: GITHUB_INTEGRATION_PLATFORMS,
+      platform: PlatformType.GITHUB,
       notFoundErrorClass: REPOSITORY_NOT_FOUND_ERROR_CLASS,
     },
   )

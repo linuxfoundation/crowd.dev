@@ -249,10 +249,6 @@ export default class DataSinkService extends LoggerBase {
         if (integration) {
           result.platform = integration.platform
 
-          if (result.platform === PlatformType.GITHUB_NANGO) {
-            result.platform = PlatformType.GITHUB
-          }
-
           const platform = (payload.data as IActivityData).platform as PlatformType
 
           if (

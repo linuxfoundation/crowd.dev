@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { GITHUB_INTEGRATION_PLATFORMS, PlatformType } from '@crowd/types'
+import { PlatformType } from '@crowd/types'
 
 export enum NangoIntegration {
   GERRIT = 'gerrit',
@@ -20,7 +20,7 @@ export const nangoIntegrationToPlatform = (integration: NangoIntegration): Platf
     case NangoIntegration.GERRIT:
       return PlatformType.GERRIT
     case NangoIntegration.GITHUB:
-      return PlatformType.GITHUB_NANGO
+      return PlatformType.GITHUB
     case NangoIntegration.JIRA_CLOUD_BASIC:
     case NangoIntegration.JIRA_DATA_CENTER_API_KEY:
     case NangoIntegration.JIRA_DATA_CENTER_BASIC:
@@ -36,14 +36,6 @@ export const nangoIntegrationToPlatform = (integration: NangoIntegration): Platf
   }
 }
 
-export const nangoIntegrationToPlatforms = (integration: NangoIntegration): PlatformType[] => {
-  if (integration === NangoIntegration.GITHUB) {
-    return [...GITHUB_INTEGRATION_PLATFORMS]
-  }
-  const platform = nangoIntegrationToPlatform(integration)
-  return platform ? [platform] : []
-}
-
 export const platformToNangoIntegration = (
   platform: PlatformType,
   platformSetting: any,
@@ -51,7 +43,7 @@ export const platformToNangoIntegration = (
   switch (platform) {
     case PlatformType.GERRIT:
       return NangoIntegration.GERRIT
-    case PlatformType.GITHUB_NANGO:
+    case PlatformType.GITHUB:
       return NangoIntegration.GITHUB
     case PlatformType.JIRA:
     case PlatformType.CONFLUENCE:
