@@ -81,6 +81,9 @@ export interface IDiscoverFullSyncReposResult {
 
 export interface IGithubLifecyclePlan extends IGithubLifecycleDiff {
   found: boolean
+  github?: boolean
+  // Kept until workflows started before the github field existed have finished:
+  // their recorded plans only carry githubNango.
   githubNango: boolean
   deleted: boolean
   desired: number
@@ -191,7 +194,7 @@ async function sleepWithHeartbeats(ms: number): Promise<void> {
   }
 }
 
-function isLiveGithubNango(
+function isLiveGithub(
   integration: IGithubLifecycleIntegration | null,
 ): integration is IGithubLifecycleIntegration {
   return (
@@ -252,7 +255,7 @@ async function discoveryState(
   org: string,
 ): Promise<DiscoveryState> {
   const integration = await fetchGithubLifecycleIntegration(qx, integrationId)
-  if (!isLiveGithubNango(integration)) {
+  if (!isLiveGithub(integration)) {
     return 'integration_deleted'
   }
   return fullSyncOrgs(integration).includes(org) ? 'full_sync' : 'org_not_full_sync'
@@ -734,7 +737,7 @@ export async function discoverFullSyncRepos({
 }): Promise<IDiscoverFullSyncReposResult> {
   const qx = writerQx()
   const integration = await fetchGithubLifecycleIntegration(qx, integrationId)
-  if (!isLiveGithubNango(integration)) {
+  if (!isLiveGithub(integration)) {
     return NO_DISCOVERY
   }
   await refreshRepoAvailability(qx, integrationId)
@@ -816,11 +819,11 @@ export async function planGithubLifecycle({
     deletesSuppressed: false,
   }
   if (!integration) {
-    return { found: false, githubNango: false, deleted: false, ...nothing }
+    return { found: false, github: false, githubNango: false, deleted: false, ...nothing }
   }
   const deleted = integration.deletedAt !== null
   if (integration.platform !== PlatformType.GITHUB) {
-    return { found: true, githubNango: false, deleted, ...nothing }
+    return { found: true, github: false, githubNango: false, deleted, ...nothing }
   }
 
   const [repoUrls, channels] = await Promise.all([
@@ -839,7 +842,14 @@ export async function planGithubLifecycle({
     ownedElsewhere,
   })
 
-  return { found: true, githubNango: true, deleted, desired: desiredKeys.length, ...diff }
+  return {
+    found: true,
+    github: true,
+    githubNango: true,
+    deleted,
+    desired: desiredKeys.length,
+    ...diff,
+  }
 }
 
 function isRateLimited(result: OnboardRepoResult): result is RateLimitedResult {
@@ -913,7 +923,7 @@ async function desiredReposIfLive(
   qx: QueryExecutor,
   integrationId: string,
 ): Promise<Map<string, string> | null> {
-  if (!isLiveGithubNango(await fetchGithubLifecycleIntegration(qx, integrationId))) {
+  if (!isLiveGithub(await fetchGithubLifecycleIntegration(qx, integrationId))) {
     return null
   }
   const stored = new Map<string, string>()

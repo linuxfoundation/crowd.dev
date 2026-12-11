@@ -132,7 +132,7 @@ in order:
    repo's URL is used as `forkedFrom`, with one special case: the Linux kernel's GitHub mirror
    (`torvalds/linux`) is rewritten to its canonical `git.kernel.org` URL instead of pointing at
    its GitHub parent.
-4. **Connect the GitHub integration.** `POST /github-nango-connect` with the org, repo,
+4. **Connect the GitHub integration.** `POST /github-connect` with the org, repo,
    `forkedFrom`, and avatar collected above, mapping the repo URL to the new segment id — this
    is what actually starts data ingestion for the project going forward.
 

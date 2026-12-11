@@ -47,8 +47,8 @@ export default (app) => {
     `/integration/github/orgs/:org/repos`,
     safeWrap(require('./helpers/githubOrgRepos').default),
   )
-  app.post('/github-connect', safeWrap(require('./helpers/githubNangoConnect').default))
-  app.post('/github-nango-connect', safeWrap(require('./helpers/githubNangoConnect').default))
+  app.post('/github-connect', safeWrap(require('./helpers/githubConnect').default))
+  app.post('/github-nango-connect', safeWrap(require('./helpers/githubConnect').default))
   app.put(
     `/discord-authenticate/:guild_id`,
     safeWrap(require('./helpers/discordAuthenticate').default),

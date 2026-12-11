@@ -14,7 +14,7 @@
     "recalculate-enrichment-affiliations": "tsx src/bin/recalculate-enrichment-affiliations.ts",
     "recalculate-all-affiliations": "tsx src/bin/recalculate-all-affiliations.ts",
     "add-lf-projects-to-collection": "tsx src/bin/add-lf-projects-to-collection.ts",
-    "delete-github-nango-connections": "tsx src/bin/delete-github-nango-connections.ts",
+    "delete-nango-github-connections": "tsx src/bin/delete-nango-github-connections.ts",
     "seed-organization-slugs": "tsx src/bin/seed-organization-slugs.ts",
     "backfill-merged-organization-slugs": "tsx src/bin/backfill-merged-organization-slugs.ts"
   },

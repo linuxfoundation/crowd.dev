@@ -15,7 +15,7 @@ import {
   fetchGithubIntegrationMapping,
   fetchGithubOrgLogo,
   mergeGithubOrgSettings,
-  postGithubNangoConnect,
+  postGithubConnect,
   readBackendApiConfig,
 } from '@crowd/project-onboarding/src/onboarder'
 import type { IGithubOrgSettings } from '@crowd/project-onboarding/src/types'
@@ -370,7 +370,7 @@ async function postDecisions(
   })
 
   try {
-    await postGithubNangoConnect(payload, config.apiUrl, config.apiToken)
+    await postGithubConnect(payload, config.apiUrl, config.apiToken)
   } catch (err) {
     if (err instanceof BackendRequestError && err.status >= 400 && err.status < 500) {
       return refuseAll(integrationId, renames, err.message)

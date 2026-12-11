@@ -1,6 +1,6 @@
 import { getServiceChildLogger } from '@crowd/logging'
 
-const log = getServiceChildLogger('delete-github-nango-connections')
+const log = getServiceChildLogger('delete-nango-github-connections')
 
 const USAGE = `Delete every GitHub connection in Nango Cloud (linuxfoundation/lfx-cdp-insights-ops#1123)
 
@@ -10,8 +10,8 @@ are never touched. Dry run unless --execute is given. Safe to run again after a 
 list is read from Nango on every run, and a connection that is already gone counts as done.
 
 Usage:
-  npx tsx src/bin/delete-github-nango-connections.ts [options]
-  (or pnpm run --silent delete-github-nango-connections [options])
+  npx tsx src/bin/delete-nango-github-connections.ts [options]
+  (or pnpm run --silent delete-nango-github-connections [options])
 
 Options:
   --census           Read only: count the connections of every Nango integration and exit
