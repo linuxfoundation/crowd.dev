@@ -9,8 +9,6 @@ import IncomingWebhookRepository from '@crowd/data-access-layer/src/old/apps/int
 import { IStreamData } from '@crowd/data-access-layer/src/old/apps/integration_stream_worker/integrationStream.data'
 import IntegrationStreamRepository from '@crowd/data-access-layer/src/old/apps/integration_stream_worker/integrationStream.repo'
 import { fetchIntegrationMembersPaginated } from '@crowd/data-access-layer/src/old/lib/integrations/members'
-import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
-import { populateGithubSettingsWithRepos } from '@crowd/data-access-layer/src/repositories'
 import {
   INTEGRATION_SERVICES,
   IProcessStreamContext,
@@ -242,15 +240,6 @@ export default class IntegrationStreamService extends LoggerBase {
       return false
     }
 
-    // Populate orgs[].repos from repositories table for github integrations
-    if (streamInfo.integrationType === PlatformType.GITHUB) {
-      streamInfo.integrationSettings = await populateGithubSettingsWithRepos(
-        dbStoreQx(this.store),
-        streamInfo.integrationId,
-        streamInfo.integrationSettings,
-      )
-    }
-
     if (streamInfo.runId) {
       this.log.warn({ streamId }, 'Stream is a regular stream! Processing as such!')
       return await this.processStream(streamId)
@@ -417,15 +406,6 @@ export default class IntegrationStreamService extends LoggerBase {
     if (!streamInfo) {
       this.log.error({ streamId }, 'Stream not found!')
       return false
-    }
-
-    // Populate orgs[].repos from repositories table for github integrations
-    if (streamInfo.integrationType === PlatformType.GITHUB) {
-      streamInfo.integrationSettings = await populateGithubSettingsWithRepos(
-        dbStoreQx(this.store),
-        streamInfo.integrationId,
-        streamInfo.integrationSettings,
-      )
     }
 
     if (streamInfo.webhookId) {

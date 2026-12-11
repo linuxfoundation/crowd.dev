@@ -17,7 +17,6 @@ import {
   EagleEyeConfiguration,
   EncryptionConfiguration,
   EnrichmentConfiguration,
-  GithubConfiguration,
   GithubTokenConfiguration,
   GitlabConfiguration,
   IOpenSearchConfig,
@@ -114,8 +113,6 @@ export const TWITTER_CONFIG: TwitterConfiguration = config.get<TwitterConfigurat
 export const SLACK_CONFIG: SlackConfiguration = config.get<SlackConfiguration>('slack')
 
 export const DISCORD_CONFIG: DiscordConfiguration = config.get<DiscordConfiguration>('discord')
-
-export const GITHUB_CONFIG: GithubConfiguration = config.get<GithubConfiguration>('github')
 
 export const GITHUB_ISSUE_REPORTER_CONFIG: IGithubIssueReporterConfiguration =
   config.get<IGithubIssueReporterConfiguration>('githubIssueReporter')
