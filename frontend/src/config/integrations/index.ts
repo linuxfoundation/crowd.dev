@@ -1,5 +1,5 @@
 import type { Component } from 'vue';
-import github from './github-nango/config';
+import github from './github/config';
 import git from './git/config';
 import groupsio from './groupsio/config';
 import confluence from './confluence/config';

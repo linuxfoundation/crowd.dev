@@ -98,9 +98,9 @@ const channelOf = ({ channelId, channelName }: { channelId: string; channelName:
 
 const owners = { gitIntegrationId: 'git-1', insightsProjectId: 'ip-1' }
 
-const nangoIntegration = (orgs: { name: string; fullSync: boolean }[]) => ({
+const githubIntegration = (orgs: { name: string; fullSync: boolean }[]) => ({
   id: 'int-1',
-  platform: 'github-nango',
+  platform: 'github',
   segmentId: 'seg-1',
   settings: { orgs },
   deletedAt: null,
@@ -128,9 +128,9 @@ describe('github lifecycle activities', () => {
     mocks.sleep.mockImplementation(async (ms: number) => {
       vi.setSystemTime(Date.now() + ms)
     })
-    mocks.getCredential.mockResolvedValue({ platform: 'github-nango' })
+    mocks.getCredential.mockResolvedValue({ platform: 'github' })
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
-      nangoIntegration([{ name: 'acme', fullSync: true }]),
+      githubIntegration([{ name: 'acme', fullSync: true }]),
     )
     mocks.listGithubRepoKeysUnderOwners.mockResolvedValue([])
     mocks.listUnavailableRepoUrlsForIntegration.mockResolvedValue([])
@@ -152,7 +152,7 @@ describe('github lifecycle activities', () => {
     const elsewhere = orgRepo('Elsewhere')
     const fork = orgRepo('Fork', true)
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
-      nangoIntegration([
+      githubIntegration([
         { name: 'acme', fullSync: true },
         { name: 'bad name!', fullSync: true },
         { name: 'partial', fullSync: false },
@@ -242,7 +242,7 @@ describe('github lifecycle activities', () => {
 
     vi.clearAllMocks()
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
-      nangoIntegration([
+      githubIntegration([
         { name: 'acme', fullSync: true },
         { name: 'broken', fullSync: true },
         { name: 'other', fullSync: true },
@@ -273,7 +273,7 @@ describe('github lifecycle activities', () => {
     })
 
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
-      ...nangoIntegration([{ name: 'acme', fullSync: true }]),
+      ...githubIntegration([{ name: 'acme', fullSync: true }]),
       deletedAt: '2026-10-01T00:00:00Z',
     })
     await expect(discoverFullSyncRepos({ integrationId: 'int-1' })).resolves.toEqual({
@@ -288,7 +288,7 @@ describe('github lifecycle activities', () => {
 
     vi.clearAllMocks()
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
-      nangoIntegration([
+      githubIntegration([
         { name: 'acme', fullSync: true },
         { name: 'broken', fullSync: true },
       ]),
@@ -321,7 +321,7 @@ describe('github lifecycle activities', () => {
       return [fresh]
     })
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
-      nangoIntegration(['acme', 'broken', 'blocked'].map((name) => ({ name, fullSync: true }))),
+      githubIntegration(['acme', 'broken', 'blocked'].map((name) => ({ name, fullSync: true }))),
     )
     mocks.getReposForGithubIntegration.mockResolvedValue([
       { url: known.channelName },
@@ -346,7 +346,7 @@ describe('github lifecycle activities', () => {
 
     vi.clearAllMocks()
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
-      nangoIntegration(['acme', 'forbidden'].map((name) => ({ name, fullSync: true }))),
+      githubIntegration(['acme', 'forbidden'].map((name) => ({ name, fullSync: true }))),
     )
     await expect(discoverFullSyncRepos({ integrationId: 'int-1' })).resolves.toEqual({
       renameValidationComplete: false,
@@ -361,7 +361,7 @@ describe('github lifecycle activities', () => {
 
     vi.clearAllMocks()
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
-      nangoIntegration([{ name: 'broken', fullSync: true }]),
+      githubIntegration([{ name: 'broken', fullSync: true }]),
     )
     mocks.getReposForGithubIntegration.mockResolvedValue([
       { url: 'https://github.com/alice/x' },
@@ -432,7 +432,7 @@ describe('github lifecycle activities', () => {
     vi.clearAllMocks()
     const forks = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7'].map((name) => orgRepo(name, true))
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
-      nangoIntegration([{ name: 'acme', fullSync: true }]),
+      githubIntegration([{ name: 'acme', fullSync: true }]),
     )
     mocks.getReposForGithubIntegration.mockResolvedValue([])
     mocks.listOrgRepos.mockResolvedValue(forks)
@@ -495,7 +495,7 @@ describe('github lifecycle activities', () => {
       'oldorg/ccc': key('neworg', 'ccc'),
     }
     const orgs = ['acme', 'beta', 'neworg'].map((name) => ({ name, fullSync: true }))
-    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(nangoIntegration(orgs))
+    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(githubIntegration(orgs))
     mocks.getReposForGithubIntegration.mockResolvedValue([
       ...['aaa', 'bbb', 'ccc'].map((name) => ({ url: key('oldorg', name) })),
       { url: key('acme', 'x') },
@@ -694,8 +694,8 @@ describe('github lifecycle activities', () => {
     ]
     mocks.listGithubRepoKeysUnderOwners.mockResolvedValue([])
     mocks.fetchGithubLifecycleIntegration
-      .mockResolvedValueOnce(nangoIntegration(twoOrgs))
-      .mockResolvedValue({ ...nangoIntegration(twoOrgs), deletedAt: '2026-10-22T09:59:00Z' })
+      .mockResolvedValueOnce(githubIntegration(twoOrgs))
+      .mockResolvedValue({ ...githubIntegration(twoOrgs), deletedAt: '2026-10-22T09:59:00Z' })
     await expect(discoverFullSyncRepos({ integrationId: 'int-1' })).resolves.toEqual({
       renameValidationComplete: true,
       renames: [],
@@ -710,9 +710,9 @@ describe('github lifecycle activities', () => {
 
     vi.clearAllMocks()
     mocks.fetchGithubLifecycleIntegration
-      .mockResolvedValueOnce(nangoIntegration(twoOrgs))
+      .mockResolvedValueOnce(githubIntegration(twoOrgs))
       .mockResolvedValue(
-        nangoIntegration([
+        githubIntegration([
           { name: 'acme', fullSync: false },
           { name: 'beta', fullSync: true },
         ]),
@@ -725,7 +725,7 @@ describe('github lifecycle activities', () => {
     })
 
     vi.clearAllMocks()
-    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(nangoIntegration(twoOrgs))
+    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(githubIntegration(twoOrgs))
     mocks.listOrgRepos.mockResolvedValue([])
     mocks.resolveInstallationId.mockRejectedValueOnce(new Error('no installation'))
     await expect(discoverFullSyncRepos({ integrationId: 'int-1' })).resolves.toEqual({
@@ -753,7 +753,7 @@ describe('github lifecycle activities', () => {
     const resetOnboardScenario = (desiredUrls: string[]) => {
       vi.clearAllMocks()
       mocks.onboardGithubRepo.mockReset()
-      mocks.fetchGithubLifecycleIntegration.mockReset().mockResolvedValue(nangoIntegration([]))
+      mocks.fetchGithubLifecycleIntegration.mockReset().mockResolvedValue(githubIntegration([]))
       mocks.getReposForGithubIntegration
         .mockReset()
         .mockResolvedValue(desiredUrls.map((url) => ({ url })))
@@ -860,7 +860,7 @@ describe('github lifecycle activities', () => {
 
     resetOnboardScenario(keys)
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
-      ...nangoIntegration([]),
+      ...githubIntegration([]),
       deletedAt: '2026-10-22T09:59:00Z',
     })
     await expect(
@@ -913,8 +913,8 @@ describe('github lifecycle activities', () => {
     resetOnboardScenario(many)
     mocks.onboardGithubRepo.mockResolvedValue({ outcome: 'created', unitsInserted: 8 })
     mocks.fetchGithubLifecycleIntegration
-      .mockResolvedValueOnce(nangoIntegration([]))
-      .mockResolvedValueOnce({ ...nangoIntegration([]), deletedAt: '2026-10-22T10:30:00Z' })
+      .mockResolvedValueOnce(githubIntegration([]))
+      .mockResolvedValueOnce({ ...githubIntegration([]), deletedAt: '2026-10-22T10:30:00Z' })
     await expect(
       onboardGithubRepos({ integrationId: 'int-1', keys: many, resolved: {} }),
     ).resolves.toEqual({
@@ -999,7 +999,7 @@ describe('github lifecycle activities', () => {
   })
 
   it('refreshes repo availability before discovery, for live integrations only, writes the flags under the integration and logs each change', async () => {
-    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(nangoIntegration([]))
+    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(githubIntegration([]))
     mocks.probeGithubRepoAvailability.mockResolvedValue({
       gone: ['https://github.com/Acme/Gone', 'https://github.com/Acme/AlreadyFlagged'],
       reachable: ['https://github.com/Acme/Back'],
@@ -1058,15 +1058,15 @@ describe('github lifecycle activities', () => {
 
     mocks.probeGithubRepoAvailability.mockClear()
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
-      ...nangoIntegration([]),
+      ...githubIntegration([]),
       deletedAt: NOW,
     })
     await discoverFullSyncRepos({ integrationId: 'int-1' })
     expect(mocks.probeGithubRepoAvailability).not.toHaveBeenCalled()
   })
 
-  it('plans the lifecycle from live repos, channels and ownership, and flags non github-nango or missing integrations', async () => {
-    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(nangoIntegration([]))
+  it('plans the lifecycle from live repos, channels and ownership, and flags non github or missing integrations', async () => {
+    mocks.fetchGithubLifecycleIntegration.mockResolvedValue(githubIntegration([]))
     mocks.getReposForGithubIntegration.mockResolvedValue(
       ['New', 'Kept', 'NangoOnly', 'Gone', 'GoneNoUnits'].map((name) => ({
         url: `https://github.com/Acme/${name}`,
@@ -1087,7 +1087,7 @@ describe('github lifecycle activities', () => {
 
     await expect(planGithubLifecycle({ integrationId: 'int-1' })).resolves.toEqual({
       found: true,
-      githubNango: true,
+      github: true,
       deleted: false,
       desired: 3,
       toCreate: ['https://github.com/acme/new', 'https://github.com/acme/nangoonly'],
@@ -1111,12 +1111,12 @@ describe('github lifecycle activities', () => {
       deletesSuppressed: false,
     }
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
-      ...nangoIntegration([]),
-      platform: 'github',
+      ...githubIntegration([]),
+      platform: 'gitlab',
     })
     await expect(planGithubLifecycle({ integrationId: 'int-1' })).resolves.toEqual({
       found: true,
-      githubNango: false,
+      github: false,
       deleted: false,
       ...nothing,
     })
@@ -1124,7 +1124,7 @@ describe('github lifecycle activities', () => {
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue(null)
     await expect(planGithubLifecycle({ integrationId: 'int-1' })).resolves.toEqual({
       found: false,
-      githubNango: false,
+      github: false,
       deleted: false,
       ...nothing,
     })
@@ -1139,7 +1139,7 @@ describe('github lifecycle activities', () => {
 
     const discoverWithLiveOldRows = (rows: Record<string, { url: string; owner: string }>) => {
       mocks.fetchGithubLifecycleIntegration.mockResolvedValue(
-        nangoIntegration([{ name: 'org', fullSync: true }]),
+        githubIntegration([{ name: 'org', fullSync: true }]),
       )
       mocks.getReposForGithubIntegration.mockResolvedValue([])
       mocks.findRepositoryOwnersForSegment.mockResolvedValue(owners)
@@ -1198,7 +1198,7 @@ describe('github lifecycle activities', () => {
 
     it('onboardGithubRepos collects renamed outcomes', async () => {
       const kept = 'https://github.com/org/kept'
-      mocks.fetchGithubLifecycleIntegration.mockResolvedValue(nangoIntegration([]))
+      mocks.fetchGithubLifecycleIntegration.mockResolvedValue(githubIntegration([]))
       mocks.getReposForGithubIntegration.mockResolvedValue([{ url: OLD }, { url: kept }])
       mocks.onboardGithubRepo.mockImplementation(
         async (_qx: unknown, _token: string, _id: string, key: string) =>

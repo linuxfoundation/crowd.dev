@@ -69,20 +69,46 @@ export async function markAsNotLfOnInsights(
 export async function restoreLfFlagOfSegment(
   qx: QueryExecutor,
   segmentId: string,
+  lfCollectionId: string | null = null,
 ): Promise<boolean> {
-  const restored = await qx.result(
+  const { count }: { count: string } = await qx.selectOne(
     `
-    UPDATE "insightsProjects" ip
-    SET "isLF" = TRUE,
-        "updatedAt" = NOW()
-    FROM segments s
-    WHERE ip."segmentId" = $(segmentId)
-      AND ip."deletedAt" IS NULL
-      AND NOT ip."isLF"
-      AND s.id = ip."segmentId"
-      AND s."isLF"
+    WITH restored AS (
+      UPDATE "insightsProjects" ip
+      SET "isLF" = TRUE,
+          "updatedAt" = NOW()
+      FROM segments s
+      WHERE ip."segmentId" = $(segmentId)
+        AND ip."deletedAt" IS NULL
+        AND NOT ip."isLF"
+        AND s.id = ip."segmentId"
+        AND s."isLF"
+      RETURNING ip.id
+    ),
+    back_in_lf_collection AS (
+      INSERT INTO "collectionsInsightsProjects" ("collectionId", "insightsProjectId", starred)
+      SELECT
+        c.id,
+        restored.id,
+        COALESCE(
+          (
+            SELECT previous.starred
+            FROM "collectionsInsightsProjects" previous
+            WHERE previous."collectionId" = c.id
+              AND previous."insightsProjectId" = restored.id
+            ORDER BY previous."updatedAt" DESC
+            LIMIT 1
+          ),
+          FALSE
+        )
+      FROM restored, collections c
+      WHERE c.id = $(lfCollectionId)::uuid
+        AND c."deletedAt" IS NULL
+      ON CONFLICT ("collectionId", "insightsProjectId") WHERE "deletedAt" IS NULL DO NOTHING
+    )
+    SELECT COUNT(*) AS count FROM restored
     `,
-    { segmentId },
+    { segmentId, lfCollectionId },
   )
-  return restored > 0
+  return parseInt(count, 10) > 0
 }

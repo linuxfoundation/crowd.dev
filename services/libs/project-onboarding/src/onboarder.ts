@@ -1,5 +1,6 @@
 import { canonicalizeRepoUrl, groupBy, mapWithConcurrency } from '@crowd/common'
 import { organizationLabel } from '@crowd/slack'
+import { PlatformType } from '@crowd/types'
 
 import {
   IGithubIntegrationSnapshot,
@@ -53,7 +54,6 @@ export class BackendRequestError extends Error {
   }
 }
 
-const GITHUB_NANGO_PLATFORM = 'github-nango'
 const SEGMENT_QUERY_PAGE_SIZE = 20
 const BACKEND_REQUEST_TIMEOUT_MS = 30_000
 const GITHUB_REQUEST_TIMEOUT_MS = 10_000
@@ -262,7 +262,7 @@ async function queryGithubIntegration(
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       segments: [segmentId],
-      filter: { and: [{ platform: { eq: GITHUB_NANGO_PLATFORM } }] },
+      filter: { and: [{ platform: { eq: PlatformType.GITHUB } }] },
       limit: 1,
       offset: 0,
     }),
@@ -518,13 +518,13 @@ async function fetchGithubOrgSettings(
   return buildGithubOrgSettings({ ...input, orgLogo, forkedFrom })
 }
 
-export async function postGithubNangoConnect(
+export async function postGithubConnect(
   payload: Record<string, unknown>,
   apiUrl: string,
   token: string,
   timeoutMs = BACKEND_REQUEST_TIMEOUT_MS,
 ): Promise<void> {
-  const response = await fetch(`${apiUrl}/github-nango-connect`, {
+  const response = await fetch(`${apiUrl}/github-connect`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(payload),
@@ -534,27 +534,6 @@ export async function postGithubNangoConnect(
   if (!response.ok) {
     throw new BackendRequestError(
       `GitHub integration returned HTTP ${response.status}: ${response.statusText} - ${await readErrorBody(response)}`,
-      response.status,
-    )
-  }
-}
-
-export async function deleteIntegration(
-  integrationId: string,
-  segmentId: string,
-  config: IBackendApiConfig,
-  timeoutMs = BACKEND_REQUEST_TIMEOUT_MS,
-): Promise<void> {
-  const query = new URLSearchParams({ 'ids[]': integrationId, 'segments[]': segmentId })
-  const response = await fetch(`${config.apiUrl}/integration?${query}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${config.apiToken}` },
-    signal: AbortSignal.timeout(timeoutMs),
-  })
-
-  if (!response.ok) {
-    throw new BackendRequestError(
-      `Integration delete returned HTTP ${response.status}: ${response.statusText} - ${await readErrorBody(response)}`,
       response.status,
     )
   }
@@ -614,11 +593,7 @@ async function connectOrgsToSegment(
   { apiUrl, apiToken }: IOnboardingApiConfig,
 ): Promise<void> {
   if (!integration) {
-    await postGithubNangoConnect(
-      buildGithubIntegrationPayload({ orgs, segmentId }),
-      apiUrl,
-      apiToken,
-    )
+    await postGithubConnect(buildGithubIntegrationPayload({ orgs, segmentId }), apiUrl, apiToken)
     return
   }
 
@@ -628,7 +603,7 @@ async function connectOrgsToSegment(
     apiUrl,
     apiToken,
   )
-  await postGithubNangoConnect(
+  await postGithubConnect(
     buildGithubIntegrationPayload({
       orgs: orgs.reduce(mergeGithubOrgSettings, integration.orgs),
       segmentId,

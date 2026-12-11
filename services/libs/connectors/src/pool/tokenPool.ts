@@ -32,7 +32,14 @@ export interface TokenPoolOptions {
   log?: Logger
 }
 
+export interface ITokenPoolUsage {
+  tokenIds: string[]
+  borrowedToken: boolean
+  mintedTokenCount: number
+}
+
 export interface TokenPool {
+  usage(): ITokenPoolUsage
   acquire(preferredEntryId?: string, group?: string): Promise<IPooledToken>
   hasHeadroom(estimate: number): Promise<boolean>
   park(entryId: string, resumeAt: Date): Promise<void>
@@ -96,6 +103,9 @@ export function createTokenPool(
 
   const loggedSkips = new Set<string>()
   let lastAcquiredEntryId: string | null = null
+  const acquiredEntryIds = new Set<string>()
+  let borrowedToken = false
+  let mintedTokenCount = 0
 
   function logSkip(entryId: string, reason: string, fields: Record<string, unknown> = {}): void {
     const key = `${entryId}:${reason}`
@@ -103,20 +113,28 @@ export function createTokenPool(
       return
     }
     loggedSkips.add(key)
-    log.info({ event: 'pool_entry_skipped', entryId, reason, ...fields }, 'pool entry skipped')
+    const skip = { event: 'pool_entry_skipped', entryId, reason, ...fields }
+    if (reason === 'quarantined') {
+      log.debug(skip, 'pool entry skipped')
+    } else {
+      log.info(skip, 'pool entry skipped')
+    }
   }
 
-  function logAcquired(entryId: string, preferredEntryId?: string): void {
+  function recordAcquired(entryId: string, preferredEntryId?: string): void {
+    const borrowed = preferredEntryId ? entryId !== preferredEntryId : false
+    acquiredEntryIds.add(entryId)
+    borrowedToken = borrowedToken || borrowed
     if (!log || lastAcquiredEntryId === entryId) {
       return
     }
     lastAcquiredEntryId = entryId
-    log.info(
+    log.debug(
       {
         event: 'pool_token_acquired',
         entryId,
         preferredEntryId,
-        borrowed: preferredEntryId ? entryId !== preferredEntryId : false,
+        borrowed,
       },
       'pool token acquired',
     )
@@ -197,7 +215,8 @@ export function createTokenPool(
     try {
       const { token, expiresAt } = await mint(entryId)
       await updateState(entryId, { token, tokenExpiresAtMs: new Date(expiresAt).getTime() })
-      log?.info({ event: 'pool_token_minted', entryId, expiresAt }, 'pool token minted')
+      mintedTokenCount += 1
+      log?.debug({ event: 'pool_token_minted', entryId, expiresAt }, 'pool token minted')
       return { token }
     } catch (err) {
       if (err instanceof ConnectorError) {
@@ -282,6 +301,10 @@ export function createTokenPool(
   }
 
   return {
+    usage(): ITokenPoolUsage {
+      return { tokenIds: [...acquiredEntryIds], borrowedToken, mintedTokenCount }
+    },
+
     async acquire(preferredEntryId?: string, group?: string): Promise<IPooledToken> {
       const nowMs = Date.now()
       const members = group ? ((await readGroup(group)) ?? new Set<string>()) : null
@@ -330,7 +353,7 @@ export function createTokenPool(
           }
         }
         await redis.zAdd(lruKey, { score: nowMs, value: id })
-        logAcquired(id, preferredEntryId)
+        recordAcquired(id, preferredEntryId)
         return { id, value: token }
       }
       const resumeAt = earliestDate([earliestParkedUntil(states, nowMs), earliestBudgetResetAt])

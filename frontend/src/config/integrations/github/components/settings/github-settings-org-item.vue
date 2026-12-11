@@ -85,7 +85,7 @@ import type {
   GitHubOrganization,
   GitHubRepository,
   GitHubSettingsRepository,
-} from '@/config/integrations/github-nango/types/GithubSettings';
+} from '@/config/integrations/github/types/GithubSettings';
 import LfAvatar from '@/ui-kit/avatar/Avatar.vue';
 import LfButton from '@/ui-kit/button/Button.vue';
 import LfIcon from '@/ui-kit/icon/Icon.vue';
@@ -93,7 +93,7 @@ import LfBadge from '@/ui-kit/badge/Badge.vue';
 import { computed } from 'vue';
 import LfDropdown from '@/ui-kit/dropdown/Dropdown.vue';
 import LfDropdownItem from '@/ui-kit/dropdown/DropdownItem.vue';
-import { GithubApiService } from '@/config/integrations/github-nango/services/github.api.service';
+import { GithubApiService } from '@/config/integrations/github/services/github.api.service';
 import { dateHelper } from '@/shared/date-helper/date-helper';
 
 defineOptions({

@@ -489,13 +489,11 @@ export interface IRepoByPlatform {
  *
  * @param qx - Query executor
  * @param segmentId - The segment ID to get repos for
- * @param mergeGithubNango - If true, merges 'github-nango' platform into 'github' (default: true)
  * @returns Record of platform -> array of repo objects with url and enabled status
  */
 export async function getReposBySegmentGroupedByPlatform(
   qx: QueryExecutor,
   segmentId: string,
-  mergeGithubNango = true,
 ): Promise<Record<string, Array<{ url: string; enabled: boolean }>>> {
   const rows: IRepoByPlatform[] = await qx.select(
     `
@@ -516,18 +514,11 @@ export async function getReposBySegmentGroupedByPlatform(
   const result: Record<string, Array<{ url: string; enabled: boolean }>> = {}
 
   for (const row of rows) {
-    let platform = row.platform
-
-    // Merge github-nango into github if requested
-    if (mergeGithubNango && platform === PlatformType.GITHUB_NANGO) {
-      platform = PlatformType.GITHUB
+    if (!result[row.platform]) {
+      result[row.platform] = []
     }
 
-    if (!result[platform]) {
-      result[platform] = []
-    }
-
-    result[platform].push({ url: row.url, enabled: row.enabled })
+    result[row.platform].push({ url: row.url, enabled: row.enabled })
   }
 
   return result
@@ -562,12 +553,8 @@ export async function getRepoUrlsMappedToOtherSegments(
 export async function hasMappedRepos(
   qx: QueryExecutor,
   segmentId: string,
-  platforms: PlatformType[],
+  platform: PlatformType,
 ): Promise<boolean> {
-  if (platforms.length === 0) {
-    return false
-  }
-
   const result = await qx.selectOneOrNone(
     `
       SELECT EXISTS (
@@ -578,12 +565,12 @@ export async function hasMappedRepos(
           AND r."deletedAt" IS NULL
           AND (
             i.id IS NULL
-            OR (i.platform = ANY($(platforms)::text[]) AND i."segmentId" <> $(segmentId))
+            OR (i.platform = $(platform) AND i."segmentId" <> $(segmentId))
           )
         LIMIT 1
       ) as has_repos
     `,
-    { segmentId, platforms },
+    { segmentId, platform },
   )
 
   return result?.has_repos ?? false
@@ -592,12 +579,8 @@ export async function hasMappedRepos(
 export async function getMappedWithSegmentName(
   qx: QueryExecutor,
   segmentId: string,
-  platforms: PlatformType[],
+  platform: PlatformType,
 ): Promise<string | null> {
-  if (platforms.length === 0) {
-    return null
-  }
-
   const result = await qx.selectOneOrNone(
     `
       SELECT s.name as segment_name
@@ -608,11 +591,11 @@ export async function getMappedWithSegmentName(
         AND r."deletedAt" IS NULL
         AND (
           i.id IS NULL
-          OR (i.platform = ANY($(platforms)::text[]) AND i."segmentId" <> $(segmentId))
+          OR (i.platform = $(platform) AND i."segmentId" <> $(segmentId))
         )
       LIMIT 1
     `,
-    { segmentId, platforms },
+    { segmentId, platform },
   )
 
   return result?.segment_name ?? null
@@ -621,12 +604,8 @@ export async function getMappedWithSegmentName(
 export async function getMappedAllWithSegmentName(
   qx: QueryExecutor,
   segmentId: string,
-  platforms: PlatformType[],
+  platform: PlatformType,
 ): Promise<{ segmentName: string; url: string }[]> {
-  if (platforms.length === 0) {
-    return []
-  }
-
   const results = await qx.select(
     `
       SELECT DISTINCT s.name as segment_name, r.url
@@ -637,10 +616,10 @@ export async function getMappedAllWithSegmentName(
         AND r."deletedAt" IS NULL
         AND (
           i.id IS NULL
-          OR (i.platform = ANY($(platforms)::text[]) AND i."segmentId" <> $(segmentId))
+          OR (i.platform = $(platform) AND i."segmentId" <> $(segmentId))
         )
     `,
-    { segmentId, platforms },
+    { segmentId, platform },
   )
 
   return results

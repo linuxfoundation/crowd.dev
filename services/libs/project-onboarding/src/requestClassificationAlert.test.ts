@@ -37,7 +37,7 @@ describe('buildRequestClassificationAlert', () => {
           segmentId: 'seg-1',
           name: 'Acme CDP',
           slug: 'acme-cdp',
-          integration: 'github-nango',
+          integration: 'github',
         },
         action: 'update_integration',
       }),
@@ -45,7 +45,7 @@ describe('buildRequestClassificationAlert', () => {
 
     const text = sections.map((section) => section.text).join('\n')
     expect(text).toContain('Acme CDP')
-    expect(text).toContain('github-nango')
+    expect(text).toContain('Integration: github')
     expect(text).toContain('Update the existing GitHub connection')
   })
 

@@ -70,7 +70,7 @@ export async function onboardGithubRepo(
         integrationId,
         channel.channelId,
         staleLockBefore,
-        PlatformType.GITHUB_NANGO,
+        PlatformType.GITHUB,
       )
     ) {
       return {

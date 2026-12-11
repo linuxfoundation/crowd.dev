@@ -48,6 +48,7 @@ Use the `/adr` skill in Claude Code to record new ADRs or query past decisions.
 | [ADR-0039](./0039-keep-activity-relations-unpartitioned.md)        | Keep activityRelations as a single unpartitioned table for now                                       | accepted               | 2026-11-15 |
 | [ADR-0040](./0040-shared-rate-limit-members-resolve.md)            | Shared Redis store for the `POST /members/resolve` rate limit                                        | accepted               | 2026-11-23 |
 | [ADR-0041](./0041-packages-db-soft-delete.md)                      | Soft delete for packages, repos and package_repos                                                    | proposed               | 2026-12-09 |
+| [ADR-0042](./0042-github-repo-identity-by-database-id.md)          | Identify GitHub repos in packages-db by `databaseId`, not by URL                                     | proposed               | 2026-12-07 |
 
 ## Why ADRs?
 

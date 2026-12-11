@@ -49,6 +49,7 @@ import {
   stripReposFromGithubSettings,
 } from '@crowd/data-access-layer/src/repositories'
 import {
+  findSegmentById,
   getMappedAllWithSegmentName,
   getMappedRepos,
   hasMappedRepos,
@@ -122,7 +123,7 @@ export default class IntegrationService {
           'Integration Updated',
           {
             id: data.id,
-            platform: data.platform,
+            platform: record.platform,
             status: data.status,
           },
           { ...this.options },
@@ -178,7 +179,6 @@ export default class IntegrationService {
   static isCodePlatform(value: string): value is CodePlatform {
     return [
       PlatformType.GITHUB,
-      PlatformType.GITHUB_NANGO,
       PlatformType.GITLAB,
       PlatformType.GIT,
       PlatformType.GERRIT,
@@ -210,9 +210,9 @@ export default class IntegrationService {
       const { segmentId, id: insightsProjectId } = insightsProject
       const { platform } = data
 
-      // Skip for GITHUB_NANGO: repos aren't available at create time.
-      // - GITHUB_NANGO: repos stripped from settings; githubNangoConnect calls updateInsightsProject after mapGithubRepos populates public.repositories.
-      if (platform !== PlatformType.GITHUB_NANGO) {
+      // Skip for GITHUB: repos are stripped from settings and aren't available at create time.
+      // githubConnect calls updateInsightsProject after mapGithubRepos populates public.repositories.
+      if (platform !== PlatformType.GITHUB) {
         await this.updateInsightsProject({
           insightsProjectId,
           isFirstUpdate: true,
@@ -285,10 +285,7 @@ export default class IntegrationService {
     const { widgets } = await collectionService.findSegmentsWidgetsById(segmentId)
     data.widgets = widgets
 
-    if (
-      (platform === PlatformType.GITHUB || platform === PlatformType.GITHUB_NANGO) &&
-      isFirstUpdate
-    ) {
+    if (platform === PlatformType.GITHUB && isFirstUpdate) {
       const githubInsights = await collectionService.findGithubInsightsForSegment(segmentId)
 
       if (githubInsights) {
@@ -312,14 +309,16 @@ export default class IntegrationService {
           ],
         })
 
+        const qx = SequelizeRepository.getQueryExecutor({ ...this.options, transaction })
         const current = await queryInsightsProjectById(
-          SequelizeRepository.getQueryExecutor({ ...this.options, transaction }),
+          qx,
           insightsProjectId,
           CURATED_INSIGHTS_PROJECT_FIELDS,
         )
+        const segment = await findSegmentById(qx, segmentId)
         Object.assign(
           data,
-          mergeGithubInsightsIntoProject(current ?? { isLF: false }, githubInsights),
+          mergeGithubInsightsIntoProject(current ?? null, segment, githubInsights),
         )
       }
     }
@@ -336,7 +335,7 @@ export default class IntegrationService {
     // don't hold the DB connection idle long enough to trigger a connection timeout.
     const gitlabWebhookRemovals: Array<{ token: string; projectIds: number[]; hookIds: number[] }> =
       []
-    const githubNangoIds: string[] = []
+    const githubIds: string[] = []
 
     const transaction = await SequelizeRepository.createTransaction(this.options)
 
@@ -356,7 +355,6 @@ export default class IntegrationService {
         if (
           integration.platform === PlatformType.GITHUB ||
           integration.platform === PlatformType.GITLAB ||
-          integration.platform === PlatformType.GITHUB_NANGO ||
           integration.platform === PlatformType.GERRIT
         ) {
           let repos: Record<string, string[]> = {}
@@ -447,10 +445,7 @@ export default class IntegrationService {
             }
           }
 
-          if (
-            integration.platform === PlatformType.GITHUB ||
-            integration.platform === PlatformType.GITHUB_NANGO
-          ) {
+          if (integration.platform === PlatformType.GITHUB) {
             // Soft delete from public.repositories only repos owned by this GitHub integration
             // This preserves native Git repos that aren't mirrored from GitHub
             const qx = SequelizeRepository.getQueryExecutor({
@@ -476,8 +471,8 @@ export default class IntegrationService {
           })
         }
 
-        if (integration.platform === PlatformType.GITHUB_NANGO) {
-          githubNangoIds.push(integration.id)
+        if (integration.platform === PlatformType.GITHUB) {
+          githubIds.push(integration.id)
         }
 
         if (integration.platform === PlatformType.GIT) {
@@ -540,11 +535,11 @@ export default class IntegrationService {
     )
 
     await Promise.all(
-      githubNangoIds.map((integrationId) =>
+      githubIds.map((integrationId) =>
         this.startGithubSyncUnitReconcile(integrationId).catch((err) =>
           this.options.log.error(
             err,
-            'Failed to start sync unit reconcile for deleted github-nango integration',
+            'Failed to start sync unit reconcile for deleted github integration',
             { integrationId },
           ),
         ),
@@ -632,12 +627,7 @@ export default class IntegrationService {
     return result
   }
 
-  async githubNangoConnect(
-    settings,
-    mapping,
-    integrationId?: string,
-    skipInsightsEnrichment = false,
-  ) {
+  async githubConnect(settings, mapping, integrationId?: string, skipInsightsEnrichment = false) {
     const existingTransaction = SequelizeRepository.getTransaction(this.options)
 
     const transaction =
@@ -675,7 +665,7 @@ export default class IntegrationService {
         // create new integration
         integration = await txService.createOrUpdate(
           {
-            platform: PlatformType.GITHUB_NANGO,
+            platform: PlatformType.GITHUB,
             settings: settingsToStore,
             status: 'done',
           },
@@ -687,7 +677,7 @@ export default class IntegrationService {
 
         // Re-run updateInsightsProject now that repos are mapped, so metadata can be fetched.
         // This is a best-effort enrichment step: failures here should not roll back the core
-        // GitHub Nango connection or repo mapping.
+        // GitHub connection or repo mapping.
         try {
           const collectionService = new CollectionService(txOptions)
           const [insightsProject] = await collectionService.findInsightsProjectsBySegmentId(
@@ -697,7 +687,7 @@ export default class IntegrationService {
             await txService.updateInsightsProject({
               insightsProjectId: insightsProject.id,
               isFirstUpdate: !skipInsightsEnrichment,
-              platform: PlatformType.GITHUB_NANGO,
+              platform: integration.platform,
               segmentId: insightsProject.segmentId,
               transaction,
             })
@@ -705,18 +695,19 @@ export default class IntegrationService {
         } catch (err) {
           // Log and continue; metadata enrichment is non-critical and should not block connection.
           // eslint-disable-next-line no-console
-          console.error(
-            'Failed to update insights project metadata after GitHub Nango connection',
-            {
-              integrationId: integration?.id,
-              segmentId: integration?.segmentId,
-              error: err,
-            },
-          )
+          console.error('Failed to update insights project metadata after GitHub connection', {
+            integrationId: integration?.id,
+            segmentId: integration?.segmentId,
+            error: err,
+          })
         }
       } else {
         // update existing integration
         integration = await txService.findById(integrationId)
+
+        if (integration.platform !== PlatformType.GITHUB) {
+          throw new Error404()
+        }
 
         // create github mapping - this also creates git integration
         await txService.mapGithubRepos(integrationId, mapping, false, forkedFromMap)
@@ -724,7 +715,7 @@ export default class IntegrationService {
         integration = await txService.createOrUpdate(
           {
             id: integrationId,
-            platform: PlatformType.GITHUB_NANGO,
+            platform: integration.platform,
             settings: settingsToStore,
           },
           transaction,
@@ -736,11 +727,9 @@ export default class IntegrationService {
       }
 
       await this.startGithubSyncUnitReconcile(integration.id).catch((err) =>
-        this.options.log.error(
-          err,
-          'Failed to start sync unit reconcile for github-nango integration',
-          { integrationId: integration.id },
-        ),
+        this.options.log.error(err, 'Failed to start sync unit reconcile for github integration', {
+          integrationId: integration.id,
+        }),
       )
 
       return await this.findById(integration.id)
@@ -2402,10 +2391,7 @@ export default class IntegrationService {
     const segments = SequelizeRepository.getCurrentSegments(this.options)
 
     // special case for github
-    if (
-      integration.platform === PlatformType.GITHUB ||
-      integration.platform === PlatformType.GITHUB_NANGO
-    ) {
+    if (integration.platform === PlatformType.GITHUB) {
       if (integration.status !== 'in-progress') {
         return {
           type: 'github',
@@ -2641,24 +2627,21 @@ export default class IntegrationService {
 
   async getIntegrationMappedRepos(segmentId: string) {
     const qx = SequelizeRepository.getQueryExecutor(this.options)
-    const githubPlatforms = [PlatformType.GITHUB, PlatformType.GITHUB_NANGO]
-
-    const hasRepos = await hasMappedRepos(qx, segmentId, githubPlatforms)
+    const hasRepos = await hasMappedRepos(qx, segmentId, PlatformType.GITHUB)
 
     if (!hasRepos) {
       return null
     }
 
-    const [githubMappedRepos, githubNangoMappedRepos, gitlabMappedRepos] = await Promise.all([
+    const [githubMappedRepos, gitlabMappedRepos] = await Promise.all([
       getMappedRepos(qx, segmentId, PlatformType.GITHUB),
-      getMappedRepos(qx, segmentId, PlatformType.GITHUB_NANGO),
       getMappedRepos(qx, segmentId, PlatformType.GITLAB),
     ])
-    const projects = await getMappedAllWithSegmentName(qx, segmentId, githubPlatforms)
+    const projects = await getMappedAllWithSegmentName(qx, segmentId, PlatformType.GITHUB)
 
     return {
       projects,
-      repositories: [...githubMappedRepos, ...githubNangoMappedRepos, ...gitlabMappedRepos],
+      repositories: [...githubMappedRepos, ...gitlabMappedRepos],
     }
   }
 
@@ -3016,10 +2999,7 @@ export default class IntegrationService {
     // Use the passed map if available (on first mapping, repositories table is empty)
     const forkedFromMap = existingForkedFromMap ?? new Map<string, string | null>()
     if (!existingForkedFromMap) {
-      const isGitHubPlatform = [PlatformType.GITHUB, PlatformType.GITHUB_NANGO].includes(
-        sourcePlatform,
-      )
-      if (isGitHubPlatform) {
+      if (sourcePlatform === PlatformType.GITHUB) {
         const existingRepos = await getReposForGithubIntegration(qx, sourceIntegrationId)
         for (const repo of existingRepos) {
           if (repo.forkedFrom) {

@@ -76,11 +76,11 @@ export const DEFAULT_WIDGET_VALUES: Record<
   // Popularity
   [Widgets.STARS]: {
     enabled: true,
-    platform: [PlatformType.GITHUB, PlatformType.GITHUB_NANGO, PlatformType.GITLAB],
+    platform: [PlatformType.GITHUB, PlatformType.GITLAB],
   },
   [Widgets.FORKS]: {
     enabled: true,
-    platform: [PlatformType.GITHUB, PlatformType.GITHUB_NANGO, PlatformType.GITLAB],
+    platform: [PlatformType.GITHUB, PlatformType.GITLAB],
   },
   // NOTE: Not implemented yet
   // [Widgets.SOCIAL_MENTIONS]: {
@@ -101,11 +101,11 @@ export const DEFAULT_WIDGET_VALUES: Record<
   },
   [Widgets.PACKAGE_DOWNLOADS]: {
     enabled: false,
-    platform: [PlatformType.GITHUB, PlatformType.GITHUB_NANGO],
+    platform: [PlatformType.GITHUB],
   },
   [Widgets.PACKAGE_DEPENDENCY]: {
     enabled: false,
-    platform: [PlatformType.GITHUB, PlatformType.GITHUB_NANGO],
+    platform: [PlatformType.GITHUB],
   },
   [Widgets.MAILING_LIST_MESSAGES]: {
     enabled: true,
@@ -114,26 +114,15 @@ export const DEFAULT_WIDGET_VALUES: Record<
   // Development
   [Widgets.ISSUES_RESOLUTION]: {
     enabled: true,
-    platform: [
-      PlatformType.GITLAB,
-      PlatformType.GITHUB,
-      PlatformType.JIRA,
-      PlatformType.GITHUB_NANGO,
-    ],
+    platform: [PlatformType.GITLAB, PlatformType.GITHUB, PlatformType.JIRA],
   },
   [Widgets.COMMIT_ACTIVITIES]: {
     enabled: true,
-    platform: [
-      PlatformType.GIT,
-      PlatformType.GITHUB,
-      PlatformType.GITLAB,
-      PlatformType.GITHUB_NANGO,
-      PlatformType.GERRIT,
-    ],
+    platform: [PlatformType.GIT, PlatformType.GITHUB, PlatformType.GITLAB, PlatformType.GERRIT],
   },
   [Widgets.PULL_REQUESTS]: {
     enabled: true,
-    platform: [PlatformType.GITHUB, PlatformType.GITLAB, PlatformType.GITHUB_NANGO],
+    platform: [PlatformType.GITHUB, PlatformType.GITLAB],
   },
   [Widgets.ACTIVE_DAYS]: {
     enabled: true,
@@ -145,24 +134,19 @@ export const DEFAULT_WIDGET_VALUES: Record<
   },
   [Widgets.MERGE_LEAD_TIME]: {
     enabled: true,
-    platform: [PlatformType.GITHUB, PlatformType.GITLAB, PlatformType.GITHUB_NANGO],
+    platform: [PlatformType.GITHUB, PlatformType.GITLAB],
   },
   [Widgets.REVIEW_TIME_BY_PULL_REQUEST_SIZE]: {
     enabled: true,
-    platform: [PlatformType.GITHUB, PlatformType.GITLAB, PlatformType.GITHUB_NANGO],
+    platform: [PlatformType.GITHUB, PlatformType.GITLAB],
   },
   [Widgets.CODE_REVIEW_ENGAGEMENT]: {
     enabled: true,
-    platform: [PlatformType.GITHUB, PlatformType.GITLAB, PlatformType.GITHUB_NANGO],
+    platform: [PlatformType.GITHUB, PlatformType.GITLAB],
   },
   [Widgets.REVIEW_EFFICIENCY]: {
     enabled: true,
-    platform: [
-      PlatformType.GERRIT,
-      PlatformType.GITHUB,
-      PlatformType.GITLAB,
-      PlatformType.GITHUB_NANGO,
-    ],
+    platform: [PlatformType.GERRIT, PlatformType.GITHUB, PlatformType.GITLAB],
   },
   [Widgets.PATCHSET_PER_REVIEW]: {
     enabled: true,
@@ -170,20 +154,10 @@ export const DEFAULT_WIDGET_VALUES: Record<
   },
   [Widgets.MEDIAN_TIME_TO_CLOSE]: {
     enabled: true,
-    platform: [
-      PlatformType.GERRIT,
-      PlatformType.GITHUB,
-      PlatformType.GITLAB,
-      PlatformType.GITHUB_NANGO,
-    ],
+    platform: [PlatformType.GERRIT, PlatformType.GITHUB, PlatformType.GITLAB],
   },
   [Widgets.MEDIAN_TIME_TO_REVIEW]: {
     enabled: true,
-    platform: [
-      PlatformType.GERRIT,
-      PlatformType.GITHUB,
-      PlatformType.GITLAB,
-      PlatformType.GITHUB_NANGO,
-    ],
+    platform: [PlatformType.GERRIT, PlatformType.GITHUB, PlatformType.GITLAB],
   },
 }

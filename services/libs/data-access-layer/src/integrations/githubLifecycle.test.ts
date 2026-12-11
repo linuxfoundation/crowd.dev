@@ -60,7 +60,7 @@ async function createSyncUnit(
     INSERT INTO integration.sync_units
       (id, "integrationId", platform, "channelId", "channelName", "syncName", status, "emitEnabled")
     VALUES
-      ($(id), $(integrationId), 'github-nango', $(channelName), $(channelName), 'issues', $(status), false)
+      ($(id), $(integrationId), 'github', $(channelName), $(channelName), 'issues', $(status), false)
     `,
     { id: generateUUIDv1(), integrationId, channelName, status },
   )
@@ -94,34 +94,34 @@ describe('listGithubIntegrationsNeedingReconcile', () => {
   test('lists each reason once and nothing else', async ({ qx }) => {
     const segmentId = await createSegmentId(qx)
 
-    const a = await createIntegration(qx, 'github-nango', segmentId)
+    const a = await createIntegration(qx, 'github', segmentId)
     await createLiveRepository(qx, segmentId, a, `https://github.com/acme/${a}`)
 
-    const b = await createIntegration(qx, 'github-nango', segmentId)
+    const b = await createIntegration(qx, 'github', segmentId)
     await createSyncUnit(qx, b, `https://github.com/acme/${b}`)
 
-    const c = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
+    const c = await createIntegration(qx, 'github', segmentId, { deleted: true })
     await createSyncUnit(qx, c, `https://github.com/acme/${c}`)
 
-    const d = await createIntegration(qx, 'github-nango', segmentId, {
+    const d = await createIntegration(qx, 'github', segmentId, {
       settings: { orgs: [{ name: 'acme', fullSync: true }] },
     })
 
-    const e = await createIntegration(qx, 'github-nango', segmentId)
+    const e = await createIntegration(qx, 'github', segmentId)
     await createLiveRepository(qx, segmentId, e, `https://github.com/Acme/${e}`)
 
-    const f = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
+    const f = await createIntegration(qx, 'github', segmentId, { deleted: true })
     await createLiveRepository(qx, segmentId, f, `https://github.com/acme/${f}`)
 
-    const g = await createIntegration(qx, 'github', segmentId)
+    const g = await createIntegration(qx, 'gitlab', segmentId)
     await createLiveRepository(qx, segmentId, g, `https://github.com/acme/${g}`)
 
-    const h = await createIntegration(qx, 'github-nango', segmentId)
+    const h = await createIntegration(qx, 'github', segmentId)
     await createLiveRepository(qx, segmentId, h, `https://github.com/acme/${h}`)
     await createSyncUnit(qx, h, `https://github.com/acme/${h}`, 'decommissioned')
 
     const synced = async (): Promise<string> => {
-      const id = await createIntegration(qx, 'github-nango', segmentId)
+      const id = await createIntegration(qx, 'github', segmentId)
       await createLiveRepository(qx, segmentId, id, `https://github.com/acme/${id}`)
       await createSyncUnit(qx, id, `https://github.com/acme/${id}`)
       return id
@@ -138,7 +138,7 @@ describe('listGithubIntegrationsNeedingReconcile', () => {
     await failWith(contractFailure, 'provider.contract')
     const notFound = await synced()
     await failWith(notFound, 'provider.repository_not_found')
-    const unavailable = await createIntegration(qx, 'github-nango', segmentId)
+    const unavailable = await createIntegration(qx, 'github', segmentId)
     await createLiveRepository(qx, segmentId, unavailable, `https://github.com/acme/${unavailable}`)
     await qx.result(
       `UPDATE public.repositories SET "unavailableAt" = NOW() WHERE "sourceIntegrationId" = $(id)`,
@@ -158,7 +158,7 @@ describe('listGithubIntegrationsNeedingReconcile', () => {
 describe('addRepoToGitIntegration', () => {
   test('appends a remote to the segment git integration once', async ({ qx }) => {
     const segmentId = await createSegmentId(qx)
-    const github = await createIntegration(qx, 'github-nango', segmentId)
+    const github = await createIntegration(qx, 'github', segmentId)
     const git = await createIntegration(qx, 'git', segmentId, {
       settings: { remotes: ['https://github.com/acme/old'] },
     })
@@ -175,22 +175,27 @@ describe('addRepoToGitIntegration', () => {
 })
 
 describe('listGithubRepoKeysUnderOwners', () => {
-  test('returns lower-cased repo keys of live github-nango integrations under the owners', async ({
+  test('returns lower-cased repo keys of live github integrations under the owners', async ({
     qx,
   }) => {
     const segmentId = await createSegmentId(qx)
     const token = generateUUIDv1()
     const owner = `acme-${token}`
-    const own = await createIntegration(qx, 'github-nango', segmentId)
-    const deleted = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
+    const own = await createIntegration(qx, 'github', segmentId)
+    const ownNango = await createIntegration(qx, 'github', segmentId)
+    const deleted = await createIntegration(qx, 'github', segmentId, { deleted: true })
 
     await createLiveRepository(qx, segmentId, own, `https://github.com/Acme-${token}/Own`)
+    await createLiveRepository(qx, segmentId, ownNango, `https://github.com/acme-${token}/Nango`)
     await createLiveRepository(qx, segmentId, deleted, `https://github.com/acme-${token}/gone`)
     await createLiveRepository(qx, segmentId, own, `https://github.com/beta-${token}/elsewhere`)
 
     const keys = await listGithubRepoKeysUnderOwners(qx, [owner])
 
-    expect(keys).toEqual([`https://github.com/${owner}/own`])
+    expect(keys.sort()).toEqual([
+      `https://github.com/${owner}/nango`,
+      `https://github.com/${owner}/own`,
+    ])
     expect(await listGithubRepoKeysUnderOwners(qx, [])).toEqual([])
   })
 })
@@ -203,11 +208,13 @@ describe('listGithubChannelsOwnedElsewhere', () => {
     const token = generateUUIDv1()
     const url = (name: string) => `https://github.com/acme-${token}/${name}`
 
-    const x = await createIntegration(qx, 'github-nango', segmentId)
-    const y = await createIntegration(qx, 'github-nango', segmentId)
-    const w = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
+    const x = await createIntegration(qx, 'github', segmentId)
+    const y = await createIntegration(qx, 'github', segmentId)
+    const z = await createIntegration(qx, 'github', segmentId)
+    const w = await createIntegration(qx, 'github', segmentId, { deleted: true })
 
     await createSyncUnit(qx, y, url('one'))
+    await createSyncUnit(qx, z, url('two'))
     await createSyncUnit(qx, w, url('three'))
     await createSyncUnit(qx, x, url('four'))
 
@@ -219,7 +226,7 @@ describe('listGithubChannelsOwnedElsewhere', () => {
       url('five'),
     ])
 
-    expect(owned).toEqual([url('one')])
+    expect(owned.sort()).toEqual([url('one'), url('two')])
     expect(await listGithubChannelsOwnedElsewhere(qx, x, [])).toEqual([])
   })
 })
@@ -227,17 +234,17 @@ describe('listGithubChannelsOwnedElsewhere', () => {
 describe('fetchGithubLifecycleIntegration', () => {
   test('returns deleted integrations too', async ({ qx }) => {
     const segmentId = await createSegmentId(qx)
-    const live = await createIntegration(qx, 'github-nango', segmentId, {
+    const live = await createIntegration(qx, 'github', segmentId, {
       settings: { orgs: [] },
     })
-    const deleted = await createIntegration(qx, 'github-nango', segmentId, { deleted: true })
+    const deleted = await createIntegration(qx, 'github', segmentId, { deleted: true })
 
     const liveRow = await fetchGithubLifecycleIntegration(qx, live)
     const deletedRow = await fetchGithubLifecycleIntegration(qx, deleted)
 
     expect(liveRow).toMatchObject({
       id: live,
-      platform: 'github-nango',
+      platform: 'github',
       segmentId,
       settings: { orgs: [] },
       deletedAt: null,

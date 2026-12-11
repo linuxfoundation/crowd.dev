@@ -71,7 +71,12 @@ vi.mock('@crowd/connectors', async (importOriginal) => ({
   getManifest: () => ({}),
   getSync: () => ({ cadenceMinutes: 5, schema: {}, run: mocks.run }),
   findSync: () => ({ cadenceMinutes: 5 }),
-  createTokenPool: () => ({ acquire: vi.fn(), park: vi.fn(), invalidate: vi.fn() }),
+  createTokenPool: () => ({
+    acquire: vi.fn(),
+    park: vi.fn(),
+    invalidate: vi.fn(),
+    usage: () => ({ tokenIds: ['entry-1'], borrowedToken: false, mintedTokenCount: 1 }),
+  }),
   createHttpClient: () => ({ requestCount: () => 0, tokenGroupRefusal: mocks.tokenGroupRefusal }),
   createEmit: () => ({
     emit: vi.fn(),
@@ -172,6 +177,9 @@ describe('executeSync worker shutdown', () => {
         cancellationReason: 'WORKER_SHUTDOWN',
         emittedCount: 3,
         liveEmittedCount: 2,
+        tokenIds: ['entry-1'],
+        borrowedToken: false,
+        mintedTokenCount: 1,
       }),
       'sync run summary',
     )
@@ -322,7 +330,7 @@ describe('executeSync failure', () => {
 describe('executeSync rename', () => {
   const GITHUB_UNIT = {
     ...UNIT,
-    platform: 'github-nango',
+    platform: 'github',
     syncName: 'issues',
     channelId: '123456',
     channelName: 'https://github.com/facebookincubator/create-react-app',

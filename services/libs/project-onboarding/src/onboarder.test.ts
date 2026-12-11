@@ -6,14 +6,13 @@ import {
   buildGithubOrgSettings,
   connectRepoToSegment,
   connectReposToSegment,
-  deleteIntegration,
   deriveOrganizationProjectNameCandidates,
   deriveProjectNameCandidates,
   fetchGithubIntegration,
   mergeGithubOrgSettings,
   onboardOrganizationProject,
   withSuggestedSlug,
-  postGithubNangoConnect,
+  postGithubConnect,
   readBackendApiConfig,
   readErrorBody,
   resolveProjectSegment,
@@ -445,6 +444,9 @@ describe('connectRepoToSegment', () => {
           return new Response('', { status: 404 })
         }
         if (url.endsWith('/integration/query')) {
+          expect(JSON.parse(init?.body ?? '{}').filter).toEqual({
+            and: [{ platform: { eq: 'github' } }],
+          })
           const rows = existingIntegration
             ? [{ id: existingIntegration.id, settings: { orgs: existingIntegration.orgs } }]
             : []
@@ -460,7 +462,7 @@ describe('connectRepoToSegment', () => {
           )
           return jsonResponse(rows)
         }
-        if (url.endsWith('/github-nango-connect')) {
+        if (url.endsWith('/github-connect')) {
           connectPayloads.push(JSON.parse(init?.body ?? '{}'))
           return jsonResponse({})
         }
@@ -700,7 +702,7 @@ describe('onboardOrganizationProject', () => {
           const [segmentId, urls] = [...connectedRepoUrlsBySegment.entries()][0] ?? ['', []]
           return jsonResponse(urls.map((u) => ({ url: u, segment: { id: segmentId } })))
         }
-        if (url.endsWith('/github-nango-connect')) {
+        if (url.endsWith('/github-connect')) {
           connectPayloads.push(body)
           return jsonResponse({})
         }
@@ -995,35 +997,15 @@ describe('backend api client', () => {
     })
   })
 
-  it('postGithubNangoConnect throws BackendRequestError with the status', async () => {
+  it('postGithubConnect throws BackendRequestError with the status', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response('bad', { status: 400 })),
     )
 
-    const failure = postGithubNangoConnect({}, 'http://api', 't')
+    const failure = postGithubConnect({}, 'http://api', 't')
 
     await expect(failure).rejects.toBeInstanceOf(BackendRequestError)
     await expect(failure).rejects.toMatchObject({ status: 400 })
-  })
-
-  it('deleteIntegration deletes by id in the segment and throws BackendRequestError with the status', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response('true'))
-      .mockResolvedValueOnce(new Response('gone', { status: 404 }))
-    vi.stubGlobal('fetch', fetchMock)
-    const config = { apiUrl: 'http://api', apiToken: 't' }
-
-    await deleteIntegration('i1', 's1', config)
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      'http://api/integration?ids%5B%5D=i1&segments%5B%5D=s1',
-      expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer t' } }),
-    )
-    await expect(deleteIntegration('i1', 's1', config)).rejects.toMatchObject({
-      name: 'BackendRequestError',
-      status: 404,
-    })
   })
 })

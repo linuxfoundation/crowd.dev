@@ -14,8 +14,8 @@ import { ToastStore } from '@/shared/message/notification';
 import { showIntegrationProgressNotification } from '@/modules/integration/helpers/integration-progress-notification';
 import type { IntegrationRecord } from '@/modules/integration/types/IntegrationResponse';
 import type { IntegrationApiError } from '@/modules/integration/types/IntegrationApiError';
-import type { GitHubSettings } from '@/config/integrations/github-nango/types/GithubSettings';
-import { githubRepoConnectionMatcher } from '@/config/integrations/github-nango/github-nango.helpers';
+import type { GitHubSettings } from '@/config/integrations/github/types/GithubSettings';
+import { githubRepoConnectionMatcher } from '@/config/integrations/github/github.helpers';
 import type {
   ConfluenceConnectPayload,
   DevtoConnectPayload,
@@ -45,20 +45,19 @@ const FIRST_ACTIVITIES_MESSAGE =
 
 export type IntegrationListItem = IntegrationRecord & Partial<IntegrationConfig>;
 
-const getNangoStatus = (integration: IntegrationRecord) => {
+const getGithubStatus = (integration: IntegrationRecord) => {
   const settings = integration.settings as unknown as GitHubSettings;
   const isConnected = githubRepoConnectionMatcher(settings);
   const allRepos = settings.orgs.flatMap((org) => org.repos ?? []);
   return allRepos.every((repo) => isConnected(repo.url)) ? 'done' : 'in-progress';
 };
 
-const mapNangoIntegration = (row: IntegrationRecord): IntegrationRecord => {
-  if (row.platform === 'github-nango') {
+const mapGithubIntegration = (row: IntegrationRecord): IntegrationRecord => {
+  if (row.platform === 'github') {
     return {
       ...row,
-      platform: 'github',
-      isNango: true,
-      status: getNangoStatus(row),
+      hasRepoBasedStatus: true,
+      status: getGithubStatus(row),
     };
   }
   return row;
@@ -134,7 +133,7 @@ export const useIntegrationStore = defineStore('integration', () => {
 
       const response = await IntegrationService.list(null, null, null, null, segments);
 
-      const rows: IntegrationRecord[] = response.rows.map(mapNangoIntegration);
+      const rows: IntegrationRecord[] = response.rows.map(mapGithubIntegration);
 
       const byId: Record<string, IntegrationRecord> = {};
       const ids: string[] = [];
@@ -168,7 +167,7 @@ export const useIntegrationStore = defineStore('integration', () => {
       if (!response) {
         return;
       }
-      const record = mapNangoIntegration(response);
+      const record = mapGithubIntegration(response);
       if (!integrations.value[record.id]) {
         return;
       }

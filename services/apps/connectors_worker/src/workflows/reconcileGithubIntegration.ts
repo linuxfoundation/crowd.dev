@@ -49,7 +49,7 @@ interface ICreatePhaseResult {
 const NOTHING_CREATED: ICreatePhaseResult = { integrationDeleted: false, renames: [] }
 
 export type ReconcileGithubIntegrationResult = IGithubLifecycleSummary & {
-  outcome?: 'not_found' | 'not_github_nango'
+  outcome?: 'not_found' | 'not_github'
 }
 
 export async function reconcileGithubIntegration({
@@ -179,7 +179,7 @@ async function deleteIfNowDeleted(
     await deletePhase(integrationId, replanned, summary)
   }
   if (deletedDuringCreate) {
-    log.warn('github lifecycle onboarding stopped: integration is no longer live github-nango', {
+    log.warn('github lifecycle onboarding stopped: integration is no longer live github', {
       integrationId,
     })
   }
@@ -215,7 +215,7 @@ function ineligibleOutcome(
   if (!plan.found) {
     return 'not_found'
   }
-  return plan.githubNango ? undefined : 'not_github_nango'
+  return plan.github ? undefined : 'not_github'
 }
 
 function planSkips(plan: IGithubLifecyclePlan): ILifecycleSkip[] {

@@ -77,8 +77,8 @@ import {
 import isEqual from 'lodash/isEqual';
 import useVuelidate from '@vuelidate/core';
 import LfIcon from '@/ui-kit/icon/Icon.vue';
-import LfGithubSettingsEmpty from '@/config/integrations/github-nango/components/settings/github-settings-empty.vue';
-import LfGithubSettingsAddRepositoryModal from '@/config/integrations/github-nango/components/settings/github-settings-add-repository-modal.vue';
+import LfGithubSettingsEmpty from '@/config/integrations/github/components/settings/github-settings-empty.vue';
+import LfGithubSettingsAddRepositoryModal from '@/config/integrations/github/components/settings/github-settings-add-repository-modal.vue';
 import { LfService } from '@/modules/lf/segments/segments.api.service';
 import type { Project, ProjectGroup, SubProject } from '@/modules/lf/segments/types/Segments';
 import type { Integration, IntegrationMapping } from '@/modules/admin/modules/integration/types/Integration';
@@ -88,8 +88,8 @@ import type {
   GitHubSettings,
   GitHubSettingsOrganization,
   GitHubSettingsRepository,
-} from '@/config/integrations/github-nango/types/GithubSettings';
-import LfGithubSettingsMapping from '@/config/integrations/github-nango/components/settings/github-settings-mapping.vue';
+} from '@/config/integrations/github/types/GithubSettings';
+import LfGithubSettingsMapping from '@/config/integrations/github/components/settings/github-settings-mapping.vue';
 import { IntegrationService } from '@/modules/integration/services/integration.api.service';
 import { ToastStore } from '@/shared/message/notification';
 import { useIntegrationStore } from '@/modules/integration/store/integration.store';
@@ -225,7 +225,7 @@ const connect = () => {
   sending.value = true;
   const settings: GitHubSettings = buildSettings();
 
-  IntegrationService.githubNangoConnect(
+  IntegrationService.githubConnect(
     settings,
     [props.segmentId],
     repoMappings.value,

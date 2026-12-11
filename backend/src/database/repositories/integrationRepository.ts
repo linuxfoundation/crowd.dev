@@ -603,15 +603,11 @@ class IntegrationRepository {
     const records = rows.map((record) => record.get({ plain: true }))
 
     const nangoIntegrationIds = records
-      .filter((r) => r.platform === PlatformType.GITHUB_NANGO)
+      .filter((r) => r.platform === PlatformType.GITHUB)
       .map((r) => r.id)
 
     const githubIntegrationIds = records
-      .filter(
-        (r) =>
-          (r.platform === PlatformType.GITHUB || r.platform === PlatformType.GITHUB_NANGO) &&
-          r.settings?.orgs?.length > 0,
-      )
+      .filter((r) => r.platform === PlatformType.GITHUB && r.settings?.orgs?.length > 0)
       .map((r) => r.id)
 
     const [allSyncedRepos, allReposByOrg] = await Promise.all([
@@ -620,15 +616,11 @@ class IntegrationRepository {
     ])
 
     return records.map((output) => {
-      if (output.platform === PlatformType.GITHUB_NANGO) {
+      if (output.platform === PlatformType.GITHUB) {
         output.settings = { ...output.settings, syncedRepos: allSyncedRepos[output.id] || [] }
       }
 
-      if (
-        (output.platform === PlatformType.GITHUB ||
-          output.platform === PlatformType.GITHUB_NANGO) &&
-        output.settings?.orgs?.length > 0
-      ) {
+      if (output.platform === PlatformType.GITHUB && output.settings?.orgs?.length > 0) {
         const reposByOrg = allReposByOrg[output.id]
 
         if (reposByOrg && Object.keys(reposByOrg).length > 0) {
@@ -662,16 +654,12 @@ class IntegrationRepository {
 
     const output = record.get({ plain: true })
 
-    if (output.platform === PlatformType.GITHUB_NANGO) {
+    if (output.platform === PlatformType.GITHUB) {
       const allSyncedRepos = await getEmittingChannelNamesForIntegrations(qx, [output.id])
       output.settings = { ...output.settings, syncedRepos: allSyncedRepos[output.id] || [] }
     }
 
-    // For both github and github-nango, populate orgs[].repos from repositories table
-    if (
-      (output.platform === PlatformType.GITHUB || output.platform === PlatformType.GITHUB_NANGO) &&
-      output.settings?.orgs?.length > 0
-    ) {
+    if (output.platform === PlatformType.GITHUB && output.settings?.orgs?.length > 0) {
       const allReposByOrg = await getReposGroupedByOrgForIntegrations(qx, [output.id])
       const reposByOrg = allReposByOrg[output.id] || {}
 

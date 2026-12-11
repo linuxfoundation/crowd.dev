@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { RateLimitError } from '@crowd/types'
+import { IntegrationRunState, RateLimitError } from '@crowd/types'
 
 import IntegrationStreamService from './integrationStreamService'
 
@@ -77,5 +77,27 @@ describe('triggerStreamError', () => {
     expect(repo.resetStream).toHaveBeenCalledWith('stream-1')
     expect(repo.delayStream).toHaveBeenCalledWith('stream-1', expect.any(Date), false)
     expect(repo.markStreamError).not.toHaveBeenCalled()
+  })
+})
+
+describe('processStream', () => {
+  it('leaves the stream of a failed run pending without processing it', async () => {
+    const { service } = buildService()
+    const getStreamData = vi.fn(async () => ({
+      ...stream,
+      integrationType: 'gitlab',
+      runState: IntegrationRunState.ERROR,
+    }))
+    const deleteStream = vi.fn(async () => undefined)
+    const streamProcessed = vi.fn(async () => undefined)
+    Object.assign(service, {
+      repo: { getStreamData, deleteStream },
+      runWorkerEmitter: { streamProcessed },
+    })
+
+    await expect(service.processStream('stream-1')).resolves.toBe(false)
+
+    expect(deleteStream).not.toHaveBeenCalled()
+    expect(streamProcessed).not.toHaveBeenCalled()
   })
 })

@@ -124,8 +124,7 @@ describe('resolveOnboardingRequest', () => {
 
   it.each([
     ['none', 'create_integration'],
-    ['github-nango', 'update_integration'],
-    ['github-v1', 'human_review'],
+    ['github', 'update_integration'],
   ] as const)('maps the %s integration to %s', async (integration, action) => {
     const pccProject = candidate()
     const cdpSegment = segment({ integration })
@@ -725,7 +724,7 @@ describe('resolveOnboardingRequest', () => {
     const pccProject = candidate()
     const duplicates = [
       segment({ segmentId: 'seg-1', name: 'Acme' }),
-      segment({ segmentId: 'seg-2', name: 'Acme (LF Edge)', integration: 'github-nango' }),
+      segment({ segmentId: 'seg-2', name: 'Acme (LF Edge)', integration: 'github' }),
     ]
 
     const result = await resolveOnboardingRequest(
@@ -748,9 +747,7 @@ describe('toCdpIntegrationState', () => {
   it.each([
     [[], 'none'],
     [['slack', 'discord'], 'none'],
-    [['github-nango'], 'github-nango'],
-    [['github'], 'github-v1'],
-    [['github-nango', 'github'], 'github-v1'],
+    [['slack', 'github'], 'github'],
   ] as const)('maps platforms %j to %s', (platforms, expected) => {
     expect(toCdpIntegrationState([...platforms])).toBe(expected)
   })

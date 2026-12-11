@@ -44,7 +44,7 @@ const ELSEWHERE = 'https://github.com/acme/elsewhere'
 
 const plan = (overrides: Record<string, unknown> = {}) => ({
   found: true,
-  githubNango: true,
+  github: true,
   deleted: false,
   desired: 2,
   toCreate: [] as string[],
@@ -303,7 +303,7 @@ describe('reconcileGithubIntegration', () => {
 
     vi.clearAllMocks()
     calls.length = 0
-    answer('planGithubLifecycle', plan({ toCreate: [NEW] }), plan({ githubNango: false }))
+    answer('planGithubLifecycle', plan({ toCreate: [NEW] }), plan({ github: false }))
     answer('onboardGithubRepos', {
       created: 0,
       unitsInserted: 0,
@@ -480,15 +480,15 @@ describe('reconcileGithubIntegration', () => {
     expect(summary).toMatchObject({ created: 0, skipped: 3, deletedUnits: 8 })
   })
 
-  it('does nothing but log for a missing or non github-nango integration', async () => {
-    answer('planGithubLifecycle', plan({ found: false, githubNango: false }))
+  it('does nothing but log for a missing or non github integration', async () => {
+    answer('planGithubLifecycle', plan({ found: false, github: false }))
     const missing = await reconcileGithubIntegration({ integrationId })
 
-    answer('planGithubLifecycle', plan({ githubNango: false, toCreate: [NEW] }))
+    answer('planGithubLifecycle', plan({ github: false, toCreate: [NEW] }))
     const wrongPlatform = await reconcileGithubIntegration({ integrationId })
 
     expect(missing.outcome).toBe('not_found')
-    expect(wrongPlatform.outcome).toBe('not_github_nango')
+    expect(wrongPlatform.outcome).toBe('not_github')
     expect(mocks.warn).toHaveBeenCalledTimes(2)
     for (const name of lifecycleActivities) {
       expect(activities[name]).not.toHaveBeenCalled()

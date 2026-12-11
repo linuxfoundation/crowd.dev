@@ -386,17 +386,11 @@ describe('hasActiveSyncUnitsForChannelElsewhere', () => {
   test('sees live or still-running units of another integration of the same platform only', async ({
     qx,
   }) => {
-    const owner = await createIntegration(qx, { platform: 'github-nango' })
-    const other = await createIntegration(qx, { platform: 'github-nango' })
+    const owner = await createIntegration(qx, { platform: 'github' })
+    const other = await createIntegration(qx, { platform: 'github' })
     const unitId = await createSyncUnit(qx, owner, { channelName: 'R_1', syncName: 'issues' })
     const elsewhere = (integrationId: string, channelId: string) =>
-      hasActiveSyncUnitsForChannelElsewhere(
-        qx,
-        integrationId,
-        channelId,
-        staleLockBefore,
-        'github-nango',
-      )
+      hasActiveSyncUnitsForChannelElsewhere(qx, integrationId, channelId, staleLockBefore, 'github')
 
     expect(await elsewhere(other, 'R_1')).toBe(true)
     expect(await elsewhere(owner, 'R_1')).toBe(false)
@@ -417,7 +411,7 @@ describe('hasActiveSyncUnitsForChannelElsewhere', () => {
     expect(await elsewhere(other, 'R_1')).toBe(true)
 
     const deletedOwner = await createIntegration(qx, {
-      platform: 'github-nango',
+      platform: 'github',
       deletedAt: '2026-09-01T00:00:00.000Z',
     })
     await createSyncUnit(qx, deletedOwner, { channelName: 'R_2', syncName: 'issues' })
@@ -1237,8 +1231,8 @@ describe('recordRunFinished', () => {
 
 describe('getEmittingChannelNamesForIntegrations', () => {
   test('returns emitting, active channels once per repo, per integration', async ({ qx }) => {
-    const integrationId = await createIntegration(qx, { platform: 'github-nango' })
-    const otherIntegrationId = await createIntegration(qx, { platform: 'github-nango' })
+    const integrationId = await createIntegration(qx, { platform: 'github' })
+    const otherIntegrationId = await createIntegration(qx, { platform: 'github' })
 
     await createSyncUnit(qx, integrationId, {
       channelName: 'https://github.com/argoproj/argo-cd',

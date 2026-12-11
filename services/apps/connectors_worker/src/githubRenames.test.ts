@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   readBackendApiConfig: vi.fn(),
   fetchGithubIntegration: vi.fn(),
   fetchGithubIntegrationMapping: vi.fn(),
-  postGithubNangoConnect: vi.fn(),
+  postGithubConnect: vi.fn(),
   fetchGithubOrgLogo: vi.fn(),
   fetchGithubLifecycleIntegration: vi.fn(),
   tryLockGithubRenames: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock('@crowd/project-onboarding/src/onboarder', async (importOriginal) => ({
   readBackendApiConfig: mocks.readBackendApiConfig,
   fetchGithubIntegration: mocks.fetchGithubIntegration,
   fetchGithubIntegrationMapping: mocks.fetchGithubIntegrationMapping,
-  postGithubNangoConnect: mocks.postGithubNangoConnect,
+  postGithubConnect: mocks.postGithubConnect,
   fetchGithubOrgLogo: mocks.fetchGithubOrgLogo,
 }))
 vi.mock('@crowd/data-access-layer/src/integrations', () => ({
@@ -188,7 +188,7 @@ describe('applyGithubRenames', () => {
   const renameTwo = { from: 'https://github.com/acme/two', to: 'https://github.com/acme/Deux' }
 
   const postedPayload = () =>
-    mocks.postGithubNangoConnect.mock.calls[0][0] as {
+    mocks.postGithubConnect.mock.calls[0][0] as {
       mapping: Record<string, string>
       settings: { orgs: IGithubOrgSettings[] }
     }
@@ -198,7 +198,7 @@ describe('applyGithubRenames', () => {
     mocks.readBackendApiConfig.mockReturnValue({ apiUrl: 'http://api', apiToken: 'agent' })
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
       id: 'int-1',
-      platform: 'github-nango',
+      platform: 'github',
       segmentId: 'seg-1',
       settings: null,
       deletedAt: null,
@@ -224,7 +224,7 @@ describe('applyGithubRenames', () => {
       channelName: `https://github.com/${owner}/${name}`,
       forkedFrom: null,
     }))
-    mocks.postGithubNangoConnect.mockResolvedValue(undefined)
+    mocks.postGithubConnect.mockResolvedValue(undefined)
     mocks.tryLockGithubRenames.mockResolvedValue(true)
   })
 
@@ -253,7 +253,7 @@ describe('applyGithubRenames', () => {
     )
     expect(mocks.resolveRepo).toHaveBeenCalledWith('ghs_token', 'acme', 'New')
     expect(mocks.fetchGithubOrgLogo).not.toHaveBeenCalled()
-    expect(mocks.postGithubNangoConnect).toHaveBeenCalledTimes(1)
+    expect(mocks.postGithubConnect).toHaveBeenCalledTimes(1)
     expect(postedPayload().mapping).toEqual({
       'https://github.com/acme/keep': 'sub-keep',
       'https://github.com/acme/New': 'sub-old',
@@ -362,7 +362,7 @@ describe('applyGithubRenames', () => {
     const result = await applyGithubRenames(qx, 'int-1', [renameOld], token)
 
     expect(result).toEqual({ applied: 0, refused: 1, failed: 0 })
-    expect(mocks.postGithubNangoConnect).not.toHaveBeenCalled()
+    expect(mocks.postGithubConnect).not.toHaveBeenCalled()
     expect(eventsOf('warn', 'lifecycle_repo_skipped')).toEqual([
       expect.objectContaining({
         integrationId: 'int-1',
@@ -376,7 +376,7 @@ describe('applyGithubRenames', () => {
   it('posts nothing for a non-live integration', async () => {
     mocks.fetchGithubLifecycleIntegration.mockResolvedValue({
       id: 'int-1',
-      platform: 'github-nango',
+      platform: 'github',
       segmentId: 'seg-1',
       settings: null,
       deletedAt: '2026-11-01T00:00:00Z',
@@ -386,7 +386,7 @@ describe('applyGithubRenames', () => {
 
     expect(result).toEqual({ applied: 0, refused: 2, failed: 0 })
     expect(mocks.fetchGithubIntegration).not.toHaveBeenCalled()
-    expect(mocks.postGithubNangoConnect).not.toHaveBeenCalled()
+    expect(mocks.postGithubConnect).not.toHaveBeenCalled()
     expect(eventsOf('warn', 'lifecycle_repo_skipped').map(({ message }) => message)).toEqual([
       expect.stringContaining('integration not live'),
       expect.stringContaining('integration not live'),
@@ -407,7 +407,7 @@ describe('applyGithubRenames', () => {
   })
 
   it('refuses on a 4xx and fails on a 5xx', async () => {
-    mocks.postGithubNangoConnect.mockRejectedValueOnce(
+    mocks.postGithubConnect.mockRejectedValueOnce(
       new BackendRequestError('repo already connected elsewhere', 400),
     )
     await expect(applyGithubRenames(qx, 'int-1', [renameOld], token)).resolves.toEqual({
@@ -424,7 +424,7 @@ describe('applyGithubRenames', () => {
     expect(eventsOf('error', 'github_rename_failed')).toEqual([])
 
     vi.clearAllMocks()
-    mocks.postGithubNangoConnect.mockRejectedValueOnce(new BackendRequestError('boom', 503))
+    mocks.postGithubConnect.mockRejectedValueOnce(new BackendRequestError('boom', 503))
     await expect(applyGithubRenames(qx, 'int-1', [renameOld], token)).resolves.toEqual({
       applied: 0,
       refused: 0,
@@ -466,7 +466,7 @@ describe('applyGithubRenames', () => {
         ]),
       ],
     }))
-    mocks.postGithubNangoConnect.mockImplementation(async () => {
+    mocks.postGithubConnect.mockImplementation(async () => {
       order.push('post')
     })
 
@@ -503,7 +503,7 @@ describe('applyGithubRenames', () => {
       refused: 0,
       failed: 0,
     })
-    expect(mocks.postGithubNangoConnect).not.toHaveBeenCalled()
+    expect(mocks.postGithubConnect).not.toHaveBeenCalled()
     expect(eventsOf('info', 'github_rename_noop')).toEqual([
       expect.objectContaining({ ...renameOld, reason: 'old_repo_not_connected' }),
     ])
@@ -523,7 +523,7 @@ describe('applyGithubRenames', () => {
       refused: 1,
       failed: 0,
     })
-    expect(mocks.postGithubNangoConnect).not.toHaveBeenCalled()
+    expect(mocks.postGithubConnect).not.toHaveBeenCalled()
     expect(eventsOf('warn', 'lifecycle_repo_skipped')).toEqual([
       expect.objectContaining({ message: expect.stringContaining('state_mismatch') }),
     ])
@@ -681,7 +681,7 @@ describe('applyGithubRenames', () => {
       await expect(applying).resolves.toEqual({ applied: 1, refused: 0, failed: 0 })
       expect(mocks.tryLockGithubRenames).toHaveBeenCalledTimes(3)
       expect(mocks.fetchGithubIntegration).toHaveBeenCalledTimes(2)
-      expect(mocks.postGithubNangoConnect).toHaveBeenCalledTimes(1)
+      expect(mocks.postGithubConnect).toHaveBeenCalledTimes(1)
       expect(onProgress).toHaveBeenCalledTimes(3)
     })
 
@@ -695,7 +695,7 @@ describe('applyGithubRenames', () => {
       await expect(applying).resolves.toEqual({ applied: 0, refused: 0, failed: 2 })
       expect(Date.now() - start).toBeLessThanOrEqual(RENAME_LOCK_WAIT_MS)
       expect(mocks.fetchGithubIntegration).toHaveBeenCalledTimes(1)
-      expect(mocks.postGithubNangoConnect).not.toHaveBeenCalled()
+      expect(mocks.postGithubConnect).not.toHaveBeenCalled()
       expect(eventsOf('error', 'github_rename_failed')).toEqual([
         expect.objectContaining({ ...renameOld, reason: 'lock_busy' }),
         expect.objectContaining({ ...renameTwo, reason: 'lock_busy' }),

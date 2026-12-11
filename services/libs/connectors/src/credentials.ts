@@ -26,7 +26,6 @@ export async function getCredential(
 export function getPlatformCredential(platform: string, channelId?: string): Credential {
   switch (platform) {
     case 'github':
-    case 'github-nango':
       return githubAppCredential()
     case 'octolens':
       return octolensTokenCredential(channelId)

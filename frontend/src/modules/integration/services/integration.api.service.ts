@@ -14,7 +14,7 @@ import type {
   IntegrationWithSegment,
   MappedRepos,
 } from '@/modules/integration/types/IntegrationResponse';
-import type { GitHubSettings } from '@/config/integrations/github-nango/types/GithubSettings';
+import type { GitHubSettings } from '@/config/integrations/github/types/GithubSettings';
 
 type SegmentIds = (string | null | undefined)[];
 
@@ -137,7 +137,7 @@ const hackerNewsConnect = async (
   return response.data;
 };
 
-const githubNangoConnect = async (
+const githubConnect = async (
   settings: GitHubSettings,
   segmentIds: SegmentIds,
   mapping: Record<string, string>,
@@ -152,7 +152,7 @@ const githubNangoConnect = async (
 
   body.segments = segmentIds.length ? segmentIds : body.segments;
 
-  const response = await authAxios.post('/github-nango-connect', body);
+  const response = await authAxios.post('/github-connect', body);
 
   return response.data;
 };
@@ -531,7 +531,7 @@ export const IntegrationService = {
   devtoConnect,
   devtoValidateAPIKey,
   hackerNewsConnect,
-  githubNangoConnect,
+  githubConnect,
   fetchIntegrationRepositories,
   fetchGitHubMappings,
   fetchGitLabMappings,

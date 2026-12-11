@@ -56,7 +56,7 @@ describe('toClassificationNode', () => {
 
   it.each([
     ['create_integration', 'lf_in_cdp_integration_none_create'],
-    ['update_integration', 'lf_in_cdp_github_nango_update'],
+    ['update_integration', 'lf_in_cdp_github_update'],
     ['human_review', 'lf_in_cdp_github_v1_human_review'],
   ] as const)('maps the %s action to %s', (action, node) => {
     const segment = { segmentId: 'seg-1', name: 'Acme', slug: 'acme', integration: 'none' as const }

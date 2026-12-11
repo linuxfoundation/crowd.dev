@@ -1,4 +1,4 @@
-import type { GitHubSettings } from '@/config/integrations/github-nango/types/GithubSettings';
+import type { GitHubSettings } from '@/config/integrations/github/types/GithubSettings';
 
 export const githubRepoConnectionMatcher = (settings: GitHubSettings) => {
   const syncedUrls = new Set((settings.syncedRepos ?? []).map((url) => url.toLowerCase()));

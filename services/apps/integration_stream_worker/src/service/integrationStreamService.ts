@@ -243,10 +243,7 @@ export default class IntegrationStreamService extends LoggerBase {
     }
 
     // Populate orgs[].repos from repositories table for github integrations
-    if (
-      streamInfo.integrationType === PlatformType.GITHUB ||
-      streamInfo.integrationType === PlatformType.GITHUB_NANGO
-    ) {
+    if (streamInfo.integrationType === PlatformType.GITHUB) {
       streamInfo.integrationSettings = await populateGithubSettingsWithRepos(
         dbStoreQx(this.store),
         streamInfo.integrationId,
@@ -423,10 +420,7 @@ export default class IntegrationStreamService extends LoggerBase {
     }
 
     // Populate orgs[].repos from repositories table for github integrations
-    if (
-      streamInfo.integrationType === PlatformType.GITHUB ||
-      streamInfo.integrationType === PlatformType.GITHUB_NANGO
-    ) {
+    if (streamInfo.integrationType === PlatformType.GITHUB) {
       streamInfo.integrationSettings = await populateGithubSettingsWithRepos(
         dbStoreQx(this.store),
         streamInfo.integrationId,
@@ -441,6 +435,16 @@ export default class IntegrationStreamService extends LoggerBase {
 
     if (streamInfo.runState === IntegrationRunState.DELAYED) {
       this.log.warn('Run is delayed! Skipping stream processing!')
+      return false
+    }
+
+    // The stream stays pending, so script:continue-run can still resume the run once the
+    // cause is fixed. Processing it would publish more child streams for a run that failed.
+    if (streamInfo.runState === IntegrationRunState.ERROR) {
+      this.log.warn(
+        { streamId, runId: streamInfo.runId },
+        'Run failed! Skipping stream processing!',
+      )
       return false
     }
 
