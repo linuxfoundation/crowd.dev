@@ -391,7 +391,7 @@ async function createGithubIntegration(
   const forkedFrom = await fetchGithubRepoForkInfo(owner, repo, githubToken)
 
   // Create integration
-  const integrationUrl = `${process.env['CROWD_API_SERVICE_URL']}/github-nango-connect`
+  const integrationUrl = `${process.env['CROWD_API_SERVICE_URL']}/github-connect`
 
   const integrationData = {
     settings: {

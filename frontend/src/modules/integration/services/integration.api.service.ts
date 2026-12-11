@@ -152,7 +152,7 @@ const githubNangoConnect = async (
 
   body.segments = segmentIds.length ? segmentIds : body.segments;
 
-  const response = await authAxios.post('/github-nango-connect', body);
+  const response = await authAxios.post('/github-connect', body);
 
   return response.data;
 };
