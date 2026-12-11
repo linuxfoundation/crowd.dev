@@ -9,6 +9,7 @@ import {
   planNonLfAdoption,
   planNonLfAdoptions,
   readNonLfAdoptionSettings,
+  runAdoptions,
 } from './nonLfAdoption'
 import type {
   Adoption,
@@ -196,6 +197,7 @@ describe('planNonLfAdoption', () => {
         slugFrom: 'nonlf_vmware-tanzu-velero',
         slugTo: 'velero',
       },
+      subprojectParentId: 'project-velero',
       insightsProject: {
         id: 'insights-velero',
         slugFrom: 'vmware-tanzu-velero',
@@ -510,5 +512,42 @@ describe('planNonLfAdoptions', () => {
         pccName: 'Velero',
       },
     ])
+  })
+})
+
+describe('runAdoptions', () => {
+  const adoption = (pccSlug: string) => ({ ...(plan() as Adoption), pccSlug }) satisfies Adoption
+  const all = [adoption('cohdi'), adoption('fastlane'), adoption('nmstate')]
+
+  it('stops once the cap of adoptions made is reached', async () => {
+    const applied: string[] = []
+
+    const result = await runAdoptions(all, 2, async (a) => {
+      applied.push(a.pccSlug)
+    })
+
+    expect(applied).toEqual(['cohdi', 'fastlane'])
+    expect(result.adopted.map((a) => a.pccSlug)).toEqual(['cohdi', 'fastlane'])
+    expect(result.failed).toEqual([])
+  })
+
+  it('does not count a failed attempt towards the cap', async () => {
+    const error = new Error('changed since the plan was made')
+
+    const result = await runAdoptions(all, 2, async (a) => {
+      if (a.pccSlug === 'cohdi') throw error
+    })
+
+    expect(result.adopted.map((a) => a.pccSlug)).toEqual(['fastlane', 'nmstate'])
+    expect(result.failed).toEqual([{ adoption: all[0], err: error }])
+  })
+
+  it('tries every adoption when all of them fail', async () => {
+    const result = await runAdoptions(all, 1, async () => {
+      throw new Error('nope')
+    })
+
+    expect(result.adopted).toEqual([])
+    expect(result.failed).toHaveLength(3)
   })
 })

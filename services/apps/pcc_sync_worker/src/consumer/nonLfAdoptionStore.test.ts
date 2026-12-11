@@ -230,6 +230,7 @@ describe('applyNonLfAdoption', () => {
         slugTo: 'velero',
       },
       subproject: { id: subprojectId, slugFrom: 'nonlf_vmware-tanzu-velero', slugTo: 'velero' },
+      subprojectParentId: velero.projectId,
       insightsProject: { id: insightsProjectId, slugFrom: 'vmware-tanzu-velero', slugTo: 'velero' },
       insightsUrlChanges: true,
     }
@@ -292,6 +293,7 @@ describe('applyNonLfAdoption', () => {
           slugFrom: 'nonlf_necolas-react-native-web',
           slugTo: 'react-native-web',
         },
+        subprojectParentId: web.projectId,
         insightsProject: {
           id: insightsProjectId,
           slugFrom: 'necolas-react-native-web',
@@ -352,6 +354,7 @@ describe('applyNonLfAdoption', () => {
           slugTo: 'velero',
         },
         subproject: { id: subprojectId, slugFrom: 'nonlf_vmware-tanzu-velero', slugTo: 'velero' },
+        subprojectParentId: velero.projectId,
         insightsProject: {
           id: insightsProjectId,
           slugFrom: 'vmware-tanzu-velero',
@@ -393,6 +396,7 @@ describe('applyNonLfAdoption', () => {
             slugTo: 'velero',
           },
           subproject: { id: subprojectId, slugFrom: 'nonlf_vmware-tanzu-velero', slugTo: 'velero' },
+          subprojectParentId: velero.projectId,
           insightsProject: {
             id: await createInsightsProject(qx, 'vmware-tanzu-velero', subprojectId),
             slugFrom: 'vmware-tanzu-velero',
@@ -437,6 +441,7 @@ describe('applyNonLfAdoption', () => {
             slugTo: 'velero',
           },
           subproject: { id: subprojectId, slugFrom: 'nonlf_vmware-tanzu-velero', slugTo: 'velero' },
+          subprojectParentId: velero.projectId,
           insightsProject: {
             id: await createInsightsProject(qx, 'vmware-tanzu-velero', subprojectId),
             slugFrom: 'vmware-tanzu-velero',
@@ -485,6 +490,7 @@ describe('applyNonLfAdoption', () => {
           slugTo: 'velero',
         },
         subproject: { id: subprojectId, slugFrom: 'nonlf_vmware-tanzu-velero', slugTo: 'velero' },
+        subprojectParentId: velero.projectId,
         insightsProject: {
           id: insightsProjectId,
           slugFrom: 'vmware-tanzu-velero',
@@ -516,6 +522,7 @@ describe('applyNonLfAdoption', () => {
         slugTo: 'velero',
       },
       subproject: { id: subprojectId, slugFrom: 'nonlf_vmware-tanzu-velero', slugTo: 'velero' },
+      subprojectParentId: velero.projectId,
       insightsProject: { id: insightsProjectId, slugFrom: 'vmware-tanzu-velero', slugTo: 'velero' },
       insightsUrlChanges: true,
     }
@@ -570,5 +577,58 @@ describe('applyNonLfAdoption', () => {
         id: insightsProjectId,
       }),
     ).toEqual({ slug: 'vmware-tanzu-velero', isLF: false })
+  })
+
+  test('changes nothing when a sub-project adopted on its own moved to another project', async ({
+    qx,
+  }) => {
+    const react = await createLfGroup(qx, 'react-foundation', 'react')
+    const web = await createExternalProject(qx, 'nonlf_necolas-react-native-web')
+    const [subprojectId] = web.subprojectIds
+    const insightsProjectId = await createInsightsProject(
+      qx,
+      'necolas-react-native-web',
+      subprojectId,
+    )
+    const other = await createExternalProject(qx, 'nonlf_other')
+    await qx.result(`UPDATE segments SET "parentId" = $(parentId) WHERE id = $(id)`, {
+      id: subprojectId,
+      parentId: other.projectId,
+    })
+
+    await expect(
+      applyNonLfAdoption(
+        qx,
+        {
+          action: 'ADOPT',
+          pccProjectId: 'pcc-rnw',
+          pccSlug: 'react-native-web',
+          pccName: 'React Native Web',
+          group: { id: react.groupId, slug: 'react-foundation', name: 'react-foundation' },
+          project: { id: react.projectId as string, slug: 'react', name: 'react' },
+          adoptedProject: null,
+          subproject: {
+            id: subprojectId,
+            slugFrom: 'nonlf_necolas-react-native-web',
+            slugTo: 'react-native-web',
+          },
+          subprojectParentId: web.projectId,
+          insightsProject: {
+            id: insightsProjectId,
+            slugFrom: 'necolas-react-native-web',
+            slugTo: 'react-native-web',
+          },
+          insightsUrlChanges: true,
+        },
+        null,
+      ),
+    ).rejects.toThrow(AdoptionNoLongerApplies)
+
+    expect(await segmentOf(qx, subprojectId)).toMatchObject({
+      slug: 'nonlf_necolas-react-native-web',
+      isLF: false,
+      sourceId: null,
+      parentId: other.projectId,
+    })
   })
 })

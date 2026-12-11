@@ -62,6 +62,7 @@ import {
   loadAdoptionFacts,
   planNonLfAdoptions,
   readNonLfAdoptionSettings,
+  runAdoptions,
 } from './nonLfAdoption'
 import type {
   AdoptionPlan,
@@ -464,22 +465,15 @@ export class PccProjectConsumer {
         )
       }
 
-      let adopted = 0
-      let failed = 0
-      for (const adoption of adoptions) {
-        // The cap counts adoptions made: one that keeps failing must not hold back the next ones.
-        if (adopted >= maxPerRun) break
-        try {
-          await applyNonLfAdoption(qx, adoption, this.lfCollectionId)
-          adopted++
-          log.info(adoption, 'Turned a non-LF project into the LF project PCC has')
-        } catch (err) {
-          failed++
-          log.error(
-            { ...adoption, err },
-            'Failed to turn a non-LF project into the LF project PCC has',
-          )
-        }
+      const { adopted, failed } = await runAdoptions(adoptions, maxPerRun, async (adoption) => {
+        await applyNonLfAdoption(qx, adoption, this.lfCollectionId)
+        log.info(adoption, 'Turned a non-LF project into the LF project PCC has')
+      })
+      for (const { adoption, err } of failed) {
+        log.error(
+          { ...adoption, err },
+          'Failed to turn a non-LF project into the LF project PCC has',
+        )
       }
 
       log.info(
@@ -489,9 +483,9 @@ export class PccProjectConsumer {
           maxPerRun,
           candidates: plans.length,
           toAdopt,
-          adopted,
-          failed,
-          leftForNextRuns: mode === 'on' ? toAdopt - adopted - failed : 0,
+          adopted: adopted.length,
+          failed: failed.length,
+          leftForNextRuns: mode === 'on' ? toAdopt - adopted.length - failed.length : 0,
           skippedByReason,
         },
         'PCC non-LF adoption completed',

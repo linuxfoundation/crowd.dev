@@ -84,6 +84,7 @@ export interface Adoption {
   project: Pick<CdpSegment, 'id' | 'slug' | 'name'> | null
   adoptedProject: SlugChange | null
   subproject: SlugChange
+  subprojectParentId: string
   insightsProject: SlugChange
   insightsUrlChanges: boolean
 }
@@ -170,6 +171,7 @@ export function planNonLfAdoption(
     pccName: name,
     group: describeSegment(group),
     subproject: { id: candidate.id, slugFrom: candidate.slug, slugTo: pccSlug },
+    subprojectParentId: candidateFacts.parentId,
     insightsProject: { id: insightsProjectId, slugFrom: insightsSlug, slugTo: pccSlug },
     insightsUrlChanges: insightsSlug !== pccSlug,
   }
@@ -239,6 +241,30 @@ export function adoptionsInRunOrder(plans: AdoptionPlan[]): Adoption[] {
         Number(a.insightsUrlChanges) - Number(b.insightsUrlChanges) ||
         a.pccSlug.localeCompare(b.pccSlug),
     )
+}
+
+export interface AdoptionRunResult {
+  adopted: Adoption[]
+  failed: { adoption: Adoption; err: unknown }[]
+}
+
+// The cap counts adoptions made: one that keeps failing must not hold back the next ones.
+export async function runAdoptions(
+  adoptions: Adoption[],
+  maxPerRun: number,
+  apply: (adoption: Adoption) => Promise<void>,
+): Promise<AdoptionRunResult> {
+  const result: AdoptionRunResult = { adopted: [], failed: [] }
+  for (const adoption of adoptions) {
+    if (result.adopted.length >= maxPerRun) break
+    try {
+      await apply(adoption)
+      result.adopted.push(adoption)
+    } catch (err) {
+      result.failed.push({ adoption, err })
+    }
+  }
+  return result
 }
 
 export async function loadAdoptionFacts(
@@ -378,6 +404,7 @@ export async function applyNonLfAdoption(
         AND NOT s."isLF"
         AND s."sourceId" IS NULL
         AND s.slug = $(slugFrom)
+        AND s."parentId" = $(parentIdSeen)
         AND p.id = $(projectId)
         AND p.type = 'project'
         AND p."isLF"
@@ -386,6 +413,7 @@ export async function applyNonLfAdoption(
       {
         subprojectId: adoption.subproject.id,
         slugFrom: adoption.subproject.slugFrom,
+        parentIdSeen: adoption.subprojectParentId,
         projectId: project.id,
         groupId: group.id,
         pccSlug,
