@@ -56,7 +56,12 @@ import {
   toProjectToCreate,
 } from './missingProjectCreation'
 import type { CreationSettings } from './missingProjectCreation'
-import { loadAdoptionFacts, planNonLfAdoptions, readNonLfAdoptionMode } from './nonLfAdoption'
+import {
+  applyNonLfAdoption,
+  loadAdoptionFacts,
+  planNonLfAdoptions,
+  readNonLfAdoptionMode,
+} from './nonLfAdoption'
 import type { AdoptionPlan, PccProjectWithNonLfCandidates } from './nonLfAdoption'
 import {
   addParents,
@@ -367,7 +372,7 @@ export class PccProjectConsumer {
         await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
         await this.syncInsightsLfFlag(job)
-        await this.reportNonLfAdoptions(job, projectsWithNonLfCandidates)
+        await this.adoptNonLfProjects(job, projectsWithNonLfCandidates)
       } else {
         await this.metadataStore.markCompleted(job.id, {
           transformedCount: upsertedCount,
@@ -381,7 +386,7 @@ export class PccProjectConsumer {
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.syncContributionVisibility(job)
         await this.syncInsightsLfFlag(job)
-        await this.reportNonLfAdoptions(job, projectsWithNonLfCandidates)
+        await this.adoptNonLfProjects(job, projectsWithNonLfCandidates)
         await this.resolveCreationFailuresOfProjectsInCdp(job, [
           ...syncedPccProjectIds,
           ...createdPccProjectIds,
@@ -412,17 +417,18 @@ export class PccProjectConsumer {
     }
   }
 
-  // Never throws: a failed report must not fail the sync.
-  private async reportNonLfAdoptions(
+  // Runs after the creation, which can add the parent an adoption needs, and never throws.
+  private async adoptNonLfProjects(
     job: SnowflakeExportJob,
     projects: PccProjectWithNonLfCandidates[],
   ): Promise<void> {
-    if (this.nonLfAdoptionMode === 'off') return
+    const mode = effectiveSyncStepMode(this.nonLfAdoptionMode, this.dryRun)
+    if (mode === 'off') return
 
     try {
+      const qx = pgpQx(this.db)
       let plans: AdoptionPlan[] = []
       if (projects.length > 0) {
-        const qx = pgpQx(this.db)
         const [cdpSegments, facts] = await Promise.all([
           loadCdpSegmentIndex(qx),
           loadAdoptionFacts(qx, projects),
@@ -430,28 +436,50 @@ export class PccProjectConsumer {
         plans = planNonLfAdoptions(projects, cdpSegments, facts)
       }
 
+      if (mode === 'on' && !this.lfCollectionId) {
+        log.warn(
+          { jobId: job.id },
+          'No Linux Foundation collection is set: adopted projects are not added to it',
+        )
+      }
+
       const skippedByReason: Record<string, number> = {}
+      let adopted = 0
+      let failed = 0
       for (const plan of plans) {
-        if (plan.action === 'ADOPT') {
-          log.info(plan, '[dry-run] Would turn a non-LF project into the LF project PCC has')
-        } else {
+        if (plan.action === 'SKIP') {
           skippedByReason[plan.reason] = (skippedByReason[plan.reason] ?? 0) + 1
-          log.info(plan, '[dry-run] Would leave a non-LF project as it is')
+          log.info(plan, 'Left a non-LF project as it is')
+          continue
+        }
+        if (mode === 'dry-run') {
+          log.info(plan, '[dry-run] Would turn a non-LF project into the LF project PCC has')
+          continue
+        }
+        try {
+          await applyNonLfAdoption(qx, plan, this.lfCollectionId)
+          adopted++
+          log.info(plan, 'Turned a non-LF project into the LF project PCC has')
+        } catch (err) {
+          failed++
+          log.error({ ...plan, err }, 'Failed to turn a non-LF project into the LF project PCC has')
         }
       }
 
       log.info(
         {
           jobId: job.id,
-          mode: 'dry-run',
+          mode,
           candidates: plans.length,
           toAdopt: plans.filter((plan) => plan.action === 'ADOPT').length,
+          adopted,
+          failed,
           skippedByReason,
         },
-        'PCC non-LF adoption report completed',
+        'PCC non-LF adoption completed',
       )
     } catch (err) {
-      log.error({ jobId: job.id, err }, 'PCC non-LF adoption report failed')
+      log.error({ jobId: job.id, err }, 'PCC non-LF adoption failed')
     }
   }
 

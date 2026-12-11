@@ -229,6 +229,11 @@ describe('planNonLfAdoption', () => {
       () => plan(velero({ candidates: [{ ...velero().candidates[0], sourceId: 'git' }] })),
       'CANDIDATE_LINKED_TO_ANOTHER_ID',
     ],
+    [
+      'the candidate has the PCC slug but another name',
+      () => plan(velero({ candidates: [{ ...velero().candidates[0], matchedOn: ['slug'] }] })),
+      'CANDIDATE_NAME_DIFFERS',
+    ],
     ['the candidate is gone', () => plan(velero(), facts(null)), 'CANDIDATE_NOT_FOUND'],
     [
       'the project would be its own group',

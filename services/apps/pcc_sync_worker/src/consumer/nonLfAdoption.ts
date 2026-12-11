@@ -42,6 +42,7 @@ export type AdoptionSkipReason =
   | 'SEVERAL_CANDIDATES'
   | 'CANDIDATE_IS_LF'
   | 'CANDIDATE_LINKED_TO_ANOTHER_ID'
+  | 'CANDIDATE_NAME_DIFFERS'
   | 'CANDIDATE_NOT_FOUND'
   | 'CANDIDATE_OF_SEVERAL_PCC_PROJECTS'
   | 'NEEDS_A_NEW_GROUP'
@@ -125,6 +126,7 @@ export function planNonLfAdoption(
   const [candidate] = project.candidates
   if (candidate.isLF) return skip('CANDIDATE_IS_LF')
   if (candidate.sourceId) return skip('CANDIDATE_LINKED_TO_ANOTHER_ID')
+  if (!candidate.matchedOn.includes('name')) return skip('CANDIDATE_NAME_DIFFERS')
   const candidateFacts = facts.byCandidateId.get(candidate.id)
   if (!candidateFacts) return skip('CANDIDATE_NOT_FOUND')
 
@@ -267,4 +269,135 @@ export async function loadAdoptionFacts(
     byCandidateId: new Map(candidates.map((facts) => [facts.subprojectId, facts])),
     insightsProjectIdBySlug: new Map(insightsProjects.map(({ id, slug }) => [slug, id])),
   }
+}
+
+export class AdoptionNoLongerApplies extends Error {
+  constructor(level: 'project' | 'subproject', adoption: Adoption) {
+    super(`The non-LF ${level} of ${adoption.pccSlug} changed since the plan was made`)
+    this.name = 'AdoptionNoLongerApplies'
+  }
+}
+
+// One transaction: the segment trigger compares isLF with the parent at commit, and both move.
+export async function applyNonLfAdoption(
+  qx: QueryExecutor,
+  adoption: Adoption,
+  lfCollectionId: string | null,
+): Promise<void> {
+  const { group, pccProjectId, pccSlug, pccName } = adoption
+  const project = adoption.adoptedProject
+    ? { id: adoption.adoptedProject.id, slug: pccSlug, name: pccName }
+    : adoption.project
+  if (!project) throw new AdoptionNoLongerApplies('project', adoption)
+
+  await qx.tx(async (tx) => {
+    if (adoption.adoptedProject) {
+      const moved = await tx.result(
+        `
+        UPDATE segments s
+        SET "parentId" = g.id,
+            "parentName" = g.name,
+            "parentSlug" = g.slug,
+            "isLF" = TRUE,
+            slug = $(pccSlug),
+            name = $(pccName),
+            "sourceId" = $(pccProjectId),
+            "updatedAt" = NOW()
+        FROM segments g
+        WHERE s.id = $(projectId)
+          AND s.type = 'project'
+          AND NOT s."isLF"
+          AND s."sourceId" IS NULL
+          AND s.slug = $(slugFrom)
+          AND NOT EXISTS (
+            SELECT 1
+            FROM segments other
+            WHERE other."parentId" = s.id
+              AND other.id <> $(subprojectId)
+          )
+          AND g.id = $(groupId)
+          AND g.type = 'projectGroup'
+          AND g."isLF"
+        `,
+        {
+          projectId: adoption.adoptedProject.id,
+          slugFrom: adoption.adoptedProject.slugFrom,
+          subprojectId: adoption.subproject.id,
+          groupId: group.id,
+          pccSlug,
+          pccName,
+          pccProjectId,
+        },
+      )
+      if (moved !== 1) throw new AdoptionNoLongerApplies('project', adoption)
+    }
+
+    const moved = await tx.result(
+      `
+      UPDATE segments s
+      SET "parentId" = p.id,
+          "parentName" = p.name,
+          "parentSlug" = p.slug,
+          "grandparentId" = g.id,
+          "grandparentName" = g.name,
+          "grandparentSlug" = g.slug,
+          "isLF" = TRUE,
+          slug = $(pccSlug),
+          name = $(pccName),
+          "sourceId" = $(pccProjectId),
+          "updatedAt" = NOW()
+      FROM segments p
+      JOIN segments g ON g.id = p."parentId"
+      WHERE s.id = $(subprojectId)
+        AND s.type = 'subproject'
+        AND NOT s."isLF"
+        AND s."sourceId" IS NULL
+        AND s.slug = $(slugFrom)
+        AND p.id = $(projectId)
+        AND p.type = 'project'
+        AND p."isLF"
+        AND g.id = $(groupId)
+      `,
+      {
+        subprojectId: adoption.subproject.id,
+        slugFrom: adoption.subproject.slugFrom,
+        projectId: project.id,
+        groupId: group.id,
+        pccSlug,
+        pccName,
+        pccProjectId,
+      },
+    )
+    if (moved !== 1) throw new AdoptionNoLongerApplies('subproject', adoption)
+
+    if (!adoption.insightsProject) return
+
+    await tx.result(
+      `
+      UPDATE "insightsProjects"
+      SET slug = $(pccSlug),
+          "isLF" = TRUE,
+          "updatedAt" = NOW()
+      WHERE id = $(insightsProjectId)
+        AND "deletedAt" IS NULL
+      `,
+      { insightsProjectId: adoption.insightsProject.id, pccSlug },
+    )
+    await tx.result(
+      `
+      INSERT INTO "collectionsInsightsProjects" ("collectionId", "insightsProjectId", starred)
+      SELECT c.id, ip.id, FALSE
+      FROM collections c, "insightsProjects" ip
+      WHERE ip.id = $(insightsProjectId)
+        AND ip."deletedAt" IS NULL
+        AND c."deletedAt" IS NULL
+        AND (
+          c.id = $(lfCollectionId)::uuid
+          OR (c.slug = $(groupSlug) AND c."ssoUserId" IS NULL)
+        )
+      ON CONFLICT ("collectionId", "insightsProjectId") WHERE "deletedAt" IS NULL DO NOTHING
+      `,
+      { insightsProjectId: adoption.insightsProject.id, groupSlug: group.slug, lfCollectionId },
+    )
+  })
 }
