@@ -209,8 +209,8 @@ export default class IntegrationService {
       const { segmentId, id: insightsProjectId } = insightsProject
       const { platform } = data
 
-      // Skip for GITHUB_NANGO: repos aren't available at create time.
-      // - GITHUB_NANGO: repos stripped from settings; githubNangoConnect calls updateInsightsProject after mapGithubRepos populates public.repositories.
+      // Skip for GITHUB: repos are stripped from settings and aren't available at create time.
+      // githubNangoConnect calls updateInsightsProject after mapGithubRepos populates public.repositories.
       if (platform !== PlatformType.GITHUB) {
         await this.updateInsightsProject({
           insightsProjectId,

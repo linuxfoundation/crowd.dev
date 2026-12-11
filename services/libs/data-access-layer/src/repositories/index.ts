@@ -981,7 +981,7 @@ export async function getReposGroupedByOrgForIntegrations(
 }
 
 /**
- * Populates `settings.orgs[].repos` from the repositories table for github/github-nango integrations.
+ * Populates `settings.orgs[].repos` from the repositories table for github integrations.
  * Used by worker services to inject repo data into settings before passing to stream processors.
  */
 export async function populateGithubSettingsWithRepos(
