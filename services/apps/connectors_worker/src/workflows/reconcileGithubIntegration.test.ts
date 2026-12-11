@@ -303,11 +303,7 @@ describe('reconcileGithubIntegration', () => {
 
     vi.clearAllMocks()
     calls.length = 0
-    answer(
-      'planGithubLifecycle',
-      plan({ toCreate: [NEW] }),
-      plan({ github: false }),
-    )
+    answer('planGithubLifecycle', plan({ toCreate: [NEW] }), plan({ github: false }))
     answer('onboardGithubRepos', {
       created: 0,
       unitsInserted: 0,
