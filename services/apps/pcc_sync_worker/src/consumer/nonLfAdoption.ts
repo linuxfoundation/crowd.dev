@@ -9,8 +9,21 @@ import type { ExistingProjectCandidate } from './existingProjects'
 import { readSyncStepMode } from './syncStepMode'
 import type { SyncStepMode } from './syncStepMode'
 
-export function readNonLfAdoptionMode(env: NodeJS.ProcessEnv = process.env): SyncStepMode {
-  return readSyncStepMode(env.PCC_NON_LF_ADOPTION)
+const DEFAULT_MAX_ADOPTIONS_PER_RUN = 5
+
+export interface NonLfAdoptionSettings {
+  mode: SyncStepMode
+  maxPerRun: number
+}
+
+export function readNonLfAdoptionSettings(
+  env: NodeJS.ProcessEnv = process.env,
+): NonLfAdoptionSettings {
+  const max = Number(env.PCC_NON_LF_ADOPTION_MAX_PER_RUN)
+  return {
+    mode: readSyncStepMode(env.PCC_NON_LF_ADOPTION),
+    maxPerRun: Number.isInteger(max) && max > 0 ? max : DEFAULT_MAX_ADOPTIONS_PER_RUN,
+  }
 }
 
 const STATUSES_ADOPTED_AS_LF = new Set<string>([SegmentStatus.ACTIVE, SegmentStatus.ARCHIVED])
@@ -42,6 +55,7 @@ export type AdoptionSkipReason =
   | 'SEVERAL_CANDIDATES'
   | 'CANDIDATE_IS_LF'
   | 'CANDIDATE_LINKED_TO_ANOTHER_ID'
+  | 'CANDIDATE_NAME_DIFFERS'
   | 'CANDIDATE_NOT_FOUND'
   | 'CANDIDATE_OF_SEVERAL_PCC_PROJECTS'
   | 'NEEDS_A_NEW_GROUP'
@@ -53,6 +67,7 @@ export type AdoptionSkipReason =
   | 'PCC_ID_LINKED_ELSEWHERE'
   | 'SLUG_OR_NAME_TAKEN'
   | 'INSIGHTS_SLUG_TAKEN'
+  | 'NO_INSIGHTS_PROJECT'
 
 interface SlugChange {
   id: string
@@ -69,7 +84,8 @@ export interface Adoption {
   project: Pick<CdpSegment, 'id' | 'slug' | 'name'> | null
   adoptedProject: SlugChange | null
   subproject: SlugChange
-  insightsProject: SlugChange | null
+  subprojectParentId: string
+  insightsProject: SlugChange
   insightsUrlChanges: boolean
 }
 
@@ -125,6 +141,7 @@ export function planNonLfAdoption(
   const [candidate] = project.candidates
   if (candidate.isLF) return skip('CANDIDATE_IS_LF')
   if (candidate.sourceId) return skip('CANDIDATE_LINKED_TO_ANOTHER_ID')
+  if (!candidate.matchedOn.includes('name')) return skip('CANDIDATE_NAME_DIFFERS')
   const candidateFacts = facts.byCandidateId.get(candidate.id)
   if (!candidateFacts) return skip('CANDIDATE_NOT_FOUND')
 
@@ -140,8 +157,10 @@ export function planNonLfAdoption(
     return skip('SLUG_OR_NAME_TAKEN')
   }
 
+  const { insightsProjectId, insightsSlug } = candidateFacts
+  if (!insightsProjectId || !insightsSlug) return skip('NO_INSIGHTS_PROJECT')
   const insightsSlugOwner = facts.insightsProjectIdBySlug.get(pccSlug)
-  if (insightsSlugOwner && insightsSlugOwner !== candidateFacts.insightsProjectId) {
+  if (insightsSlugOwner && insightsSlugOwner !== insightsProjectId) {
     return skip('INSIGHTS_SLUG_TAKEN')
   }
 
@@ -152,15 +171,9 @@ export function planNonLfAdoption(
     pccName: name,
     group: describeSegment(group),
     subproject: { id: candidate.id, slugFrom: candidate.slug, slugTo: pccSlug },
-    insightsProject:
-      candidateFacts.insightsProjectId && candidateFacts.insightsSlug
-        ? {
-            id: candidateFacts.insightsProjectId,
-            slugFrom: candidateFacts.insightsSlug,
-            slugTo: pccSlug,
-          }
-        : null,
-    insightsUrlChanges: !!candidateFacts.insightsSlug && candidateFacts.insightsSlug !== pccSlug,
+    subprojectParentId: candidateFacts.parentId,
+    insightsProject: { id: insightsProjectId, slugFrom: insightsSlug, slugTo: pccSlug },
+    insightsUrlChanges: insightsSlug !== pccSlug,
   }
 
   if (target.project.pccProjectId !== pccProjectId) {
@@ -220,6 +233,40 @@ export function planNonLfAdoptions(
   })
 }
 
+export function adoptionsInRunOrder(plans: AdoptionPlan[]): Adoption[] {
+  return plans
+    .filter((plan): plan is Adoption => plan.action === 'ADOPT')
+    .sort(
+      (a, b) =>
+        Number(a.insightsUrlChanges) - Number(b.insightsUrlChanges) ||
+        a.pccSlug.localeCompare(b.pccSlug),
+    )
+}
+
+export interface AdoptionRunResult {
+  adopted: Adoption[]
+  failed: { adoption: Adoption; err: unknown }[]
+}
+
+// The cap counts adoptions made: one that keeps failing must not hold back the next ones.
+export async function runAdoptions(
+  adoptions: Adoption[],
+  maxPerRun: number,
+  apply: (adoption: Adoption) => Promise<void>,
+): Promise<AdoptionRunResult> {
+  const result: AdoptionRunResult = { adopted: [], failed: [] }
+  for (const adoption of adoptions) {
+    if (result.adopted.length >= maxPerRun) break
+    try {
+      await apply(adoption)
+      result.adopted.push(adoption)
+    } catch (err) {
+      result.failed.push({ adoption, err })
+    }
+  }
+  return result
+}
+
 export async function loadAdoptionFacts(
   qx: QueryExecutor,
   projects: PccProjectWithNonLfCandidates[],
@@ -267,4 +314,149 @@ export async function loadAdoptionFacts(
     byCandidateId: new Map(candidates.map((facts) => [facts.subprojectId, facts])),
     insightsProjectIdBySlug: new Map(insightsProjects.map(({ id, slug }) => [slug, id])),
   }
+}
+
+export class AdoptionNoLongerApplies extends Error {
+  constructor(what: 'project' | 'subproject' | 'Insights project', adoption: Adoption) {
+    super(`The non-LF ${what} of ${adoption.pccSlug} changed since the plan was made`)
+    this.name = 'AdoptionNoLongerApplies'
+  }
+}
+
+// One transaction: the segment trigger compares isLF with the parent at commit, and both move.
+export async function applyNonLfAdoption(
+  qx: QueryExecutor,
+  adoption: Adoption,
+  lfCollectionId: string | null,
+): Promise<void> {
+  const { group, pccProjectId, pccSlug, pccName } = adoption
+  const project = adoption.adoptedProject
+    ? { id: adoption.adoptedProject.id, slug: pccSlug, name: pccName }
+    : adoption.project
+  if (!project) throw new AdoptionNoLongerApplies('project', adoption)
+
+  await qx.tx(async (tx) => {
+    if (adoption.adoptedProject) {
+      const moved = await tx.result(
+        `
+        UPDATE segments s
+        SET "parentId" = g.id,
+            "parentName" = g.name,
+            "parentSlug" = g.slug,
+            "isLF" = TRUE,
+            slug = $(pccSlug),
+            name = $(pccName),
+            "sourceId" = $(pccProjectId),
+            "updatedAt" = NOW()
+        FROM segments g
+        WHERE s.id = $(projectId)
+          AND s.type = 'project'
+          AND NOT s."isLF"
+          AND s."sourceId" IS NULL
+          AND s.slug = $(slugFrom)
+          AND EXISTS (
+            SELECT 1
+            FROM segments own
+            WHERE own.id = $(subprojectId)
+              AND own."parentId" = s.id
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM segments other
+            WHERE other."parentId" = s.id
+              AND other.id <> $(subprojectId)
+          )
+          AND g.id = $(groupId)
+          AND g.type = 'projectGroup'
+          AND g."isLF"
+        `,
+        {
+          projectId: adoption.adoptedProject.id,
+          slugFrom: adoption.adoptedProject.slugFrom,
+          subprojectId: adoption.subproject.id,
+          groupId: group.id,
+          pccSlug,
+          pccName,
+          pccProjectId,
+        },
+      )
+      if (moved !== 1) throw new AdoptionNoLongerApplies('project', adoption)
+    }
+
+    const moved = await tx.result(
+      `
+      UPDATE segments s
+      SET "parentId" = p.id,
+          "parentName" = p.name,
+          "parentSlug" = p.slug,
+          "grandparentId" = g.id,
+          "grandparentName" = g.name,
+          "grandparentSlug" = g.slug,
+          "isLF" = TRUE,
+          slug = $(pccSlug),
+          name = $(pccName),
+          "sourceId" = $(pccProjectId),
+          "updatedAt" = NOW()
+      FROM segments p
+      JOIN segments g ON g.id = p."parentId"
+      WHERE s.id = $(subprojectId)
+        AND s.type = 'subproject'
+        AND NOT s."isLF"
+        AND s."sourceId" IS NULL
+        AND s.slug = $(slugFrom)
+        AND s."parentId" = $(parentIdSeen)
+        AND p.id = $(projectId)
+        AND p.type = 'project'
+        AND p."isLF"
+        AND g.id = $(groupId)
+      `,
+      {
+        subprojectId: adoption.subproject.id,
+        slugFrom: adoption.subproject.slugFrom,
+        parentIdSeen: adoption.subprojectParentId,
+        projectId: project.id,
+        groupId: group.id,
+        pccSlug,
+        pccName,
+        pccProjectId,
+      },
+    )
+    if (moved !== 1) throw new AdoptionNoLongerApplies('subproject', adoption)
+
+    const renamed = await tx.result(
+      `
+      UPDATE "insightsProjects"
+      SET slug = $(pccSlug),
+          "isLF" = TRUE,
+          "updatedAt" = NOW()
+      WHERE id = $(insightsProjectId)
+        AND "deletedAt" IS NULL
+        AND "segmentId" = $(subprojectId)
+        AND slug = $(slugFrom)
+      `,
+      {
+        insightsProjectId: adoption.insightsProject.id,
+        slugFrom: adoption.insightsProject.slugFrom,
+        subprojectId: adoption.subproject.id,
+        pccSlug,
+      },
+    )
+    if (renamed !== 1) throw new AdoptionNoLongerApplies('Insights project', adoption)
+    await tx.result(
+      `
+      INSERT INTO "collectionsInsightsProjects" ("collectionId", "insightsProjectId", starred)
+      SELECT c.id, ip.id, FALSE
+      FROM collections c, "insightsProjects" ip
+      WHERE ip.id = $(insightsProjectId)
+        AND ip."deletedAt" IS NULL
+        AND c."deletedAt" IS NULL
+        AND (
+          c.id = $(lfCollectionId)::uuid
+          OR (c.slug = $(groupSlug) AND c."ssoUserId" IS NULL)
+        )
+      ON CONFLICT ("collectionId", "insightsProjectId") WHERE "deletedAt" IS NULL DO NOTHING
+      `,
+      { insightsProjectId: adoption.insightsProject.id, groupSlug: group.slug, lfCollectionId },
+    )
+  })
 }

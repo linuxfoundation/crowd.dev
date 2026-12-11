@@ -4,8 +4,15 @@ import { SegmentStatus, SegmentType } from '@crowd/types'
 
 import { buildCdpSegmentIndex } from './creationPlan'
 import type { CdpSegment } from './creationPlan'
-import { planNonLfAdoption, planNonLfAdoptions, readNonLfAdoptionMode } from './nonLfAdoption'
+import {
+  adoptionsInRunOrder,
+  planNonLfAdoption,
+  planNonLfAdoptions,
+  readNonLfAdoptionSettings,
+  runAdoptions,
+} from './nonLfAdoption'
 import type {
+  Adoption,
   AdoptionFacts,
   NonLfCandidateFacts,
   PccProjectWithNonLfCandidates,
@@ -122,13 +129,52 @@ function plan(
   return planNonLfAdoption(project, buildCdpSegmentIndex(segments), adoptionFacts)
 }
 
-describe('readNonLfAdoptionMode', () => {
-  it('reads its own variable', () => {
-    expect(readNonLfAdoptionMode({ PCC_NON_LF_ADOPTION: 'dry-run' })).toBe('dry-run')
+describe('readNonLfAdoptionSettings', () => {
+  it('reads the mode and the cap from their own variables', () => {
+    expect(
+      readNonLfAdoptionSettings({
+        PCC_NON_LF_ADOPTION: 'on',
+        PCC_NON_LF_ADOPTION_MAX_PER_RUN: '1',
+      }),
+    ).toEqual({ mode: 'on', maxPerRun: 1 })
   })
 
-  it('is off when the variable is not set', () => {
-    expect(readNonLfAdoptionMode({ PCC_INSIGHTS_LF_FLAG_SYNC: 'on' })).toBe('off')
+  it('is off, with a small cap, when nothing is set', () => {
+    expect(readNonLfAdoptionSettings({ PCC_INSIGHTS_LF_FLAG_SYNC: 'on' })).toEqual({
+      mode: 'off',
+      maxPerRun: 5,
+    })
+  })
+
+  it.each(['0', '-3', '2.5', 'all', ''])('falls back to the small cap for %j', (raw) => {
+    expect(readNonLfAdoptionSettings({ PCC_NON_LF_ADOPTION_MAX_PER_RUN: raw }).maxPerRun).toBe(5)
+  })
+})
+
+describe('adoptionsInRunOrder', () => {
+  const adoption = (pccSlug: string, insightsUrlChanges: boolean) =>
+    ({ ...(plan() as Adoption), pccSlug, insightsUrlChanges }) satisfies Adoption
+  const skipped = plan(velero({ status: SegmentStatus.FORMATION }))
+
+  it('puts first the projects whose Insights URL stays, then orders by slug', () => {
+    const plans = [
+      adoption('velero', true),
+      skipped,
+      adoption('sqlmesh', false),
+      adoption('apicurio-registry', true),
+      adoption('cohdi', false),
+    ]
+
+    expect(adoptionsInRunOrder(plans).map((a) => a.pccSlug)).toEqual([
+      'cohdi',
+      'sqlmesh',
+      'apicurio-registry',
+      'velero',
+    ])
+  })
+
+  it('takes nothing from plans that only skip', () => {
+    expect(adoptionsInRunOrder([skipped])).toEqual([])
   })
 })
 
@@ -151,6 +197,7 @@ describe('planNonLfAdoption', () => {
         slugFrom: 'nonlf_vmware-tanzu-velero',
         slugTo: 'velero',
       },
+      subprojectParentId: 'project-velero',
       insightsProject: {
         id: 'insights-velero',
         slugFrom: 'vmware-tanzu-velero',
@@ -228,6 +275,11 @@ describe('planNonLfAdoption', () => {
       'the candidate is linked to another id',
       () => plan(velero({ candidates: [{ ...velero().candidates[0], sourceId: 'git' }] })),
       'CANDIDATE_LINKED_TO_ANOTHER_ID',
+    ],
+    [
+      'the candidate has the PCC slug but another name',
+      () => plan(velero({ candidates: [{ ...velero().candidates[0], matchedOn: ['slug'] }] })),
+      'CANDIDATE_NAME_DIFFERS',
     ],
     ['the candidate is gone', () => plan(velero(), facts(null)), 'CANDIDATE_NOT_FOUND'],
     [
@@ -394,10 +446,10 @@ describe('planNonLfAdoption', () => {
     ).toMatchObject({ action: 'ADOPT' })
   })
 
-  it('adopts a project that has no Insights project', () => {
+  it('leaves a project that has no Insights project as it is', () => {
     expect(
       plan(velero(), facts(veleroFacts({ insightsProjectId: null, insightsSlug: null }))),
-    ).toMatchObject({ action: 'ADOPT', insightsProject: null, insightsUrlChanges: false })
+    ).toMatchObject({ action: 'SKIP', reason: 'NO_INSIGHTS_PROJECT' })
   })
 })
 
@@ -460,5 +512,42 @@ describe('planNonLfAdoptions', () => {
         pccName: 'Velero',
       },
     ])
+  })
+})
+
+describe('runAdoptions', () => {
+  const adoption = (pccSlug: string) => ({ ...(plan() as Adoption), pccSlug }) satisfies Adoption
+  const all = [adoption('cohdi'), adoption('fastlane'), adoption('nmstate')]
+
+  it('stops once the cap of adoptions made is reached', async () => {
+    const applied: string[] = []
+
+    const result = await runAdoptions(all, 2, async (a) => {
+      applied.push(a.pccSlug)
+    })
+
+    expect(applied).toEqual(['cohdi', 'fastlane'])
+    expect(result.adopted.map((a) => a.pccSlug)).toEqual(['cohdi', 'fastlane'])
+    expect(result.failed).toEqual([])
+  })
+
+  it('does not count a failed attempt towards the cap', async () => {
+    const error = new Error('changed since the plan was made')
+
+    const result = await runAdoptions(all, 2, async (a) => {
+      if (a.pccSlug === 'cohdi') throw error
+    })
+
+    expect(result.adopted.map((a) => a.pccSlug)).toEqual(['fastlane', 'nmstate'])
+    expect(result.failed).toEqual([{ adoption: all[0], err: error }])
+  })
+
+  it('tries every adoption when all of them fail', async () => {
+    const result = await runAdoptions(all, 1, async () => {
+      throw new Error('nope')
+    })
+
+    expect(result.adopted).toEqual([])
+    expect(result.failed).toHaveLength(3)
   })
 })
