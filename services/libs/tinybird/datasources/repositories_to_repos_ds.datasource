@@ -1,0 +1,16 @@
+DESCRIPTION >
+    - Maps CDP repositories (`repositories`) to packages-db repos (`repos`). Populated daily by `repositories_to_repos_copy.pipe`.
+    - Pipes that join CDP repos to packages-db repos (and through `packageRepos` to packages) join through this datasource, so the matching rules live in one place (lfx-cdp-insights-ops#1301).
+    - `cdpRepoUrl` is `repositories.url` exactly as CDP stores it. Join on it with the raw CDP URL, no normalization.
+    - `repoId` is `repos.id`, the id `packageRepos.repoId` references.
+    - `matchType` says how the two were matched: `declared` (the URL a package declared, `repos.url`), `current` (`repos.currentUrl`, the URL GitHub reports after a rename or transfer), or `github_id` (another `repos` row with the same `githubId` as a declared or current match). `mirror` is reserved for Gerrit mirrors (lfx-cdp-insights-ops#1300) and not produced yet.
+    - A packages-db repo keeps only its best match type across all CDP repos, so a rename match never adds a repo that another CDP repo already matches by its declared URL.
+    - Soft-deleted rows on either side are excluded. CDP filters such as `excluded`, `enabled` and `archived` are not applied here; consumers apply their own.
+
+SCHEMA >
+    `cdpRepoUrl` String,
+    `repoId` UInt64,
+    `matchType` LowCardinality(String)
+
+ENGINE MergeTree
+ENGINE_SORTING_KEY cdpRepoUrl, repoId

@@ -1,0 +1,108 @@
+DESCRIPTION >
+    - Populates `repositories_to_repos_ds`: CDP repo URL -> packages-db repo id, with how they matched (lfx-cdp-insights-ops#1301).
+    - URLs are compared with the same key the health score pipes used inline: lowercase for github.com and gitlab.com, exact otherwise.
+    - Match types, best first: `declared` (`repos.url`), `current` (`repos.currentUrl`, set by the GitHub enricher after a rename or transfer, ADR-0042), `github_id` (other `repos` rows with the same `githubId` as a declared or current match, i.e. other declared names of the same GitHub repo). `declared` and `current` are matched separately, not through `coalesce`, because CDP may still track a repo under its old name.
+    - Each packages-db repo keeps only the rows with its best match type across all CDP repos. When CDP tracks both the old and the new name of a renamed repo, the repo goes to the CDP repo that matches its declared URL, not to both.
+    - Runs daily at 00:15 UTC: after `repos_channels_copy` (00:00) and before the monthly raw inputs snapshot (00:30 on the 1st) and the daily health score and Impact copy pipes (from 01:45).
+
+TAGS "Repository URLs", "Packages", "Health Score v2"
+
+NODE repositories_to_repos_cdp
+DESCRIPTION >
+    Live CDP repository URLs with their match key.
+
+SQL >
+    SELECT DISTINCT
+        url AS cdpRepoUrl,
+        if(lower(domain(url)) IN ('github.com', 'gitlab.com'), lower(url), url) AS urlKey
+    FROM repositories FINAL
+    WHERE deletedAt IS NULL
+
+NODE repositories_to_repos_live
+DESCRIPTION >
+    Live packages-db repos with declared and current match keys. `currentKey` is empty when the enricher has not set `currentUrl` yet.
+
+SQL >
+    SELECT
+        id,
+        githubId,
+        if(lower(domain(url)) IN ('github.com', 'gitlab.com'), lower(url), url) AS declaredKey,
+        if(
+            isNull (currentUrl),
+            '',
+            if(lower(domain(currentUrl)) IN ('github.com', 'gitlab.com'), lower(currentUrl), currentUrl)
+        ) AS currentKey
+    FROM repos FINAL
+    WHERE isNull (deletedAt)
+
+NODE repositories_to_repos_direct
+DESCRIPTION >
+    Matches on the declared URL (rank 1) or the current URL (rank 2). The small CDP side is on the right of each join.
+
+SQL >
+    SELECT c.cdpRepoUrl AS cdpRepoUrl, l.id AS repoId, l.githubId AS githubId, 1 AS rank
+    FROM repositories_to_repos_live l
+    INNER JOIN repositories_to_repos_cdp c ON c.urlKey = l.declaredKey
+    UNION ALL
+    SELECT c.cdpRepoUrl AS cdpRepoUrl, l.id AS repoId, l.githubId AS githubId, 2 AS rank
+    FROM
+        (
+            SELECT id, githubId, currentKey
+            FROM repositories_to_repos_live
+            WHERE currentKey != '' AND currentKey != declaredKey
+        ) l
+    INNER JOIN repositories_to_repos_cdp c ON c.urlKey = l.currentKey
+
+NODE repositories_to_repos_by_github_id
+DESCRIPTION >
+    Other `repos` rows of the same GitHub repo as a direct match (rank 3).
+
+SQL >
+    SELECT g.cdpRepoUrl AS cdpRepoUrl, l.id AS repoId, 3 AS rank
+    FROM
+        (
+            SELECT id, githubId
+            FROM repositories_to_repos_live
+            WHERE
+                isNotNull(githubId)
+                AND githubId
+                IN (SELECT githubId FROM repositories_to_repos_direct WHERE isNotNull(githubId))
+        ) l
+    INNER JOIN
+        (
+            SELECT DISTINCT cdpRepoUrl, githubId
+            FROM repositories_to_repos_direct
+            WHERE isNotNull(githubId)
+        ) g
+        ON g.githubId = l.githubId
+
+NODE repositories_to_repos_calc
+DESCRIPTION >
+    Best rank per (CDP URL, repo), then only the repo's best rank across all CDP URLs.
+
+SQL >
+    SELECT
+        cdpRepoUrl, repoId, multiIf(rank = 1, 'declared', rank = 2, 'current', 'github_id') AS matchType
+    FROM
+        (
+            SELECT cdpRepoUrl, repoId, rank, min(rank) OVER (PARTITION BY repoId) AS repoBestRank
+            FROM
+                (
+                    SELECT cdpRepoUrl, repoId, min(rank) AS rank
+                    FROM
+                        (
+                            SELECT cdpRepoUrl, repoId, rank
+                            FROM repositories_to_repos_direct
+                            UNION ALL
+                            SELECT cdpRepoUrl, repoId, rank
+                            FROM repositories_to_repos_by_github_id
+                        )
+                    GROUP BY cdpRepoUrl, repoId
+                )
+        )
+    WHERE rank = repoBestRank
+
+TYPE COPY
+TARGET_DATASOURCE repositories_to_repos_ds
+COPY_MODE replace
+COPY_SCHEDULE 15 0 * * *
