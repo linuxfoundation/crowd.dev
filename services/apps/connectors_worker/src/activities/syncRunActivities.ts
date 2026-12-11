@@ -17,6 +17,7 @@ import type {
   ErrorClass,
   SyncContext,
   SyncOutcome,
+  TokenPool,
 } from '@crowd/connectors'
 import {
   getUnitById,
@@ -136,6 +137,7 @@ export async function executeSync(unitId: string): Promise<void> {
 
   let emitter: Emitter | null = null
   let http: ConnectorHttp | null = null
+  let tokenPool: TokenPool | null = null
   let committedWatermark = unit.watermark
   const startedAt = Date.now()
   const runDeadline = startedAt + RUN_BUDGET_MS
@@ -168,10 +170,11 @@ export async function executeSync(unitId: string): Promise<void> {
     complete: null as boolean | null,
     emitEnabled: unit.emitEnabled,
     cancellationReason: cancellationReason(),
+    ...tokenPool?.usage(),
     ...fields,
   })
 
-  log.info(
+  log.debug(
     {
       event: 'sync_run_started',
       consecutiveFailures: unit.consecutiveFailures,
@@ -200,6 +203,7 @@ export async function executeSync(unitId: string): Promise<void> {
           : undefined,
       log,
     })
+    tokenPool = pool
     let preferredEntryId: string | undefined
     if (resolvedCredential && manifest.preparePool) {
       preferredEntryId = (await manifest.preparePool(resolvedCredential, pool)).preferredEntryId
