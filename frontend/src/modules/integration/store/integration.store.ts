@@ -56,7 +56,6 @@ const mapNangoIntegration = (row: IntegrationRecord): IntegrationRecord => {
   if (row.platform === 'github') {
     return {
       ...row,
-      platform: 'github',
       isNango: true,
       status: getNangoStatus(row),
     };
