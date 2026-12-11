@@ -57,12 +57,17 @@ import {
 } from './missingProjectCreation'
 import type { CreationSettings } from './missingProjectCreation'
 import {
+  adoptionsInRunOrder,
   applyNonLfAdoption,
   loadAdoptionFacts,
   planNonLfAdoptions,
-  readNonLfAdoptionMode,
+  readNonLfAdoptionSettings,
 } from './nonLfAdoption'
-import type { AdoptionPlan, PccProjectWithNonLfCandidates } from './nonLfAdoption'
+import type {
+  AdoptionPlan,
+  NonLfAdoptionSettings,
+  PccProjectWithNonLfCandidates,
+} from './nonLfAdoption'
 import {
   addParents,
   applyParentMetadata,
@@ -119,7 +124,7 @@ export class PccProjectConsumer {
     private readonly contributionVisibilityMode: SyncStepMode = 'off',
     private readonly insightsLfFlagMode: SyncStepMode = 'off',
     private readonly lfCollectionId: string | null = null,
-    private readonly nonLfAdoptionMode: SyncStepMode = 'off',
+    private readonly nonLfAdoption: NonLfAdoptionSettings = { mode: 'off', maxPerRun: 0 },
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -422,7 +427,7 @@ export class PccProjectConsumer {
     job: SnowflakeExportJob,
     projects: PccProjectWithNonLfCandidates[],
   ): Promise<void> {
-    const mode = effectiveSyncStepMode(this.nonLfAdoptionMode, this.dryRun)
+    const mode = effectiveSyncStepMode(this.nonLfAdoption.mode, this.dryRun)
     if (mode === 'off') return
 
     try {
@@ -436,34 +441,44 @@ export class PccProjectConsumer {
         plans = planNonLfAdoptions(projects, cdpSegments, facts)
       }
 
-      const toAdopt = plans.filter((plan) => plan.action === 'ADOPT').length
-      if (mode === 'on' && toAdopt > 0 && !this.lfCollectionId) {
+      const skippedByReason: Record<string, number> = {}
+      let toAdopt = 0
+      for (const plan of plans) {
+        if (plan.action === 'ADOPT') {
+          toAdopt++
+          if (mode === 'dry-run') {
+            log.info(plan, '[dry-run] Would turn a non-LF project into the LF project PCC has')
+          }
+        } else {
+          skippedByReason[plan.reason] = (skippedByReason[plan.reason] ?? 0) + 1
+          log.info(plan, 'Left a non-LF project as it is')
+        }
+      }
+
+      const { maxPerRun } = this.nonLfAdoption
+      const adoptions = mode === 'on' ? adoptionsInRunOrder(plans) : []
+      if (adoptions.length > 0 && !this.lfCollectionId) {
         log.warn(
           { jobId: job.id },
           'No Linux Foundation collection is set: adopted projects are not added to it',
         )
       }
 
-      const skippedByReason: Record<string, number> = {}
       let adopted = 0
       let failed = 0
-      for (const plan of plans) {
-        if (plan.action === 'SKIP') {
-          skippedByReason[plan.reason] = (skippedByReason[plan.reason] ?? 0) + 1
-          log.info(plan, 'Left a non-LF project as it is')
-          continue
-        }
-        if (mode === 'dry-run') {
-          log.info(plan, '[dry-run] Would turn a non-LF project into the LF project PCC has')
-          continue
-        }
+      for (const adoption of adoptions) {
+        // The cap counts adoptions made: one that keeps failing must not hold back the next ones.
+        if (adopted >= maxPerRun) break
         try {
-          await applyNonLfAdoption(qx, plan, this.lfCollectionId)
+          await applyNonLfAdoption(qx, adoption, this.lfCollectionId)
           adopted++
-          log.info(plan, 'Turned a non-LF project into the LF project PCC has')
+          log.info(adoption, 'Turned a non-LF project into the LF project PCC has')
         } catch (err) {
           failed++
-          log.error({ ...plan, err }, 'Failed to turn a non-LF project into the LF project PCC has')
+          log.error(
+            { ...adoption, err },
+            'Failed to turn a non-LF project into the LF project PCC has',
+          )
         }
       }
 
@@ -471,10 +486,12 @@ export class PccProjectConsumer {
         {
           jobId: job.id,
           mode,
+          maxPerRun,
           candidates: plans.length,
           toAdopt,
           adopted,
           failed,
+          leftForNextRuns: mode === 'on' ? toAdopt - adopted - failed : 0,
           skippedByReason,
         },
         'PCC non-LF adoption completed',
@@ -1258,8 +1275,8 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   }
   log.info({ insightsLfFlagMode, lfCollectionId }, 'PCC Insights LF flag sync settings')
 
-  const nonLfAdoptionMode = readNonLfAdoptionMode()
-  log.info({ nonLfAdoptionMode }, 'PCC non-LF adoption settings')
+  const nonLfAdoption = readNonLfAdoptionSettings()
+  log.info({ nonLfAdoption }, 'PCC non-LF adoption settings')
 
   return new PccProjectConsumer(
     metadataStore,
@@ -1273,6 +1290,6 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     contributionVisibilityMode,
     insightsLfFlagMode,
     lfCollectionId,
-    nonLfAdoptionMode,
+    nonLfAdoption,
   )
 }

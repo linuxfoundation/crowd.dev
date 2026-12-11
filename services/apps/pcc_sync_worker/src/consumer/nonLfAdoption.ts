@@ -9,8 +9,21 @@ import type { ExistingProjectCandidate } from './existingProjects'
 import { readSyncStepMode } from './syncStepMode'
 import type { SyncStepMode } from './syncStepMode'
 
-export function readNonLfAdoptionMode(env: NodeJS.ProcessEnv = process.env): SyncStepMode {
-  return readSyncStepMode(env.PCC_NON_LF_ADOPTION)
+const DEFAULT_MAX_ADOPTIONS_PER_RUN = 5
+
+export interface NonLfAdoptionSettings {
+  mode: SyncStepMode
+  maxPerRun: number
+}
+
+export function readNonLfAdoptionSettings(
+  env: NodeJS.ProcessEnv = process.env,
+): NonLfAdoptionSettings {
+  const max = Number(env.PCC_NON_LF_ADOPTION_MAX_PER_RUN)
+  return {
+    mode: readSyncStepMode(env.PCC_NON_LF_ADOPTION),
+    maxPerRun: Number.isInteger(max) && max > 0 ? max : DEFAULT_MAX_ADOPTIONS_PER_RUN,
+  }
 }
 
 const STATUSES_ADOPTED_AS_LF = new Set<string>([SegmentStatus.ACTIVE, SegmentStatus.ARCHIVED])
@@ -216,6 +229,16 @@ export function planNonLfAdoptions(
       pccName: plan.pccName,
     }
   })
+}
+
+export function adoptionsInRunOrder(plans: AdoptionPlan[]): Adoption[] {
+  return plans
+    .filter((plan): plan is Adoption => plan.action === 'ADOPT')
+    .sort(
+      (a, b) =>
+        Number(a.insightsUrlChanges) - Number(b.insightsUrlChanges) ||
+        a.pccSlug.localeCompare(b.pccSlug),
+    )
 }
 
 export async function loadAdoptionFacts(

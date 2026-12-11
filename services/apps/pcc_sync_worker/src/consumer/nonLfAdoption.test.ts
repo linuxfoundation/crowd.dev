@@ -4,8 +4,14 @@ import { SegmentStatus, SegmentType } from '@crowd/types'
 
 import { buildCdpSegmentIndex } from './creationPlan'
 import type { CdpSegment } from './creationPlan'
-import { planNonLfAdoption, planNonLfAdoptions, readNonLfAdoptionMode } from './nonLfAdoption'
+import {
+  adoptionsInRunOrder,
+  planNonLfAdoption,
+  planNonLfAdoptions,
+  readNonLfAdoptionSettings,
+} from './nonLfAdoption'
 import type {
+  Adoption,
   AdoptionFacts,
   NonLfCandidateFacts,
   PccProjectWithNonLfCandidates,
@@ -122,13 +128,52 @@ function plan(
   return planNonLfAdoption(project, buildCdpSegmentIndex(segments), adoptionFacts)
 }
 
-describe('readNonLfAdoptionMode', () => {
-  it('reads its own variable', () => {
-    expect(readNonLfAdoptionMode({ PCC_NON_LF_ADOPTION: 'dry-run' })).toBe('dry-run')
+describe('readNonLfAdoptionSettings', () => {
+  it('reads the mode and the cap from their own variables', () => {
+    expect(
+      readNonLfAdoptionSettings({
+        PCC_NON_LF_ADOPTION: 'on',
+        PCC_NON_LF_ADOPTION_MAX_PER_RUN: '1',
+      }),
+    ).toEqual({ mode: 'on', maxPerRun: 1 })
   })
 
-  it('is off when the variable is not set', () => {
-    expect(readNonLfAdoptionMode({ PCC_INSIGHTS_LF_FLAG_SYNC: 'on' })).toBe('off')
+  it('is off, with a small cap, when nothing is set', () => {
+    expect(readNonLfAdoptionSettings({ PCC_INSIGHTS_LF_FLAG_SYNC: 'on' })).toEqual({
+      mode: 'off',
+      maxPerRun: 5,
+    })
+  })
+
+  it.each(['0', '-3', '2.5', 'all', ''])('falls back to the small cap for %j', (raw) => {
+    expect(readNonLfAdoptionSettings({ PCC_NON_LF_ADOPTION_MAX_PER_RUN: raw }).maxPerRun).toBe(5)
+  })
+})
+
+describe('adoptionsInRunOrder', () => {
+  const adoption = (pccSlug: string, insightsUrlChanges: boolean) =>
+    ({ ...(plan() as Adoption), pccSlug, insightsUrlChanges }) satisfies Adoption
+  const skipped = plan(velero({ status: SegmentStatus.FORMATION }))
+
+  it('puts first the projects whose Insights URL stays, then orders by slug', () => {
+    const plans = [
+      adoption('velero', true),
+      skipped,
+      adoption('sqlmesh', false),
+      adoption('apicurio-registry', true),
+      adoption('cohdi', false),
+    ]
+
+    expect(adoptionsInRunOrder(plans).map((a) => a.pccSlug)).toEqual([
+      'cohdi',
+      'sqlmesh',
+      'apicurio-registry',
+      'velero',
+    ])
+  })
+
+  it('takes nothing from plans that only skip', () => {
+    expect(adoptionsInRunOrder([skipped])).toEqual([])
   })
 })
 
