@@ -64,6 +64,15 @@ export type TinybirdJob = {
   datasource?: { id: string; name: string }
 }
 
+export type TinybirdJobResponse = {
+  id: string
+  job_id: string
+  job_url: string
+  import_id?: string
+  status: TinybirdJobStatus
+  job?: TinybirdJob
+}
+
 export class TinybirdClient {
   private host: string
   private token: string
@@ -421,5 +430,42 @@ export class TinybirdClient {
     }
 
     return jobData
+  }
+
+  /**
+   * mode=replace without a replace condition replaces the whole datasource. See:
+   * https://www.tinybird.co/docs/classic/get-data-in/data-operations/replace-and-delete-data
+   */
+  async importDatasourceFromUrl(
+    datasourceName: string,
+    fileUrl: string,
+    options: {
+      mode: 'append' | 'replace'
+      format?: 'csv' | 'ndjson' | 'parquet'
+      replaceCondition?: string
+    },
+    withRetry = true,
+  ): Promise<TinybirdJobResponse> {
+    const query = new URLSearchParams({ mode: options.mode, name: datasourceName })
+    if (options.format) {
+      query.set('format', options.format)
+    }
+
+    const form = new URLSearchParams({ url: fileUrl })
+    if (options.replaceCondition) {
+      form.set('replace_condition', options.replaceCondition)
+    }
+
+    const result = await this.withRetry(
+      async () =>
+        axios.post<TinybirdJobResponse>(`${this.host}/v0/datasources?${query}`, form.toString(), {
+          headers: this.getHeaders('application/x-www-form-urlencoded'),
+          responseType: 'json',
+          httpsAgent: TinybirdClient.httpsAgent,
+        }),
+      withRetry,
+    )
+
+    return result.data
   }
 }
