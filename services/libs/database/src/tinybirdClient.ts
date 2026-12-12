@@ -43,6 +43,27 @@ export type Counter = {
   count: number
 }
 
+export type TinybirdJobStatus =
+  | 'waiting'
+  | 'working'
+  | 'done'
+  | 'error'
+  | 'cancelling'
+  | 'cancelled'
+
+export type TinybirdJob = {
+  id: string
+  job_id?: string
+  kind?: string
+  status: TinybirdJobStatus
+  error?: string
+  errors?: string[]
+  quarantine_rows?: number
+  invalid_lines?: number
+  statistics?: { row_count?: number; bytes?: number }
+  datasource?: { id: string; name: string }
+}
+
 export class TinybirdClient {
   private host: string
   private token: string
@@ -88,19 +109,26 @@ export class TinybirdClient {
    * @param jobId - The job ID to wait for
    * @param pollInterval - How often to check job status in ms (default: 5000)
    * @param maxWaitTime - Maximum time to wait in ms (default: 300000 = 5 minutes)
+   * @param shouldStop - Stops waiting with an error once it returns true (default: never)
+   * @returns The finished job
    */
-  private async waitForJobCompletion(
+  async waitForJobCompletion(
     jobId: string,
     pollInterval = 5000,
     maxWaitTime = 300000,
-  ): Promise<void> {
+    shouldStop: () => boolean = () => false,
+  ): Promise<TinybirdJob> {
     const startTime = Date.now()
 
     log.info(`Waiting for job ${jobId} to complete...`)
 
     while (Date.now() - startTime < maxWaitTime) {
+      if (shouldStop()) {
+        throw new Error(`Stopped waiting for job ${jobId}`)
+      }
+
       try {
-        const response = await axios.get(`${this.host}/v0/jobs/${jobId}`, {
+        const response = await axios.get<TinybirdJob>(`${this.host}/v0/jobs/${jobId}`, {
           headers: this.getHeaders(),
           httpsAgent: TinybirdClient.httpsAgent,
         })
@@ -110,7 +138,7 @@ export class TinybirdClient {
 
         if (status === 'done') {
           log.info(`Job ${jobId} completed successfully`)
-          return
+          return jobData
         } else if (status === 'error') {
           const errorMsg = jobData.error || 'Unknown error'
           log.error(`Job ${jobId} failed with error: ${errorMsg}`)
