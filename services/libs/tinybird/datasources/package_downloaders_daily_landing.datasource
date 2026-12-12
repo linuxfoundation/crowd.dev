@@ -1,0 +1,18 @@
+DESCRIPTION >
+    - `package_downloaders_daily_landing` holds one row per hashed downloader, package and day.
+    - Loaded by the packages_worker `scarf-lfx-import` worker from the Scarf LFX aggregates export (table `downloaders`).
+    - Each export day is replaced with `replace_condition=toYYYYMMDD(date) = YYYYMMDD`; the replace cascades through `package_downloads_daily_uniques_MV`, which needs the same partition key in `package_downloads_daily_uniques_ds`.
+    - Rows expire after 7 days; `package_downloads_daily_uniques_ds` keeps the sketches.
+    - `packageId` is the Scarf package ID.
+    - `date` is the UTC download day.
+    - `downloaderKey` is a hash of the downloader identity.
+
+SCHEMA >
+    `packageId` UUID `json:$.packageId`,
+    `date` Date `json:$.date`,
+    `downloaderKey` UInt64 `json:$.downloaderKey`
+
+ENGINE MergeTree
+ENGINE_PARTITION_KEY toYYYYMMDD(date)
+ENGINE_SORTING_KEY packageId, date
+ENGINE_TTL date + toIntervalDay(7)

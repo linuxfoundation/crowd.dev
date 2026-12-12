@@ -1,0 +1,11 @@
+DESCRIPTION >
+    Builds daily unique downloader sketches from `package_downloaders_daily_landing` into `package_downloads_daily_uniques_ds`.
+
+NODE package_downloads_daily_uniques_MV_rows
+SQL >
+    SELECT packageId, date, uniqCombinedState(14)(downloaderKey) AS downloadersUniqState
+    FROM package_downloaders_daily_landing
+    GROUP BY packageId, date
+
+TYPE MATERIALIZED
+DATASOURCE package_downloads_daily_uniques_ds

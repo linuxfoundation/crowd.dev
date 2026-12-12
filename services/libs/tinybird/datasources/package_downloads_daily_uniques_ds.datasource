@@ -1,0 +1,15 @@
+DESCRIPTION >
+    - `package_downloads_daily_uniques_ds` holds unique downloader sketches per package and day.
+    - Filled by `package_downloads_daily_uniques_MV` from `package_downloaders_daily_landing`; shares its daily partition key so replaces cascade.
+    - `packageId` is the Scarf package ID.
+    - `date` is the UTC download day.
+    - `downloadersUniqState` is a `uniqCombined(14)` state; read it with `uniqCombinedMerge(14)`.
+
+SCHEMA >
+    `packageId` UUID,
+    `date` Date,
+    `downloadersUniqState` AggregateFunction(uniqCombined(14), UInt64)
+
+ENGINE AggregatingMergeTree
+ENGINE_PARTITION_KEY toYYYYMMDD(date)
+ENGINE_SORTING_KEY packageId, date
