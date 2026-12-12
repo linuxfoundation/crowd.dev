@@ -26,6 +26,16 @@ import { getKafkaMessageCounts } from './utils'
 const MAX_SEND_REQUEST_BYTES = 900 * 1024
 const KAFKA_RECORD_FRAMING_UPPER_BOUND_BYTES = 64
 
+// Must stay below the pods' terminationGracePeriodSeconds (30s), or Kubernetes kills the drain.
+const SHUTDOWN_DRAIN_TIMEOUT_MS = 25000
+
+export class QueueStoppingError extends Error {
+  constructor() {
+    super('Queue is stopping, leaving the message for redelivery')
+    this.name = 'QueueStoppingError'
+  }
+}
+
 type OutgoingRecord = { value: string; key?: string }
 
 function splitByRequestSize(messages: OutgoingRecord[]): OutgoingRecord[][] {
@@ -66,6 +76,8 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
   private ownsLiveness = false
   private processingMessages: number
   private started: boolean
+  private stopping = false
+  private shutdownHandlersRegistered = false
   private producer?: Producer | undefined = undefined
 
   public constructor(
@@ -229,6 +241,10 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
   }
 
   private async handleConsumerError(groupId: string, consumer: Consumer) {
+    if (this.stopping) {
+      return
+    }
+
     if (this.consumerStatus.has(groupId)) {
       // do nothing we are already rejoining
       return
@@ -497,7 +513,7 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
               const data = JSON.parse(message.value.toString())
 
               const startWait = performance.now()
-              while (!this.isAvailable(maxConcurrentMessageProcessing)) {
+              while (!this.stopping && !this.isAvailable(maxConcurrentMessageProcessing)) {
                 const diff = performance.now() - startWait
 
                 if (diff >= 5000 && diff % 10000 <= 100) {
@@ -509,6 +525,11 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
 
                 await timeout(100)
               }
+
+              if (this.stopping) {
+                throw new QueueStoppingError()
+              }
+
               const now = performance.now()
 
               this.addJob()
@@ -540,6 +561,9 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
               this.liveness?.messageSkipped()
             }
           } catch (err) {
+            if (err instanceof QueueStoppingError) {
+              throw err
+            }
             this.log.error(err, 'Failed to process the message')
             if (trackLiveness) {
               this.liveness?.messageSkipped()
@@ -566,13 +590,56 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
       }
     }
 
-    process.on('SIGINT', async () => {
-      this.started = false
-      const promises = Array.from(this.consumers.values()).map((c) => c.disconnect())
-      await Promise.all(promises)
-      this.log.info('Kafka consumers disconnected')
+    this.registerShutdownHandlers()
+  }
+
+  private registerShutdownHandlers() {
+    if (this.shutdownHandlersRegistered) {
+      return
+    }
+    this.shutdownHandlersRegistered = true
+
+    const shutdown = async (signal: string) => {
+      this.log.info(
+        { signal, processing: this.processingMessages },
+        'Stopping Kafka consumers, waiting for messages in progress!',
+      )
+      const drained = await this.drain()
+      if (drained) {
+        this.log.info('All messages in progress finished, Kafka consumers stopped')
+      } else {
+        this.log.warn(
+          { processing: this.processingMessages },
+          'Messages still in progress when the shutdown timeout ran out!',
+        )
+      }
       process.exit(0)
-    })
+    }
+
+    process.once('SIGTERM', () => void shutdown('SIGTERM'))
+    process.once('SIGINT', () => void shutdown('SIGINT'))
+  }
+
+  public async drain(timeoutMs = SHUTDOWN_DRAIN_TIMEOUT_MS): Promise<boolean> {
+    this.stopping = true
+    this.started = false
+    if (this.ownsLiveness) {
+      this.liveness?.stop()
+    }
+
+    const deadline = performance.now() + timeoutMs
+    const untilDeadline = () => timeout(Math.max(0, deadline - performance.now()))
+
+    await Promise.race([
+      Promise.allSettled(Array.from(this.consumers.values()).map((c) => c.disconnect())),
+      untilDeadline(),
+    ])
+
+    while (this.processingMessages > 0 && performance.now() < deadline) {
+      await timeout(100)
+    }
+
+    return this.processingMessages === 0
   }
 
   public stop() {
