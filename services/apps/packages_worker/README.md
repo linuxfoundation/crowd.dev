@@ -2,7 +2,8 @@
 
 Collects open source package data (registries, deps.dev, OSV, OpenSSF Scorecard, GitHub) into
 `packages-db` and runs the pipelines built on it: package→repository mapping, security contacts,
-criticality, stewardship, blast radius and member contributors. Everything in this folder is one
+criticality, stewardship, blast radius and member contributors. It also loads the daily Scarf
+package download aggregates for LFX into Tinybird. Everything in this folder is one
 npm package and one Docker image (`scripts/services/docker/Dockerfile.packages`); each
 entry point under `src/bin/` runs as its own process.
 
@@ -36,6 +37,7 @@ match or the jobs are never picked up.
 | `osv-worker`               | `osv-worker`               | `osv/`                                       | `osv-advisories-sync` 03:30                                                                                                                                                                                                                                                                |
 | `security-contacts-worker` | `security-contacts-worker` | `security-contacts/`, `member-contributors/` | `security-contacts-ingestion` 06:00, `reporting-protocol-ingestion` 07:00, `governance-file-contributors-sync` 05:00, `git-activity-contributors-full-sync` 1st and 15th 06:00, `git-activity-contributors-incremental-sync` other days 06:00, `github-contributors-weekly-sync` Sun 07:00 |
 | `blast-radius-worker`      | `blast-radius-worker`      | `blast-radius/`                              | None: jobs start from the public API (`submitBlastRadiusJob`)                                                                                                                                                                                                                              |
+| `scarf-lfx-import`         | `scarf-lfx-import`         | `scarf-lfx/`                                 | `scarf-lfx-discovery` every 5 minutes: finds new Scarf LFX export runs in S3 and starts one `importScarfLfxRun` workflow per table and day, which replaces that day in Tinybird                                                                                                            |
 | `criticality-worker`       | none                       | `criticality/`                               | None: a long-running process that holds a `packages-db` connection. Impact ranking runs in the weekly deps.dev bootstrap or with `pnpm run:impact`, both calling `rank_packages_chunked()`; PageRank runs with `pnpm dev:pagerank`                                                         |
 | `github-repos-enricher`    | none                       | `enricher/`                                  | None: a continuous loop that enriches GitHub repos (activity snapshot, well-known files)                                                                                                                                                                                                   |
 | `dockerhub-sync`           | none                       | `dockerhub/`                                 | None: a long-running sync of Docker Hub repositories and pulls                                                                                                                                                                                                                             |
@@ -45,17 +47,18 @@ One-off backfills, run by hand: `maven-backfill`, `maven-repo-url-backfill` and
 
 ## Sources
 
-| Source                     | Used by                                                                                                                                                                           |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| deps.dev BigQuery datasets | `bq-dataset-ingest` (the package universe, versions, dependencies, package→project links); see [`deps-dev/README.md`](src/deps-dev/README.md)                                     |
-| Registry APIs              | the npm, PyPI, Maven, Cargo, Go, NuGet, RubyGems and Packagist workers; see [`npm/README.md`](src/npm/README.md) and [`packagist/README.md`](src/packagist/README.md)             |
-| OSV                        | `osv-worker` (advisories and affected ranges)                                                                                                                                     |
-| OpenSSF Scorecard API      | the `scorecard` job kind in `bq-dataset-ingest`                                                                                                                                   |
-| GitHub (App)               | `github-repos-enricher`, `dockerhub-sync` (finds Dockerfiles), `security-contacts-worker` (`CROWD_GITHUB_APP_ID`, `CROWD_GITHUB_PRIVATE_KEY`, `ENRICHER_GITHUB_INSTALLATION_IDS`) |
-| Docker Hub                 | `dockerhub-sync`                                                                                                                                                                  |
-| An LLM on Amazon Bedrock   | security contacts, member contributors and blast radius                                                                                                                           |
-| Tinybird                   | the git activity contributor sync in `security-contacts-worker` (commit contributor snapshot, `CROWD_PACKAGES_TB_TOKEN`)                                                          |
-| CDP database               | `bq-dataset-ingest` (Scorecard jobs read CDP's GitHub repositories) and `security-contacts-worker` (`CROWD_DB_*`)                                                                 |
+| Source                     | Used by                                                                                                                                                                                                                             |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| deps.dev BigQuery datasets | `bq-dataset-ingest` (the package universe, versions, dependencies, package→project links); see [`deps-dev/README.md`](src/deps-dev/README.md)                                                                                       |
+| Registry APIs              | the npm, PyPI, Maven, Cargo, Go, NuGet, RubyGems and Packagist workers; see [`npm/README.md`](src/npm/README.md) and [`packagist/README.md`](src/packagist/README.md)                                                               |
+| OSV                        | `osv-worker` (advisories and affected ranges)                                                                                                                                                                                       |
+| OpenSSF Scorecard API      | the `scorecard` job kind in `bq-dataset-ingest`                                                                                                                                                                                     |
+| GitHub (App)               | `github-repos-enricher`, `dockerhub-sync` (finds Dockerfiles), `security-contacts-worker` (`CROWD_GITHUB_APP_ID`, `CROWD_GITHUB_PRIVATE_KEY`, `ENRICHER_GITHUB_INSTALLATION_IDS`)                                                   |
+| Docker Hub                 | `dockerhub-sync`                                                                                                                                                                                                                    |
+| An LLM on Amazon Bedrock   | security contacts, member contributors and blast radius                                                                                                                                                                             |
+| Tinybird                   | the git activity contributor sync in `security-contacts-worker` (commit contributor snapshot) and `scarf-lfx-import` (writes the `package_downloads_daily_*` and `scarf_companies` datasources); both use `CROWD_PACKAGES_TB_TOKEN` |
+| Scarf LFX exports on S3    | `scarf-lfx-import` (daily Parquet aggregates with a `_SUCCESS` marker per run; `SCARF_LFX_S3_*`)                                                                                                                                    |
+| CDP database               | `bq-dataset-ingest` (Scorecard jobs read CDP's GitHub repositories) and `security-contacts-worker` (`CROWD_DB_*`)                                                                                                                   |
 
 ## State
 
@@ -70,7 +73,10 @@ RubyGems, Maven) have no state table of their own; how each one picks up where i
 its workflow code. Of the contributor syncs, the git activity sync keeps
 progress in `repo_contributors_sync_state`, the GitHub sync records `github_contributors_checked_at`
 on `repos`, and the governance file sync keeps no progress and rescans on each run. Bootstrap runs
-are tracked in `osspckgs_ingest_jobs`.
+are tracked in `osspckgs_ingest_jobs`. `scarf-lfx-import` records every export run it finds, and
+whether it was imported, superseded or failed, in `scarf_lfx_import_ledger`, partitioned by day
+with pg_partman (90 days kept). The ledger, not Temporal history, decides which run of a day is
+imported; the workflows only carry the run's table, day and export ID.
 
 ## Running locally
 
