@@ -82,6 +82,8 @@
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.572.0",
+    "@aws-sdk/client-s3": "^3.700.0",
+    "@aws-sdk/s3-request-presigner": "^3.229.0",
     "@crowd/anthropic-aws": "workspace:*",
     "@crowd/archetype-standard": "workspace:*",
     "@crowd/archetype-worker": "workspace:*",

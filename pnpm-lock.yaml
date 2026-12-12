@@ -1625,6 +1625,12 @@ importers:
       '@aws-sdk/client-bedrock-runtime':
         specifier: ^3.572.0
         version: 3.1175.0
+      '@aws-sdk/client-s3':
+        specifier: ^3.700.0
+        version: 3.1175.0
+      '@aws-sdk/s3-request-presigner':
+        specifier: ^3.229.0
+        version: 3.564.0
       '@crowd/anthropic-aws':
         specifier: workspace:*
         version: link:../../libs/anthropic-aws
