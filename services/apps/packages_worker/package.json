@@ -78,6 +78,9 @@
     "monitor:osspckgs:local": "set -a && . ../../../backend/.env.dist.local && . ../../../backend/.env.override.local && set +a && SERVICE=bq-dataset-ingest tsx src/scripts/monitorOsspckgs.ts",
     "dedup-package-deps": "SERVICE=bq-dataset-ingest tsx src/scripts/dedupPackageDeps.ts",
     "dedup-package-deps:local": "set -a && . ../../../backend/.env.dist.local && . ../../../backend/.env.override.local && set +a && SERVICE=bq-dataset-ingest tsx src/scripts/dedupPackageDeps.ts",
+    "start:scarf-lfx-import": "SERVICE=scarf-lfx-import tsx src/bin/scarf-lfx-import.ts",
+    "dev:scarf-lfx-import": "SERVICE=scarf-lfx-import LOG_LEVEL=trace nodemon --watch src --watch ../../libs --ext ts --exec tsx --inspect=0.0.0.0:9246 src/bin/scarf-lfx-import.ts",
+    "dev:scarf-lfx-import:local": "set -a && . ../../../backend/.env.dist.local && . ../../../backend/.env.override.local && set +a && SERVICE=scarf-lfx-import LOG_LEVEL=trace nodemon --watch src --watch ../../libs --ext ts --exec tsx --inspect=0.0.0.0:9246 src/bin/scarf-lfx-import.ts",
     "test": "vitest run"
   },
   "dependencies": {
