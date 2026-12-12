@@ -78,6 +78,7 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
   private started: boolean
   private stopping = false
   private shutdownHandlersRegistered = false
+  private readonly shutdownHooks: Array<() => Promise<void> | void> = []
   private producer?: Producer | undefined = undefined
 
   public constructor(
@@ -610,7 +611,9 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
         { signal, processing: this.processingMessages },
         'Stopping Kafka consumers, waiting for messages in progress!',
       )
-      const drained = await this.drain()
+      const deadline = performance.now() + SHUTDOWN_DRAIN_TIMEOUT_MS
+      const drained = await this.drain(SHUTDOWN_DRAIN_TIMEOUT_MS)
+      await this.runShutdownHooks(deadline)
       if (drained) {
         this.log.info('All messages in progress finished, Kafka consumers stopped')
       } else {
@@ -624,6 +627,29 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
 
     process.once('SIGTERM', () => void shutdown('SIGTERM'))
     process.once('SIGINT', () => void shutdown('SIGINT'))
+  }
+
+  public onShutdown(hook: () => Promise<void> | void): void {
+    this.shutdownHooks.push(hook)
+  }
+
+  private async runShutdownHooks(deadline: number): Promise<void> {
+    const results = Promise.allSettled(
+      this.shutdownHooks.map((hook) => Promise.resolve().then(hook)),
+    )
+    const settled = await Promise.race([
+      results,
+      timeout(Math.max(0, deadline - performance.now())).then(() => undefined),
+    ])
+    if (!settled) {
+      this.log.warn('Shutdown hooks still running when the shutdown timeout ran out!')
+      return
+    }
+    for (const result of settled) {
+      if (result.status === 'rejected') {
+        this.log.error(result.reason, 'Shutdown hook failed!')
+      }
+    }
   }
 
   public async drain(timeoutMs = SHUTDOWN_DRAIN_TIMEOUT_MS): Promise<boolean> {

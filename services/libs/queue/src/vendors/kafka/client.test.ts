@@ -219,4 +219,29 @@ describe('KafkaQueueService shutdown signals', () => {
       expect(process.listenerCount(signal)).toBe(listenersBefore[signal].length + 1)
     }
   })
+
+  it('runs shutdown hooks after the drain and exits once they finish', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+    const { service } = buildService()
+    const flush = deferred()
+    const hook = vi.fn(() => flush.promise)
+    const failingHook = vi.fn(async () => {
+      throw new Error('flush failed')
+    })
+    service.onShutdown(hook)
+    service.onShutdown(failingHook)
+    await startQueue(service, async () => undefined, 2)
+
+    process.emit('SIGTERM')
+    await waitUntil(() => hook.mock.calls.length > 0)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(exit).not.toHaveBeenCalled()
+
+    flush.resolve()
+    await waitUntil(() => exit.mock.calls.length > 0)
+
+    expect(failingHook).toHaveBeenCalledTimes(1)
+    expect(exit).toHaveBeenCalledWith(0)
+  })
 })

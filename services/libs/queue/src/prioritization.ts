@@ -9,6 +9,7 @@ export abstract class PrioritizedQueueReciever {
   protected readonly log: Logger
   private readonly levelReceiver: QueueReceiver
   private readonly level: QueuePriorityLevel
+  private readonly queue: IQueue
 
   public constructor(
     level: QueuePriorityLevel,
@@ -21,6 +22,7 @@ export abstract class PrioritizedQueueReciever {
     receiveMessageCount?: number,
   ) {
     this.level = level
+    this.queue = queue
     this.log = getChildLogger(this.constructor.name, parentLog, {
       queueName: queueConf.name,
     })
@@ -48,10 +50,11 @@ export abstract class PrioritizedQueueReciever {
   }
 
   public async start(): Promise<void> {
+    this.queue.onShutdown(() => this.stop())
     await this.levelReceiver.start(this.levelReceiver.queueConf, this.level)
   }
 
-  public stop(): void {
+  public stop(): Promise<void> | void {
     this.levelReceiver.stop()
   }
 
