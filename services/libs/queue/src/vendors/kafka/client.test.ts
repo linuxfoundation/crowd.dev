@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { KafkaQueueService, QueueStoppingError } from './client'
 
@@ -49,6 +49,7 @@ const buildService = () => {
     service,
     consumer,
     log,
+    handlers,
     deliver: (payload: object) =>
       eachMessage?.({ message: { value: Buffer.from(JSON.stringify(payload)) } }),
   }
@@ -68,11 +69,35 @@ const startQueue = async (
   maxConcurrent: number,
 ) => service.start(processMessage, maxConcurrent, { name: 'stream-topic' } as never)
 
+const signals = ['SIGTERM', 'SIGINT'] as const
+let listenersBefore: Record<string, NodeJS.SignalsListener[]> = {}
+
+const removeAddedSignalListeners = () => {
+  for (const signal of signals) {
+    for (const listener of process.listeners(signal)) {
+      if (!listenersBefore[signal].includes(listener)) {
+        process.removeListener(signal, listener)
+      }
+    }
+  }
+}
+
+const waitUntil = async (condition: () => boolean, timeoutMs = 2000) => {
+  const start = Date.now()
+  while (!condition() && Date.now() - start < timeoutMs) {
+    await new Promise((r) => setTimeout(r, 20))
+  }
+}
+
 describe('KafkaQueueService drain', () => {
+  beforeEach(() => {
+    listenersBefore = Object.fromEntries(signals.map((s) => [s, process.listeners(s)]))
+  })
+
   afterEach(() => {
     vi.useRealTimers()
-    process.removeAllListeners('SIGTERM')
-    process.removeAllListeners('SIGINT')
+    vi.restoreAllMocks()
+    removeAddedSignalListeners()
   })
 
   it('waits for messages in progress before it resolves', async () => {
@@ -138,5 +163,60 @@ describe('KafkaQueueService drain', () => {
     expect(log.info).not.toHaveBeenCalledWith(
       expect.stringContaining('Attempting to reconnect consumer'),
     )
+  })
+
+  it('does not reconnect when a reconnect already waiting sees the queue stopping', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    const { service, consumer, handlers } = buildService()
+    Object.assign(service, { RECONNECT_DELAY: 50 })
+    await startQueue(service, async () => undefined, 2)
+
+    void handlers.get('crash')?.({ payload: { error: new Error('broker gone'), restart: true } })
+    await service.drain(300)
+    await new Promise((r) => setTimeout(r, 150))
+
+    expect(consumer.connect).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('KafkaQueueService shutdown signals', () => {
+  beforeEach(() => {
+    listenersBefore = Object.fromEntries(signals.map((s) => [s, process.listeners(s)]))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    removeAddedSignalListeners()
+  })
+
+  it('exits on SIGTERM only after the message in progress finishes', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+    const { service, deliver } = buildService()
+    const job = deferred()
+    await startQueue(service, () => job.promise, 2)
+    await deliver({ type: 'process_stream' })
+
+    process.emit('SIGTERM')
+    await new Promise((r) => setTimeout(r, 250))
+    expect(exit).not.toHaveBeenCalled()
+
+    job.resolve()
+    await waitUntil(() => exit.mock.calls.length > 0)
+
+    expect(exit).toHaveBeenCalledWith(0)
+  })
+
+  it('registers one listener per signal however often start is called', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    const { service } = buildService()
+
+    await startQueue(service, async () => undefined, 2)
+    await service.start(async () => undefined, 2, { name: 'other-topic' } as never)
+
+    for (const signal of signals) {
+      expect(process.listenerCount(signal)).toBe(listenersBefore[signal].length + 1)
+    }
   })
 })

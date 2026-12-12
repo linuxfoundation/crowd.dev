@@ -261,6 +261,9 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
 
       try {
         await timeout(this.RECONNECT_DELAY)
+        if (this.stopping) {
+          return
+        }
         await this.connectConsumer(consumer)
         this.reconnectAttempts.set(groupId, 0) // Reset attempts on successful reconnection
       } catch (error) {
@@ -277,6 +280,9 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
       // try to gracefully shutdown but with an error code so that the service is restarted
       this.stop()
       await timeout(1000)
+      if (this.stopping) {
+        return
+      }
       process.exit(1)
     }
   }
