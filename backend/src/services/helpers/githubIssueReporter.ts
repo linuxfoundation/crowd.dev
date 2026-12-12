@@ -16,11 +16,14 @@ interface IProjectField {
   options?: { id: string; name: string }[]
 }
 
-const PROJECT_QUERY = `query($owner: String!, $number: Int!) {
+const PROJECT_QUERY = `query($owner: String!, $number: Int!, $after: String) {
   organization(login: $owner) {
     projectV2(number: $number) {
       id
-      fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } }
+      fields(first: 50, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ... on ProjectV2SingleSelectField { id name options { id name } } }
+      }
     }
   }
 }`
@@ -69,13 +72,27 @@ export async function createInternalIssue(
   // Resolve the project fields before creating the issue, so a misconfigured project fails
   // without leaving an issue outside the project.
   const [owner] = repo.split('/')
-  const { organization } = await gql<{
-    organization: { projectV2: { id: string; fields: { nodes: IProjectField[] } } | null }
-  }>(PROJECT_QUERY, { owner, number: Number(projectNumber) })
-  const project = organization.projectV2
-  if (!project) {
-    throw new Error(`Project ${owner}#${projectNumber} not found`)
-  }
+  let projectId: string | undefined
+  const fields: IProjectField[] = []
+  let after: string | null = null
+  do {
+    const { organization } = await gql<{
+      organization: {
+        projectV2: {
+          id: string
+          fields: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: IProjectField[] }
+        } | null
+      }
+    }>(PROJECT_QUERY, { owner, number: Number(projectNumber), after })
+    const page = organization.projectV2
+    if (!page) {
+      throw new Error(`Project ${owner}#${projectNumber} not found`)
+    }
+    projectId = page.id
+    fields.push(...page.fields.nodes)
+    after = page.fields.pageInfo.hasNextPage ? page.fields.pageInfo.endCursor : null
+  } while (after)
+  const project = { id: projectId!, fields: { nodes: fields } }
   const fieldValues = (
     [
       ['Team', projectTeam],
