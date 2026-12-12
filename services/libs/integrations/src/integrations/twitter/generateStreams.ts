@@ -55,7 +55,11 @@ const refreshToken = async (ctx: IGenerateStreamsContext): Promise<void> => {
   } catch (e) {
     await ctx.abortRunWithError(
       'Error refreshing Twitter token, aborting run',
-      { status: e?.response?.status, response: e?.response?.data },
+      {
+        status: e?.response?.status,
+        error: e?.response?.data?.error,
+        errorDescription: e?.response?.data?.error_description,
+      },
       new Error(e?.message),
     )
   }

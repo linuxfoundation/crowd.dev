@@ -17,7 +17,7 @@ export const roundToNearestMinute = (eventTS: string): string => {
 }
 
 const CREDENTIAL_KEY =
-  /^(token|access_?token|refresh_?token|oauth2_access_token|client_?secret|secret_?key|password|authorization)$/i
+  /^(token|access_?token|refresh_?token|oauth2_access_token|(client_?)?secret(_?key)?|password|authorization)$/i
 
 const REDACTED = '[redacted]'
 

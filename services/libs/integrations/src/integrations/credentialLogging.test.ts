@@ -47,6 +47,12 @@ describe('redactCredentials', () => {
     })
   })
 
+  it('replaces secret and secret key fields', () => {
+    expect(
+      redactCredentials({ secret: CREDENTIAL, clientSecret: CREDENTIAL, secret_key: CREDENTIAL }),
+    ).toEqual({ secret: '[redacted]', clientSecret: '[redacted]', secret_key: '[redacted]' })
+  })
+
   it('replaces credential fields in nested objects and arrays', () => {
     expect(
       redactCredentials({
@@ -217,7 +223,10 @@ describe('twitter streams', () => {
     const clientSecret = 'client-secret-987'
     axiosPost.mockRejectedValue(
       Object.assign(new Error('Request failed with status code 400'), {
-        response: { status: 400, data: { error: 'invalid_request' } },
+        response: {
+          status: 400,
+          data: { error: 'invalid_request', access_token: CREDENTIAL, refresh_token: CREDENTIAL },
+        },
         config: {
           headers: {
             Authorization: `Basic ${Buffer.from(`id:${clientSecret}`).toString('base64')}`,
@@ -247,5 +256,6 @@ describe('twitter streams', () => {
     expect(stored).not.toContain(CREDENTIAL)
     expect(stored).not.toContain(clientSecret)
     expect(stored).not.toContain(Buffer.from(`id:${clientSecret}`).toString('base64'))
+    expect(metadata).toEqual({ status: 400, error: 'invalid_request', errorDescription: undefined })
   })
 })
