@@ -92,7 +92,10 @@ export async function createInternalIssue(
     fields.push(...page.fields.nodes)
     after = page.fields.pageInfo.hasNextPage ? page.fields.pageInfo.endCursor : null
   } while (after)
-  const project = { id: projectId!, fields: { nodes: fields } }
+  const project = { id: projectId ?? '', fields: { nodes: fields } }
+  if (!projectId) {
+    throw new Error(`Project ${owner}#${projectNumber} not found`)
+  }
   const fieldValues = (
     [
       ['Team', projectTeam],
