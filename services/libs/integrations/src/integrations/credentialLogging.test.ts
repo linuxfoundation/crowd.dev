@@ -56,6 +56,16 @@ describe('redactCredentials', () => {
     ).toEqual({ input: { token: '[redacted]', channelId: 'C1' }, list: [{ token: '[redacted]' }] })
   })
 
+  it('truncates objects nested past the depth limit', () => {
+    const deep = { a: { a: { a: { a: { a: { a: { token: CREDENTIAL } } } } } }, b: { c: 'kept' } }
+
+    const redacted = JSON.stringify(redactCredentials(deep))
+
+    expect(redacted).not.toContain(CREDENTIAL)
+    expect(redacted).toContain('[truncated]')
+    expect(redacted).toContain('kept')
+  })
+
   it('returns values that are not plain objects unchanged', () => {
     expect(redactCredentials(undefined)).toBeUndefined()
     expect(redactCredentials('text')).toBe('text')

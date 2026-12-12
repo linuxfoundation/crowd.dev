@@ -22,6 +22,7 @@ const CREDENTIAL_KEY =
 const REDACTED = '[redacted]'
 
 const MAX_REDACT_DEPTH = 5
+const TRUNCATED = '[truncated]'
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   if (!value || typeof value !== 'object') {
@@ -32,8 +33,8 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 }
 
 const redactValue = (value: unknown, depth: number): unknown => {
-  if (depth > MAX_REDACT_DEPTH) {
-    return value
+  if (depth > MAX_REDACT_DEPTH && value !== null && typeof value === 'object') {
+    return TRUNCATED
   }
   if (Array.isArray(value)) {
     return value.map((item) => redactValue(item, depth + 1))
