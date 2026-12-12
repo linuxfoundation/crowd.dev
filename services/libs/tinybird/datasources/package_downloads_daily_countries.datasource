@@ -1,0 +1,18 @@
+DESCRIPTION >
+    - `package_downloads_daily_countries` holds Scarf package downloads per package, country and day.
+    - Loaded by the packages_worker `scarf-lfx-import` worker from the Scarf LFX aggregates export (table `countries`).
+    - Each export day is replaced as a whole with `replace_condition=toYYYYMMDD(date) = YYYYMMDD`, so the partition key must stay daily.
+    - `packageId` is the Scarf package ID.
+    - `date` is the UTC download day.
+    - `country` is the downloader country code as exported by Scarf.
+    - `downloadsCount` is the number of downloads that day.
+
+SCHEMA >
+    `packageId` UUID `json:$.packageId`,
+    `date` Date `json:$.date`,
+    `country` LowCardinality(String) `json:$.country`,
+    `downloadsCount` SimpleAggregateFunction(sum, UInt64) `json:$.downloadsCount`
+
+ENGINE AggregatingMergeTree
+ENGINE_PARTITION_KEY toYYYYMMDD(date)
+ENGINE_SORTING_KEY packageId, country, date

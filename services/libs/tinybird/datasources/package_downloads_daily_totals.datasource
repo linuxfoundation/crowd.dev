@@ -1,0 +1,16 @@
+DESCRIPTION >
+    - `package_downloads_daily_totals` holds Scarf package downloads per package and day.
+    - Loaded by the packages_worker `scarf-lfx-import` worker from the Scarf LFX aggregates export (table `totals`).
+    - Each export day is replaced as a whole with `replace_condition=toYYYYMMDD(date) = YYYYMMDD`, so the partition key must stay daily.
+    - `packageId` is the Scarf package ID.
+    - `date` is the UTC download day.
+    - `downloadsCount` is the number of downloads that day.
+
+SCHEMA >
+    `packageId` UUID `json:$.packageId`,
+    `date` Date `json:$.date`,
+    `downloadsCount` SimpleAggregateFunction(sum, UInt64) `json:$.downloadsCount`
+
+ENGINE AggregatingMergeTree
+ENGINE_PARTITION_KEY toYYYYMMDD(date)
+ENGINE_SORTING_KEY packageId, date
