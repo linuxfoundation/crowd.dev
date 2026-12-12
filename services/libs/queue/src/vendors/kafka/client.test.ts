@@ -244,4 +244,28 @@ describe('KafkaQueueService shutdown signals', () => {
     expect(failingHook).toHaveBeenCalledTimes(1)
     expect(exit).toHaveBeenCalledWith(0)
   })
+
+  it('ignores repeated or mixed signals while the shutdown runs', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+    const { service, deliver } = buildService()
+    const job = deferred()
+    const hook = vi.fn()
+    service.onShutdown(hook)
+    await startQueue(service, () => job.promise, 2)
+    await deliver({ type: 'process_stream' })
+
+    process.emit('SIGTERM')
+    process.emit('SIGTERM')
+    process.emit('SIGINT')
+    await new Promise((r) => setTimeout(r, 150))
+    expect(exit).not.toHaveBeenCalled()
+
+    job.resolve()
+    await waitUntil(() => exit.mock.calls.length > 0)
+    await new Promise((r) => setTimeout(r, 100))
+
+    expect(hook).toHaveBeenCalledTimes(1)
+    expect(exit).toHaveBeenCalledTimes(1)
+  })
 })

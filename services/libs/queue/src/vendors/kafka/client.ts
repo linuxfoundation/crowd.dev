@@ -78,6 +78,7 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
   private started: boolean
   private stopping = false
   private shutdownHandlersRegistered = false
+  private shuttingDown = false
   private readonly shutdownHooks: Array<() => Promise<void> | void> = []
   private producer?: Producer | undefined = undefined
 
@@ -607,6 +608,12 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
     this.shutdownHandlersRegistered = true
 
     const shutdown = async (signal: string) => {
+      if (this.shuttingDown) {
+        this.log.info({ signal }, 'Shutdown already in progress, ignoring the signal')
+        return
+      }
+      this.shuttingDown = true
+
       this.log.info(
         { signal, processing: this.processingMessages },
         'Stopping Kafka consumers, waiting for messages in progress!',
@@ -625,8 +632,8 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
       process.exit(0)
     }
 
-    process.once('SIGTERM', () => void shutdown('SIGTERM'))
-    process.once('SIGINT', () => void shutdown('SIGINT'))
+    process.on('SIGTERM', () => void shutdown('SIGTERM'))
+    process.on('SIGINT', () => void shutdown('SIGINT'))
   }
 
   public onShutdown(hook: () => Promise<void> | void): void {
