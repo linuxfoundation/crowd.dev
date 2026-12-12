@@ -1,6 +1,7 @@
 import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 
 import { DiscoveredRun, LfxTable, S3Location } from '../types'
+import { FakeObjectStore } from './fakes'
 
 export const FIXTURE_FROM_DAY = '2099-01-01'
 export const LOCATION: S3Location = { bucket: 'lfx-test', prefix: 'lfx-aggregates' }
@@ -49,4 +50,39 @@ export async function ledgerStatuses(
   return Object.fromEntries(
     rows.map((r) => [r.key, { status: r.status, supersededBy: r.supersededBy }]),
   )
+}
+
+export function marker(table: string, date: string, exportId: string, overrides = {}) {
+  return {
+    table,
+    date,
+    export_id: exportId,
+    file: 'data.parquet',
+    rows: 4,
+    downloads_count: 29,
+    packages: 2,
+    duration_ms: 1200,
+    format: 'parquet',
+    source: 'analytics.events_clean',
+    job: 'data-utils lfx-aggregates-export',
+    created_at: '2026-12-11T03:00:05Z',
+    ...overrides,
+  }
+}
+
+export function putRun(
+  store: FakeObjectStore,
+  table: string,
+  date: string,
+  exportId: string,
+  opts: { success?: boolean; marker?: Record<string, unknown> } = {},
+) {
+  const runPrefix = `lfx-test/lfx-aggregates/${table}/date=${date}/run=${exportId}`
+  store.objects.set(`${runPrefix}/data.parquet`, 'PAR1')
+  if (opts.success !== false) {
+    store.objects.set(
+      `${runPrefix}/_SUCCESS`,
+      JSON.stringify({ ...marker(table, date, exportId), ...opts.marker }),
+    )
+  }
 }
