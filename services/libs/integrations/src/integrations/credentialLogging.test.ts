@@ -81,6 +81,33 @@ describe('getLoggableUrl', () => {
 
     expect(url).toBe('https://api.linkedin.com/v2/posts?oauth2_access_token=%5Bredacted%5D&start=0')
   })
+
+  it('hides credential parameters already in the url', () => {
+    expect(
+      getLoggableUrl({
+        url: `https://api.linkedin.com/v2/posts?oauth2_access_token=${CREDENTIAL}`,
+      }),
+    ).toBe('https://api.linkedin.com/v2/posts?oauth2_access_token=%5Bredacted%5D')
+  })
+
+  it('hides credentials in both the url query and params', () => {
+    const url = getLoggableUrl({
+      url: `https://api.linkedin.com/v2/posts?access_token=${CREDENTIAL}&q=x`,
+      params: { oauth2_access_token: CREDENTIAL, start: 0 },
+    })
+
+    expect(url).not.toContain(CREDENTIAL)
+    expect(url).toBe(
+      'https://api.linkedin.com/v2/posts?access_token=%5Bredacted%5D&q=x&oauth2_access_token=%5Bredacted%5D&start=0',
+    )
+  })
+
+  it('returns a url without query or params unchanged', () => {
+    expect(getLoggableUrl({ url: 'https://slack.com/api/team.info' })).toBe(
+      'https://slack.com/api/team.info',
+    )
+    expect(getLoggableUrl(undefined)).toBeUndefined()
+  })
 })
 
 describe('API error handlers', () => {

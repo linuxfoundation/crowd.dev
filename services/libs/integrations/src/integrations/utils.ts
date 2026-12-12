@@ -53,15 +53,39 @@ const redactValue = (value: unknown, depth: number): unknown => {
 
 export const redactCredentials = <T>(value: T): T => redactValue(value, 0) as T
 
+const isCredentialQueryKey = (encodedKey: string): boolean => {
+  try {
+    return CREDENTIAL_KEY.test(decodeURIComponent(encodedKey))
+  } catch {
+    return CREDENTIAL_KEY.test(encodedKey)
+  }
+}
+
+const redactQueryString = (query: string): string[] =>
+  query
+    .split('&')
+    .filter((pair) => pair.length > 0)
+    .map((pair) => {
+      const key = pair.split('=')[0]
+      return isCredentialQueryKey(key) ? `${key}=${encodeURIComponent(REDACTED)}` : pair
+    })
+
 export const getLoggableUrl = (config?: AxiosRequestConfig): string | undefined => {
-  if (!config?.params) {
-    return config?.url
+  const url = config?.url
+
+  if (!config?.params && !url?.includes('?')) {
+    return url
   }
 
-  const queryParams = Object.entries(config.params).map(([key, value]) => {
-    const shown = CREDENTIAL_KEY.test(key) ? REDACTED : String(value)
-    return `${key}=${encodeURIComponent(shown)}`
-  })
+  const fullUrl = url ?? ''
+  const queryStart = fullUrl.indexOf('?')
+  const base = queryStart === -1 ? fullUrl : fullUrl.slice(0, queryStart)
+  const queryParams = queryStart === -1 ? [] : redactQueryString(fullUrl.slice(queryStart + 1))
 
-  return `${config.url}?${queryParams.join('&')}`
+  for (const [key, value] of Object.entries(config?.params ?? {})) {
+    const shown = CREDENTIAL_KEY.test(key) ? REDACTED : String(value)
+    queryParams.push(`${key}=${encodeURIComponent(shown)}`)
+  }
+
+  return `${base}?${queryParams.join('&')}`
 }
