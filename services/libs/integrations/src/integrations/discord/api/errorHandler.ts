@@ -4,6 +4,7 @@ import telemetry from '@crowd/telemetry'
 import { RateLimitError } from '@crowd/types'
 
 import { IProcessStreamContext } from '../../../types'
+import { getLoggableUrl, redactCredentials } from '../../utils'
 
 export const handleDiscordError = (
   err: AxiosError,
@@ -14,16 +15,7 @@ export const handleDiscordError = (
 ) => {
   const logger = ctx.log
 
-  let url = config.url
-  if (config.params) {
-    const queryParams: string[] = []
-    for (const [key, value] of Object.entries(config.params)) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      queryParams.push(`${key}=${encodeURIComponent(value as any)}`)
-    }
-
-    url = `${config.url}?${queryParams.join('&')}`
-  }
+  const url = getLoggableUrl(config)
 
   if (err && err.response && err.response.status === 429) {
     telemetry.increment('discord.api.rate_limit', 1)
@@ -37,10 +29,13 @@ export const handleDiscordError = (
   }
 
   if (err && err.response && err.response.status === 403) {
-    logger.warn('No access to resourse, ignoring it', { input, err })
+    logger.warn({ err, input: redactCredentials(input) }, 'No access to resource, ignoring it')
     return undefined
   }
 
-  logger.error(err, { input }, `Error while calling Discord API URL: ${url}`)
+  logger.error(
+    { err, input: redactCredentials(input) },
+    `Error while calling Discord API URL: ${url}`,
+  )
   return err
 }

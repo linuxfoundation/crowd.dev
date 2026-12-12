@@ -3,6 +3,7 @@ import { AxiosError, AxiosRequestConfig } from 'axios'
 import { Logger } from '@crowd/logging'
 import { RateLimitError } from '@crowd/types'
 
+import { getLoggableUrl, redactCredentials } from '../../utils'
 import { SlackGetChannelsInput, SlackGetMembersInput, SlackGetMessagesInput } from '../types'
 
 export const handleSlackError = (
@@ -11,14 +12,7 @@ export const handleSlackError = (
   input: SlackGetMessagesInput | SlackGetChannelsInput | SlackGetMembersInput,
   logger: Logger,
 ) => {
-  const queryParams: string[] = []
-  if (config.params) {
-    for (const [key, value] of Object.entries(config.params)) {
-      queryParams.push(`${key}=${encodeURIComponent(value as string)}`)
-    }
-  }
-
-  const url = `${config.url}?${queryParams.join('&')}`
+  const url = getLoggableUrl(config)
 
   // https://api.slack.com/docs/rate-limits
   if (err && err.response && err.response.status === 429) {
@@ -31,6 +25,9 @@ export const handleSlackError = (
 
     return new RateLimitError(rateLimitResetSeconds, url, err)
   }
-  logger.error(err, { input }, `Error while calling Slack API URL: ${url}`)
+  logger.error(
+    { err, input: redactCredentials(input) },
+    `Error while calling Slack API URL: ${url}`,
+  )
   return err
 }

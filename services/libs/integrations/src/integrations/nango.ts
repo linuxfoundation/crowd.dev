@@ -18,7 +18,7 @@ export const getNangoToken = async (
       Authorization: `Basic ${Buffer.from(`${secretKey}:`).toString('base64')}`,
     }
 
-    ctx.log.debug({ secretKey, connectionId, providerConfigKey }, 'Fetching Nango token!')
+    ctx.log.debug({ connectionId, providerConfigKey }, 'Fetching Nango token!')
 
     const params = {
       provider_config_key: providerConfigKey,
