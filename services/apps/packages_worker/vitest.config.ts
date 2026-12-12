@@ -33,9 +33,19 @@ export default defineConfig({
       {
         test: {
           ...shared,
+          name: 'scarf-lfx-db',
+          include: ['src/scarf-lfx/**/*.integration.test.ts'],
+          // These suites share scarf_lfx_import_ledger fixture days and claim from the
+          // whole table, so they must not run in parallel with each other.
+          fileParallelism: false,
+        },
+      },
+      {
+        test: {
+          ...shared,
           name: 'default',
           include: ['src/**/*.test.ts'],
-          exclude: ['src/packagist/**'],
+          exclude: ['src/packagist/**', 'src/scarf-lfx/**/*.integration.test.ts'],
         },
       },
     ],
