@@ -21,15 +21,36 @@ const CREDENTIAL_KEY =
 
 const REDACTED = '[redacted]'
 
-export const redactCredentials = <T>(value: T): T => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+const MAX_REDACT_DEPTH = 5
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (!value || typeof value !== 'object') {
+    return false
+  }
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+const redactValue = (value: unknown, depth: number): unknown => {
+  if (depth > MAX_REDACT_DEPTH) {
+    return value
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValue(item, depth + 1))
+  }
+  if (!isPlainObject(value)) {
     return value
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([key, field]) => [key, CREDENTIAL_KEY.test(key) ? REDACTED : field]),
-  ) as T
+    Object.entries(value).map(([key, field]) => [
+      key,
+      CREDENTIAL_KEY.test(key) ? REDACTED : redactValue(field, depth + 1),
+    ]),
+  )
 }
+
+export const redactCredentials = <T>(value: T): T => redactValue(value, 0) as T
 
 export const getLoggableUrl = (config?: AxiosRequestConfig): string | undefined => {
   if (!config?.params) {

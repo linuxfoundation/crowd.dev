@@ -47,6 +47,15 @@ describe('redactCredentials', () => {
     })
   })
 
+  it('replaces credential fields in nested objects and arrays', () => {
+    expect(
+      redactCredentials({
+        input: { token: CREDENTIAL, channelId: 'C1' },
+        list: [{ token: CREDENTIAL }],
+      }),
+    ).toEqual({ input: { token: '[redacted]', channelId: 'C1' }, list: [{ token: '[redacted]' }] })
+  })
+
   it('returns values that are not plain objects unchanged', () => {
     expect(redactCredentials(undefined)).toBeUndefined()
     expect(redactCredentials('text')).toBe('text')
@@ -86,7 +95,7 @@ describe('API error handlers', () => {
 
   it('discord logs failed and forbidden calls without the token', () => {
     const config = { url: 'https://discord.com/api/v10/channels/1/messages' }
-    const input = { channelId: '1', token: `Bot ${CREDENTIAL}` }
+    const input = { input: { channelId: '1', token: `Bot ${CREDENTIAL}` } }
 
     handleDiscordError(httpError(500), config, input, ctx())
     handleDiscordError(httpError(403), config, input, ctx())
