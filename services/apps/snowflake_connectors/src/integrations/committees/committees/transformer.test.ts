@@ -1,0 +1,152 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { MemberIdentityType, PlatformType } from '@crowd/types'
+
+import { CommitteesCommitteesTransformer } from './transformer'
+
+vi.mock('@crowd/integrations', () => ({
+  CommitteesActivityType: {
+    ADDED_TO_COMMITTEE: 'added-to-committee',
+    REMOVED_FROM_COMMITTEE: 'removed-from-committee',
+  },
+  COMMITTEES_GRID: {
+    'added-to-committee': { score: 1 },
+    'removed-from-committee': { score: 1 },
+  },
+}))
+
+const transformer = new CommitteesCommitteesTransformer()
+
+const baseRow = {
+  SFID: 'a0Bseat000000001',
+  FIVETRAN_DELETED: false,
+  CONTACTEMAIL__C: 'jane.doe@acme.io',
+  COLLABORATION_NAME__C: 'a0Ccommittee0001',
+  ACCOUNT__C: '001account000001',
+  ROLE__C: 'Chair',
+  SEAT_TITLE: ' Chief Technology Officer ',
+  CREATEDDATE: '2026-10-20 16:30:00.000',
+  FIVETRAN_SYNCED: '2026-10-21 00:00:00.000',
+  COMMITTEE_ID: 'a0Ccommittee0001',
+  COMMITTEE_NAME: 'Governing Board',
+  PROJECT_ID: 'a09project000001',
+  PROJECT_NAME: 'Example Foundation',
+  PROJECT_SLUG: 'example-foundation',
+  LF_USERNAME: 'janedoe',
+  PRIMARY_SOURCE_USER_ID: '003contact000001',
+  SU_FIRST_NAME: 'Jane',
+  SU_LAST_NAME: 'Doe',
+  SU_FULL_NAME: 'Jane Doe',
+  ACCOUNT_NAME: 'Acme',
+  ORG_WEBSITE: 'acme.io',
+  ORG_DOMAIN_ALIASES: null,
+  CONTACT_TITLE: 'VP Engineering',
+  PROFILE_TITLE: 'Engineer',
+  LINKEDIN_ID: 'https://www.linkedin.com/in/jane-doe-1a2b3c/?locale=en_US',
+  LINKEDIN_NAME_COUNT: 1,
+  LINKEDIN_VERIFIED_ON_OTHER_MEMBER: false,
+  LINKEDIN_VERIFIED_ON_THIS_MEMBER: false,
+}
+
+const transform = (overrides: Record<string, unknown> = {}) => {
+  const result = transformer.safeTransformRow({ ...baseRow, ...overrides })
+  expect(result).toHaveLength(1)
+  return result[0].activity.member
+}
+
+const linkedinIdentities = (member: ReturnType<typeof transform>) =>
+  member.identities.filter((i) => i.platform === PlatformType.LINKEDIN)
+
+describe('CommitteesCommitteesTransformer', () => {
+  it('puts the seat title on the committees organization and the LinkedIn handle on the member', () => {
+    const member = transform()
+
+    expect(member.organizations).toEqual([
+      expect.objectContaining({
+        displayName: 'Acme',
+        source: 'committees',
+        title: 'Chief Technology Officer',
+      }),
+    ])
+    expect(linkedinIdentities(member)).toEqual([
+      {
+        platform: PlatformType.LINKEDIN,
+        value: 'jane-doe-1a2b3c',
+        type: MemberIdentityType.USERNAME,
+        verified: true,
+        verifiedBy: PlatformType.COMMITTEES,
+      },
+    ])
+  })
+
+  it.each([
+    ['the contact title when the seat has none', { SEAT_TITLE: '  ' }, 'VP Engineering'],
+    [
+      'the profile job title when seat and contact have none',
+      { SEAT_TITLE: null, CONTACT_TITLE: ' ' },
+      'Engineer',
+    ],
+    [
+      'no title when no source has one',
+      { SEAT_TITLE: null, CONTACT_TITLE: null, PROFILE_TITLE: null },
+      undefined,
+    ],
+    ['no title when it does not fit the column', { SEAT_TITLE: 'x'.repeat(256) }, undefined],
+  ])('uses %s', (_name, overrides, title) => {
+    expect(transform(overrides).organizations[0].title).toBe(title)
+  })
+
+  it.each([
+    'https://www.linkedin.com/in/in/jane-doe',
+    'https://www.linkedin.com/in/https://www.linkedin.com/in/jane-doe/',
+    'linkedin.com/in/www.linkedin.com/in/jane-doe',
+  ])('reads the handle from %j', (value) => {
+    expect(linkedinIdentities(transform({ LINKEDIN_ID: value }))[0].value).toBe('jane-doe')
+  })
+
+  it('stores a handle held by LF users with different names unverified', () => {
+    expect(linkedinIdentities(transform({ LINKEDIN_NAME_COUNT: 2 }))).toEqual([
+      {
+        platform: PlatformType.LINKEDIN,
+        value: 'jane-doe-1a2b3c',
+        type: MemberIdentityType.USERNAME,
+        verified: false,
+      },
+    ])
+  })
+
+  it.each([
+    ['another CDP member holds it verified', { LINKEDIN_VERIFIED_ON_OTHER_MEMBER: true }],
+    [
+      'it is shared and another CDP member holds it verified',
+      { LINKEDIN_NAME_COUNT: 2, LINKEDIN_VERIFIED_ON_OTHER_MEMBER: true },
+    ],
+    [
+      'it is shared and the member holds it verified',
+      { LINKEDIN_NAME_COUNT: 2, LINKEDIN_VERIFIED_ON_THIS_MEMBER: true },
+    ],
+  ])('adds no LinkedIn identity when %s', (_case, overrides) => {
+    expect(linkedinIdentities(transform(overrides))).toEqual([])
+  })
+
+  it('keeps the handle verified when the member itself already holds it', () => {
+    expect(
+      linkedinIdentities(transform({ LINKEDIN_VERIFIED_ON_THIS_MEMBER: true }))[0].verified,
+    ).toBe(true)
+  })
+
+  it.each([
+    'https://www.linkedin.com/company/acme',
+    'https://acme.io/team/jane',
+    'https://www.linkedin.com/in/linkedin.com/jane',
+    'https://www.linkedin.com/in/na',
+    'linkedin.com/in/jos%C3%A9-garcia/',
+    'jane-doe',
+    'N/A',
+    null,
+  ])('adds no LinkedIn identity for %j', (value) => {
+    expect(
+      linkedinIdentities(transform({ LINKEDIN_ID: value, LINKEDIN_NAME_COUNT: null })),
+    ).toEqual([])
+  })
+})

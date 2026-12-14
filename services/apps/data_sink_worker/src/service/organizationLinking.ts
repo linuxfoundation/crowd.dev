@@ -1,11 +1,15 @@
 import uniqby from 'lodash.uniqby'
 
 import { normalizeHostname } from '@crowd/common'
-import { IFindOrCreateOrganizationResult } from '@crowd/data-access-layer'
+import {
+  BLACKLISTED_MEMBER_TITLES,
+  IFindOrCreateOrganizationResult,
+} from '@crowd/data-access-layer'
 import { DbStore } from '@crowd/data-access-layer/src/database'
 import { Logger, logExecutionTimeV2 } from '@crowd/logging'
 import { Client as TemporalClient } from '@crowd/temporal'
 import {
+  IMemberOrganization,
   IOrganization,
   IOrganizationIdSource,
   MemberIdentityType,
@@ -148,8 +152,9 @@ function orgPayloadKey(source: string, org: IOrganization): string {
       )
       .filter((i) => i.value !== undefined),
   }
-  // the source of the member's link to the organization, not organization data
+  // the source and title of the member's link to the organization, not organization data
   delete content.source
+  delete content.title
   return stableJson({ source, content })
 }
 
@@ -385,6 +390,28 @@ export function findOrCreateOrgOnce(
   return promise
 }
 
+// Affiliation ignores work experiences with these titles, and a connector row without a title counts
+export function isTitleExcludedFromAffiliation(title: string | undefined): boolean {
+  const lowered = title?.toLowerCase()
+  return !!lowered && BLACKLISTED_MEMBER_TITLES.some((excluded) => lowered.includes(excluded))
+}
+
+export function memberOrganizationToRetitle(
+  existing: IMemberOrganization[],
+  incoming: IOrganizationIdSource,
+): IMemberOrganization | undefined {
+  if (!incoming.title) {
+    return undefined
+  }
+  return existing.find(
+    (row) =>
+      row.source === incoming.source &&
+      !row.verified &&
+      !row.deletedAt &&
+      row.title !== incoming.title,
+  )
+}
+
 const isMissingOrganizationError = (err: unknown): boolean =>
   (err as { code?: string })?.code === '23503' &&
   String((err as { detail?: string }).detail).includes('table "organizations"')
@@ -464,9 +491,17 @@ async function linkMemberOrganizationsOnce(
       refresh,
     )
     if (result) {
+      const title = isTitleExcludedFromAffiliation(org.title) ? undefined : org.title
+      if (title !== org.title) {
+        log.warn(
+          { memberId, organizationId: result.id, source: org.source },
+          'Not storing a title that would exclude the organization from affiliation',
+        )
+      }
       organizations.push({
         id: result.id,
         source: org.source,
+        title,
       })
     }
   }
@@ -510,6 +545,20 @@ async function linkMemberOrganizationsOnce(
           log,
           `memberService -> ${step} -> orgService.findMemberOrganizations`,
         )
+        const rowToRetitle = memberOrganizationToRetitle(existingMemberOrgs, org)
+        if (rowToRetitle) {
+          await logExecutionTimeV2(
+            () =>
+              orgService.updateMemberOrganizationTitle(
+                memberId,
+                rowToRetitle.id,
+                org.source,
+                org.title,
+              ),
+            log,
+            `memberService -> ${step} -> orgService.updateMemberOrganizationTitle`,
+          )
+        }
         return existingMemberOrgs.length > 0 ? null : org
       }),
     )
