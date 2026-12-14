@@ -57,7 +57,6 @@ async function fetchWithRetry(
 }
 
 export const MAX_TEXT_BYTES = 1_000_000
-export const MAX_LINE_LENGTH = 2_000
 
 export async function readBodyCapped(res: Response, maxBytes: number): Promise<string> {
   const reader = res.body?.getReader()

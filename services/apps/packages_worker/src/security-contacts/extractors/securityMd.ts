@@ -7,7 +7,7 @@ import {
   RawContact,
   RepoPolicies,
 } from '../types'
-import { MAX_LINE_LENGTH, githubHandleFromUrl } from './http'
+import { githubHandleFromUrl } from './http'
 
 const SOURCE = 'security.md'
 const PATHS = ['SECURITY.md', '.github/SECURITY.md', 'docs/SECURITY.md']
@@ -60,7 +60,6 @@ export function parseSecurityMd(
   let heading = ''
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    if (line.length > MAX_LINE_LENGTH) continue
     const headingMatch = HEADING_RE.exec(line.trim())
     if (headingMatch) {
       heading = headingMatch[1]

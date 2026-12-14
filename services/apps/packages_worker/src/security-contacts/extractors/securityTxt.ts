@@ -1,5 +1,5 @@
 import { Extractor, ExtractorResult, ProvenanceEntry, RawContact, RepoPolicies } from '../types'
-import { MAX_LINE_LENGTH, fetchText, isEmail } from './http'
+import { fetchText, isEmail } from './http'
 
 const SOURCE = 'security.txt'
 
@@ -35,7 +35,7 @@ export function parseSecurityTxt(
   let sawField = false
   for (const rawLine of text.split('\n')) {
     const line = rawLine.trim()
-    if (!line || line.startsWith('#') || line.length > MAX_LINE_LENGTH) continue
+    if (!line || line.startsWith('#')) continue
     const colon = line.indexOf(':')
     if (colon < 1) continue
     const name = line.slice(0, colon)

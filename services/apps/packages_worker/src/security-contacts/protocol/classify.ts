@@ -1,4 +1,3 @@
-import { MAX_LINE_LENGTH } from '../extractors/http'
 import { ClassifierVerdict, ParsedMethod, ProtocolMethodType } from './types'
 
 export const PARSER_VERSION = 1
@@ -62,7 +61,6 @@ export function classifySecurityPolicy(text: string): ClassifierVerdict {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    if (line.length > MAX_LINE_LENGTH) continue
     const headingMatch = HEADING_RE.exec(line.trim())
     if (headingMatch) {
       heading = headingMatch[1]
