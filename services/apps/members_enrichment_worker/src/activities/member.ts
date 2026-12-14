@@ -3,6 +3,7 @@ import { CommonMemberService } from '@crowd/common_services'
 import {
   MemberField,
   PgPromiseQueryExecutor,
+  dbStoreQx,
   findMemberById,
   findMembersByIdentities,
   insertMemberIdentities,
@@ -15,7 +16,6 @@ import {
   getIdentitiesExistInOtherMembers as getIdentitiesExistInOthers,
   updateMemberAttributes,
 } from '@crowd/data-access-layer/src/old/apps/members_enrichment_worker'
-import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { MemberSyncService, OrganizationSyncService } from '@crowd/opensearch'
 import {
   IAttributes,

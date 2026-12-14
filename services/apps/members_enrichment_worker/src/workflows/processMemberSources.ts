@@ -215,8 +215,8 @@ async function squashMemberSources(
     isGovernanceContactWithOnlyCrustdata ||
     (sourceKeys.length > 1 && (args.activityCount > 100 || args.isGovernanceContact))
 
-  // A single source isn't reliable enough for a full profile update, but some attributes
-  // are still useful for aggregate consumers, where coverage matters more than certainty.
+  // A single source isn't reliable enough for a full profile update (except Crustdata for governance
+  // contacts), but some attributes are still useful for aggregate consumers.
   if (sourceKeys.length === 1 && !canUpdateFullProfile) {
     const source = sourceKeys[0]
     const normalized = toBeSquashed[source] as IMemberEnrichmentDataNormalized
