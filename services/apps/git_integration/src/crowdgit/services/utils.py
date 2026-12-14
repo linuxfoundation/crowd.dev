@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import os
 import re
+import signal
 from urllib.parse import urlparse
 
 from crowdgit.errors import (
@@ -17,6 +19,7 @@ from crowdgit.errors import (
     ValidationError,
 )
 from crowdgit.logger import logger
+from crowdgit.settings import GIT_LS_REMOTE_TIMEOUT_SEC
 
 
 def safe_decode(data: bytes) -> str:
@@ -72,6 +75,8 @@ ALLOWED_REMOTE_SCHEMES = ("https", "http", "git")
 GIT_ENV_OVERRIDES = {
     "GIT_ALLOW_PROTOCOL": ":".join(ALLOWED_REMOTE_SCHEMES),
     "GIT_TERMINAL_PROMPT": "0",
+    "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
+    "GIT_HTTP_LOW_SPEED_TIME": "600",
 }
 
 
@@ -129,7 +134,8 @@ async def get_remote_default_branch(remote_url: str) -> str | None:
     try:
         # Use git ls-remote to get the symbolic reference for HEAD
         output = await run_shell_command(
-            ["git", "ls-remote", "--symref", "--", remote_url, "HEAD"]
+            ["git", "ls-remote", "--symref", "--", remote_url, "HEAD"],
+            timeout=GIT_LS_REMOTE_TIMEOUT_SEC,
         )
 
         # Parse the output to find the symbolic reference
@@ -144,7 +150,8 @@ async def get_remote_default_branch(remote_url: str) -> str | None:
         for branch in ["main", "master"]:
             try:
                 output = await run_shell_command(
-                    ["git", "ls-remote", "--heads", "--", remote_url, branch]
+                    ["git", "ls-remote", "--heads", "--", remote_url, branch],
+                    timeout=GIT_LS_REMOTE_TIMEOUT_SEC,
                 )
                 if output.strip():
                     return branch
@@ -272,6 +279,7 @@ async def run_shell_command(
                 *cmd,
                 cwd=cwd,
                 env=env,
+                start_new_session=True,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 stdin=asyncio.subprocess.PIPE,
@@ -281,6 +289,7 @@ async def run_shell_command(
                 *cmd,
                 cwd=cwd,
                 env=env,
+                start_new_session=True,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
@@ -340,8 +349,10 @@ async def run_shell_command(
 
     except asyncio.TimeoutError:
         logger.error(f"Command timed out after {timeout}s: {command_str}")
-        # Kill the process if it's still running
+        # git's transport helpers inherit our pipes, and wait() blocks until every holder exits,
+        # so the whole process group has to go, not just git.
         if process and process.returncode is None:
-            process.kill()
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
             await process.wait()
         raise CommandTimeoutError(f"Command timed out after {timeout}s: {command_str}") from None
