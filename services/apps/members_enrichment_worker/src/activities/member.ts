@@ -9,11 +9,13 @@ import {
   pgpQx,
 } from '@crowd/data-access-layer'
 import {
+  fetchGovernanceContactsForEnrichment,
   fetchMembersDueForRefresh,
   fetchNewMembersForEnrichment,
   getIdentitiesExistInOtherMembers as getIdentitiesExistInOthers,
   updateMemberAttributes,
 } from '@crowd/data-access-layer/src/old/apps/members_enrichment_worker'
+import { dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { MemberSyncService, OrganizationSyncService } from '@crowd/opensearch'
 import {
   IAttributes,
@@ -21,11 +23,13 @@ import {
   IEnrichmentSourceQueryInput,
   IMemberIdentity,
   MemberEnrichmentSource,
+  MemberIdentityType,
+  PlatformType,
 } from '@crowd/types'
 
 import { EnrichmentSourceServiceFactory } from '../factory'
 import { svc } from '../service'
-import { NEW_MEMBERS_SHARE } from '../utils/config'
+import { GOVERNANCE_CONTACTS_SHARE, NEW_MEMBERS_SHARE } from '../utils/config'
 import { getPriorityArray } from './enrichment'
 
 export async function getEnrichableMembers(
@@ -50,22 +54,60 @@ export async function getEnrichableMembers(
   })
 
   const db = svc.postgres.reader
-  const newMembersLimit = Math.round(limit * NEW_MEMBERS_SHARE)
 
-  const newMembers = await fetchNewMembersForEnrichment(db, limit, sourceInputs)
-  const refreshMembers = await fetchMembersDueForRefresh(
-    db,
-    limit - Math.min(newMembers.length, newMembersLimit),
-    sourceInputs,
+  const shouldEnrichGovernanceContacts =
+    process.env['CROWD_ENRICHMENT_GOVERNANCE_CONTACTS_ENABLED'] === 'true' &&
+    sources.includes(MemberEnrichmentSource.CRUSTDATA)
+
+  const governanceContacts = shouldEnrichGovernanceContacts
+    ? await fetchGovernanceContactsForEnrichment(dbStoreQx(db), {
+        source: MemberEnrichmentSource.CRUSTDATA,
+        limit: Math.round(limit * GOVERNANCE_CONTACTS_SHARE),
+      })
+    : []
+
+  const governanceContactIds = new Set(governanceContacts.map((member) => member.id))
+  const isNotGovernanceContact = (member: IEnrichableMember) => !governanceContactIds.has(member.id)
+
+  const regularLimit = limit - governanceContacts.length
+  const newMembersLimit = Math.round(regularLimit * NEW_MEMBERS_SHARE)
+
+  const newMembers = (await fetchNewMembersForEnrichment(db, regularLimit, sourceInputs)).filter(
+    isNotGovernanceContact,
   )
-  const selectedNewMembers = newMembers.slice(0, limit - refreshMembers.length)
+  const refreshMembers = (
+    await fetchMembersDueForRefresh(
+      db,
+      regularLimit - Math.min(newMembers.length, newMembersLimit),
+      sourceInputs,
+    )
+  ).filter(isNotGovernanceContact)
+  const selectedNewMembers = newMembers.slice(0, regularLimit - refreshMembers.length)
 
   svc.log.info(
-    { newMembers: selectedNewMembers.length, refreshMembers: refreshMembers.length },
+    {
+      governanceContacts: governanceContacts.length,
+      newMembers: selectedNewMembers.length,
+      refreshMembers: refreshMembers.length,
+    },
     'Selected members for enrichment',
   )
 
-  return [...selectedNewMembers, ...refreshMembers]
+  const members = [...governanceContacts, ...selectedNewMembers, ...refreshMembers]
+
+  if (!shouldEnrichGovernanceContacts) {
+    return members
+  }
+
+  return members.map((member) => ({
+    ...member,
+    isGovernanceContact: member.identities.some(
+      (identity) =>
+        identity.verified &&
+        identity.platform === PlatformType.COMMITTEES &&
+        identity.type === MemberIdentityType.EMAIL,
+    ),
+  }))
 }
 
 export async function getMemberById(memberId: string): Promise<boolean> {

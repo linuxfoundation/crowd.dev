@@ -1,5 +1,5 @@
 import { generateUUIDv4, redactNullByte } from '@crowd/common'
-import { DbConnOrTx, DbStore, DbTransaction } from '@crowd/database'
+import { DbConnOrTx, DbStore, DbTransaction, QueryExecutor } from '@crowd/database'
 import {
   IAttributes,
   IEnrichableMember,
@@ -12,6 +12,7 @@ import {
   MemberEnrichmentSource,
   MemberIdentityType,
   OrganizationSource,
+  PlatformType,
 } from '@crowd/types'
 
 function truncateTitle(title: string | null | undefined) {
@@ -183,6 +184,51 @@ function staleCacheSql(input: IEnrichmentSourceQueryInput<MemberEnrichmentSource
   )`
 }
 
+/**
+ * Committee members that the given source has never been called for, regardless of activity count.
+ */
+export async function fetchGovernanceContactsForEnrichment(
+  qx: QueryExecutor,
+  { source, limit }: { source: MemberEnrichmentSource; limit: number },
+): Promise<IEnrichableMember[]> {
+  return qx.select(
+    withEnrichmentIdentities(`
+      SELECT
+           members.id,
+           members."displayName",
+           members.attributes->'location'->>'default' AS location,
+           members.attributes->'websiteUrl'->>'default' AS website,
+           coalesce("membersGlobalActivityCount".total_count, 0) AS "activityCount",
+           coalesce(members.attributes->'country'->>'default', '') = '' AS "hasNoCountry"
+      FROM (
+        SELECT DISTINCT mi."memberId"
+        FROM "memberIdentities" mi
+        WHERE mi.platform = $(platform)
+          AND mi.type = $(type)
+          AND mi.verified
+          AND mi."deletedAt" IS NULL
+      ) governance
+           INNER JOIN members ON members.id = governance."memberId"
+           LEFT JOIN "membersGlobalActivityCount" ON "membersGlobalActivityCount"."memberId" = governance."memberId"
+      WHERE members."deletedAt" IS NULL
+        AND coalesce((members.attributes ->'isBot'->>'default')::boolean, false) = false
+        AND coalesce((members.attributes ->'isOrganization'->>'default')::boolean, false) = false
+        AND NOT EXISTS (
+          SELECT 1 FROM "memberEnrichmentCache" mec
+          WHERE mec."memberId" = governance."memberId"
+            AND mec.source = $(source)
+        )
+      LIMIT $(limit)
+    `),
+    {
+      platform: PlatformType.COMMITTEES,
+      type: MemberIdentityType.EMAIL,
+      source,
+      limit,
+    },
+  )
+}
+
 // Member conditions must reference "membersGlobalActivityCount"."memberId", not members.id, so the
 // planner filters on the activity index before loading member rows (45-75s vs 9-17s on prod).
 async function fetchEnrichableMembers(
@@ -191,8 +237,7 @@ async function fetchEnrichableMembers(
   memberCondition: string,
 ): Promise<IEnrichableMember[]> {
   return db.connection().query(
-    `
-    WITH candidates AS (
+    withEnrichmentIdentities(`
       SELECT
            members.id,
            members."displayName",
@@ -208,7 +253,14 @@ async function fetchEnrichableMembers(
         AND ${memberCondition}
       ORDER BY "membersGlobalActivityCount".total_count DESC, "hasNoCountry" DESC
       LIMIT $1
-    )
+    `),
+    [limit],
+  )
+}
+
+function withEnrichmentIdentities(candidatesQuery: string): string {
+  return `
+    WITH candidates AS (${candidatesQuery})
     SELECT
          c.id,
          c."displayName",
@@ -234,9 +286,7 @@ async function fetchEnrichableMembers(
           AND (mi.type = 'email' OR (mi.type = 'username' AND mi.platform IN ('github', 'linkedin')))
     GROUP BY c.id, c."displayName", c.location, c.website, c."activityCount", c."hasNoCountry"
     ORDER BY c."activityCount" DESC, c."hasNoCountry" DESC;
-    `,
-    [limit],
-  )
+  `
 }
 
 export async function fetchMembersForLFIDEnrichment(db: DbStore, limit: number, afterId: string) {
