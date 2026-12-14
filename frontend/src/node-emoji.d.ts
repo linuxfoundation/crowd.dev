@@ -4,6 +4,8 @@
 declare module 'node-emoji' {
   const emoji: {
     emojify(str: string, onMissing?: (name: string) => string): string;
+    get(name: string): string;
+    hasEmoji(name: string): boolean;
   };
   export default emoji;
 }

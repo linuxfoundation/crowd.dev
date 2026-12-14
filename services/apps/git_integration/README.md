@@ -229,6 +229,10 @@ All settings are environment variables read in `src/crowdgit/settings.py`.
 | `MAX_INTEGRATION_RESULTS`                                                                             | `5000000` | `integration.results` size above which onboarding pauses                               |
 | `STUCK_RECURRENT_REPO_TIMEOUT_HOURS`                                                                  | `4`       | Incremental clone timeout before `pending_reonboard`                                   |
 | `STUCK_ONBOARDING_REPO_TIMEOUT_HOURS`                                                                 | `12`      | Meant for repositories without `lastProcessedCommit`; never applies today (see step 3) |
+| `GIT_LS_REMOTE_TIMEOUT_SEC`                                                                           | `120`     | Deadline for each `git ls-remote`                                                      |
+| `GIT_TRANSFER_TIMEOUT_SEC`                                                                            | `7200`    | Deadline for each `git clone` and `git fetch`; a timeout fails the run                 |
+| `GIT_HTTP_LOW_SPEED_LIMIT`                                                                            | `1000`    | Read by git: http(s) transfers slower than this many bytes/s ...                       |
+| `GIT_HTTP_LOW_SPEED_TIME`                                                                             | `600`     | ... for this many seconds are aborted                                                  |
 | `MAINTAINER_UPDATE_INTERVAL_HOURS`                                                                    | `24`      | Maintainer refresh when a file was found                                               |
 | `MAINTAINER_RETRY_INTERVAL_DAYS`                                                                      | `30`      | Maintainer retry when no file was found                                                |
 | `AFFILIATION_UPDATE_INTERVAL_HOURS`                                                                   | `24`      | Affiliation refresh when a file was found                                              |
