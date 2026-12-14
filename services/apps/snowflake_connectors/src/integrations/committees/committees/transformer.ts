@@ -128,6 +128,12 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
       return null
     }
 
+    // The source query checked its own reading of the handle, so the two readings must agree
+    if (handle.toLowerCase() !== row.LINKEDIN_HANDLE) {
+      log.warn({ sfid: row.SFID }, 'Skipping LinkedIn value: handle differs from the checked one')
+      return null
+    }
+
     const sharedInLfProfiles = Number(row.LINKEDIN_NAME_COUNT) > 1
     const verifiedOnOtherMember = row.LINKEDIN_VERIFIED_ON_OTHER_MEMBER === true
     if (!sharedInLfProfiles && !verifiedOnOtherMember) {

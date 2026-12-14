@@ -43,6 +43,7 @@ const baseRow = {
   CONTACT_TITLE: 'VP Engineering',
   PROFILE_TITLE: 'Engineer',
   LINKEDIN_ID: 'https://www.linkedin.com/in/jane-doe-1a2b3c/?locale=en_US',
+  LINKEDIN_HANDLE: 'jane-doe-1a2b3c',
   LINKEDIN_NAME_COUNT: 1,
   LINKEDIN_VERIFIED_ON_OTHER_MEMBER: false,
   LINKEDIN_VERIFIED_ON_THIS_MEMBER: false,
@@ -101,7 +102,9 @@ describe('CommitteesCommitteesTransformer', () => {
     'https://www.linkedin.com/in/https://www.linkedin.com/in/jane-doe/',
     'linkedin.com/in/www.linkedin.com/in/jane-doe',
   ])('reads the handle from %j', (value) => {
-    expect(linkedinIdentities(transform({ LINKEDIN_ID: value }))[0].value).toBe('jane-doe')
+    expect(
+      linkedinIdentities(transform({ LINKEDIN_ID: value, LINKEDIN_HANDLE: 'jane-doe' }))[0].value,
+    ).toBe('jane-doe')
   })
 
   it('stores a handle held by LF users with different names unverified', () => {
@@ -127,6 +130,17 @@ describe('CommitteesCommitteesTransformer', () => {
     ],
   ])('adds no LinkedIn identity when %s', (_case, overrides) => {
     expect(linkedinIdentities(transform(overrides))).toEqual([])
+  })
+
+  it('adds no LinkedIn identity when the source query checked another handle', () => {
+    expect(
+      linkedinIdentities(
+        transform({
+          LINKEDIN_ID: 'https://www.linkedin.com/in/jane-doe\rhttps://www.linkedin.com/in/other',
+          LINKEDIN_HANDLE: 'other',
+        }),
+      ),
+    ).toEqual([])
   })
 
   it('keeps the handle verified when the member itself already holds it', () => {

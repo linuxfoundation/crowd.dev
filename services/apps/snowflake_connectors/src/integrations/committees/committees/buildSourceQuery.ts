@@ -115,6 +115,7 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
     ct.title AS CONTACT_TITLE,
     mu.job_title AS PROFILE_TITLE,
     mu.linkedin_id AS LINKEDIN_ID,
+    ${linkedinHandle('mu.linkedin_id')} AS LINKEDIN_HANDLE,
     lnc.name_count AS LINKEDIN_NAME_COUNT,
     (lo.member_id IS NOT NULL AND loe.member_id IS NULL) AS LINKEDIN_VERIFIED_ON_OTHER_MEMBER,
     (loe.member_id IS NOT NULL) AS LINKEDIN_VERIFIED_ON_THIS_MEMBER
