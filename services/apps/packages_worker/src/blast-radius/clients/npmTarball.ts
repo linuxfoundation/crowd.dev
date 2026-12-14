@@ -1,6 +1,4 @@
 import * as fs from 'fs'
-import { Readable, Writable } from 'stream'
-import type { ReadableStream as NodeWebReadableStream } from 'stream/web'
 
 import * as tar from 'tar'
 
@@ -8,7 +6,7 @@ import {
   FETCH_TIMEOUT_MS,
   MAX_EXTRACTED_BYTES,
   MAX_EXTRACTED_FILES,
-  createDownloadLimiter,
+  createWebDownloadLimiter,
 } from './downloadLimits'
 
 // Downloads an npm tarball and extracts it directly into destDir, stripping
@@ -41,33 +39,18 @@ export async function downloadAndExtractTarball(
     // bottleneck under concurrent load: see blast_radius_load_tests.xlsx Stage 1).
     let extractedBytes = 0
     let extractedFiles = 0
-    const extractStream = tar.extract({
+    await tar.extract({
+      input: res.body.pipeThrough(createWebDownloadLimiter('Tarball download exceeded size limit')),
       cwd: destDir,
       strict: true,
       strip: 1,
-      filter: (_entryPath, entry) => {
+      onEntry: (entry) => {
         extractedFiles++
-        extractedBytes += entry.size ?? 0
+        extractedBytes += entry.size
         if (extractedFiles > MAX_EXTRACTED_FILES || extractedBytes > MAX_EXTRACTED_BYTES) {
-          ;(extractStream as unknown as Writable).destroy(
-            new Error('Tarball extraction exceeded size/file limits'),
-          )
-          return false
+          throw new Error('Tarball extraction exceeded size/file limits')
         }
-        return true
       },
-    })
-
-    const downloadLimiter = createDownloadLimiter('Tarball download exceeded size limit')
-
-    await new Promise<void>((resolve, reject) => {
-      Readable.fromWeb(res.body as unknown as NodeWebReadableStream<Uint8Array>)
-        .on('error', reject)
-        .pipe(downloadLimiter)
-        .on('error', reject)
-        .pipe(extractStream as unknown as NodeJS.WritableStream)
-        .on('finish', resolve)
-        .on('error', reject)
     })
   } finally {
     clearTimeout(timeoutHandle)

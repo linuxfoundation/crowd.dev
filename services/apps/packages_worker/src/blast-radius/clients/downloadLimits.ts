@@ -27,3 +27,20 @@ export function createDownloadLimiter(
     },
   })
 }
+
+export function createWebDownloadLimiter(
+  errorMessage: string,
+  maxBytes: number = MAX_DOWNLOAD_BYTES,
+): TransformStream<Uint8Array, Uint8Array> {
+  let bytes = 0
+  return new TransformStream({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength
+      if (bytes > maxBytes) {
+        controller.error(new Error(errorMessage))
+        return
+      }
+      controller.enqueue(chunk)
+    },
+  })
+}
