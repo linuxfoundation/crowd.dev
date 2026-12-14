@@ -35,6 +35,7 @@ import { getPriorityArray } from './enrichment'
 export async function getEnrichableMembers(
   limit: number,
   sources: MemberEnrichmentSource[],
+  enrichGovernanceContacts: boolean,
 ): Promise<IEnrichableMember[]> {
   const sourceInputs: IEnrichmentSourceQueryInput<MemberEnrichmentSource>[] = sources.map((s) => {
     const srv = EnrichmentSourceServiceFactory.getEnrichmentSourceService(s, svc.log)
@@ -56,8 +57,7 @@ export async function getEnrichableMembers(
   const db = svc.postgres.reader
 
   const shouldEnrichGovernanceContacts =
-    process.env['CROWD_ENRICHMENT_GOVERNANCE_CONTACTS_ENABLED'] === 'true' &&
-    sources.includes(MemberEnrichmentSource.CRUSTDATA)
+    enrichGovernanceContacts && sources.includes(MemberEnrichmentSource.CRUSTDATA)
 
   const governanceContacts = shouldEnrichGovernanceContacts
     ? await fetchGovernanceContactsForEnrichment(dbStoreQx(db), {

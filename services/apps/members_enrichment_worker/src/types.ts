@@ -115,6 +115,10 @@ export type IMemberEnrichmentAttributeSettings = {
   }
 }
 
+export interface ITriggerMembersEnrichmentArgs {
+  enrichGovernanceContacts?: boolean
+}
+
 export interface IProcessMemberSourcesArgs {
   memberId: string
   activityCount: number
