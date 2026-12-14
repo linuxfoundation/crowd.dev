@@ -184,9 +184,6 @@ function staleCacheSql(input: IEnrichmentSourceQueryInput<MemberEnrichmentSource
   )`
 }
 
-/**
- * Committee members that the given source has never been called for, regardless of activity count.
- */
 export async function fetchGovernanceContactsForEnrichment(
   qx: QueryExecutor,
   { source, limit }: { source: MemberEnrichmentSource; limit: number },
