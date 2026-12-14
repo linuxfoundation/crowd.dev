@@ -3,6 +3,7 @@ import { AxiosError, AxiosRequestConfig } from 'axios'
 import { RateLimitError } from '@crowd/types'
 
 import { IProcessStreamContext } from '../../../types'
+import { getLoggableUrl, redactCredentials } from '../../utils'
 
 export const handleRedditError = (
   err: AxiosError,
@@ -13,16 +14,7 @@ export const handleRedditError = (
 ) => {
   const logger = ctx.log
 
-  let url = config?.url
-  if (config?.params) {
-    const queryParams: string[] = []
-    for (const [key, value] of Object.entries(config.params)) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      queryParams.push(`${key}=${encodeURIComponent(value as any)}`)
-    }
-
-    url = `${config?.url}?${queryParams.join('&')}`
-  }
+  const url = getLoggableUrl(config)
 
   if (err && err?.response && err?.response?.status === 429) {
     logger.warn('Reddit API rate limit exceeded')
@@ -35,6 +27,9 @@ export const handleRedditError = (
     return new RateLimitError(rateLimitResetSeconds, url, err)
   }
 
-  logger.error(err, { input }, `Error while calling Reddit API URL: ${url}`)
+  logger.error(
+    { err, input: redactCredentials(input) },
+    `Error while calling Reddit API URL: ${url}`,
+  )
   return err
 }

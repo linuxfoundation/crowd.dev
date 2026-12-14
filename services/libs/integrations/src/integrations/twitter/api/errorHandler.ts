@@ -3,6 +3,8 @@ import { AxiosError, AxiosRequestConfig } from 'axios'
 import { Logger } from '@crowd/logging'
 import { RateLimitError } from '@crowd/types'
 
+import { getLoggableUrl, redactCredentials } from '../../utils'
+
 export const handleTwitterError = (
   err: AxiosError,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -12,15 +14,7 @@ export const handleTwitterError = (
   logger: Logger,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any => {
-  const queryParams: string[] = []
-  if (config.params) {
-    for (const [key, value] of Object.entries(config.params)) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      queryParams.push(`${key}=${encodeURIComponent(value as any)}`)
-    }
-  }
-
-  const url = `${config.url}?${queryParams.join('&')}`
+  const url = getLoggableUrl(config)
 
   // https://developer.twitter.com/en/docs/twitter-api/rate-limits
   if (err && err.response && err.response.status === 429) {
@@ -33,7 +27,10 @@ export const handleTwitterError = (
 
     throw new RateLimitError(rateLimitResetSeconds, url, err)
   } else {
-    logger.error(err, { input }, `Error while calling Twitter API URL: ${url}`)
+    logger.error(
+      { err, input: redactCredentials(input) },
+      `Error while calling Twitter API URL: ${url}`,
+    )
     throw err
   }
 }

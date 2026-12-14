@@ -108,18 +108,6 @@ export interface DiscordConfiguration {
   limitResetFrequencyDays?: number
 }
 
-export interface GithubConfiguration {
-  appId: string
-  clientId: string
-  clientSecret: string
-  privateKey: string
-  webhookSecret: string
-  isCommitDataEnabled: string
-  isSnowflakeEnabled: string
-  globalLimit?: number
-  callbackUrl: string
-}
-
 export interface NangoConfiguration {
   url: string
   secretKey: string

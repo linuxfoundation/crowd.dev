@@ -981,43 +981,6 @@ export async function getReposGroupedByOrgForIntegrations(
 }
 
 /**
- * Populates `settings.orgs[].repos` from the repositories table for github integrations.
- * Used by worker services to inject repo data into settings before passing to stream processors.
- */
-export async function populateGithubSettingsWithRepos(
-  qx: QueryExecutor,
-  integrationId: string,
-  settings: unknown,
-): Promise<unknown> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const s = settings as any
-  if (!s?.orgs || !Array.isArray(s.orgs)) return settings
-
-  const allReposByOrg = await getReposGroupedByOrgForIntegrations(qx, [integrationId])
-  const reposByOrg = allReposByOrg[integrationId] || {}
-
-  // Only overwrite orgs[].repos if the repositories table has data.
-  // During the 'mapping' phase (legacy github connect), repos live in settings
-  // before being written to the repositories table via mapGithubRepos.
-  const hasRepos = Object.keys(reposByOrg).length > 0
-  if (!hasRepos) return settings
-
-  return {
-    ...s,
-    orgs: s.orgs.map((org: { name: string; [key: string]: unknown }) => ({
-      ...org,
-      repos: (reposByOrg[org.name] || []).map((r) => ({
-        url: r.url,
-        name: r.name,
-        owner: r.owner,
-        updatedAt: r.updatedAt,
-        forkedFrom: r.forkedFrom,
-      })),
-    })),
-  }
-}
-
-/**
  * Strips repos, unavailableRepos, and orgs[].repos from integration settings in the DB.
  * Called after mapUnifiedRepositories has written repos to the repositories table,
  * so they are no longer duplicated in both places.

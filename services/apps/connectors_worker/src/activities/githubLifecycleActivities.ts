@@ -81,10 +81,7 @@ export interface IDiscoverFullSyncReposResult {
 
 export interface IGithubLifecyclePlan extends IGithubLifecycleDiff {
   found: boolean
-  github?: boolean
-  // Kept until workflows started before the github field existed have finished:
-  // their recorded plans only carry githubNango.
-  githubNango: boolean
+  github: boolean
   deleted: boolean
   desired: number
 }
@@ -819,11 +816,11 @@ export async function planGithubLifecycle({
     deletesSuppressed: false,
   }
   if (!integration) {
-    return { found: false, github: false, githubNango: false, deleted: false, ...nothing }
+    return { found: false, github: false, deleted: false, ...nothing }
   }
   const deleted = integration.deletedAt !== null
   if (integration.platform !== PlatformType.GITHUB) {
-    return { found: true, github: false, githubNango: false, deleted, ...nothing }
+    return { found: true, github: false, deleted, ...nothing }
   }
 
   const [repoUrls, channels] = await Promise.all([
@@ -845,7 +842,6 @@ export async function planGithubLifecycle({
   return {
     found: true,
     github: true,
-    githubNango: true,
     deleted,
     desired: desiredKeys.length,
     ...diff,

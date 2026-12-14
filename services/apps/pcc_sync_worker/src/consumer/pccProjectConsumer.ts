@@ -32,7 +32,7 @@ import {
 import type { CdpSegmentIndex, CreationPlan } from './creationPlan'
 import type { ProjectToCreate } from './creationRun'
 import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existingProjects'
-import type { CdpSubprojectIndex } from './existingProjects'
+import type { CdpSubprojectIndex, ExistingProjectCandidate } from './existingProjects'
 import {
   loadFormationProjectsShownAsLf,
   markAsNotLfOnInsights,
@@ -56,6 +56,19 @@ import {
   toProjectToCreate,
 } from './missingProjectCreation'
 import type { CreationSettings } from './missingProjectCreation'
+import {
+  adoptionsInRunOrder,
+  applyNonLfAdoption,
+  loadAdoptionFacts,
+  planNonLfAdoptions,
+  readNonLfAdoptionSettings,
+  runAdoptions,
+} from './nonLfAdoption'
+import type {
+  AdoptionPlan,
+  NonLfAdoptionSettings,
+  PccProjectWithNonLfCandidates,
+} from './nonLfAdoption'
 import {
   addParents,
   applyParentMetadata,
@@ -112,6 +125,7 @@ export class PccProjectConsumer {
     private readonly contributionVisibilityMode: SyncStepMode = 'off',
     private readonly insightsLfFlagMode: SyncStepMode = 'off',
     private readonly lfCollectionId: string | null = null,
+    private readonly nonLfAdoption: NonLfAdoptionSettings = { mode: 'off', maxPerRun: 0 },
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -181,6 +195,7 @@ export class PccProjectConsumer {
     let possibleExistingCount = 0
     const creationSummary = emptyCreationSummary()
     const projectsToCreate: ProjectToCreate[] = []
+    const projectsWithNonLfCandidates: PccProjectWithNonLfCandidates[] = []
     const parentsByPccProjectId = new Map<string, PccParentMetadata>()
     const syncedPccProjectIds: string[] = []
 
@@ -285,6 +300,16 @@ export class PccProjectConsumer {
             case 'SKIPPED':
               skippedCount++
               if (result.possibleExisting) possibleExistingCount++
+              if (result.existingCandidates) {
+                projectsWithNonLfCandidates.push({
+                  pccProjectId: project.pccProjectId,
+                  pccSlug: project.pccSlug,
+                  name: project.name,
+                  status: project.status,
+                  creationTarget: project.creationTarget,
+                  candidates: result.existingCandidates,
+                })
+              }
               if (result.creationPlan) {
                 addToCreationSummary(creationSummary, result.creationPlan)
                 const toCreate = toProjectToCreate(project, result.creationPlan, cdpSegments)
@@ -353,6 +378,7 @@ export class PccProjectConsumer {
         await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
         await this.syncInsightsLfFlag(job)
+        await this.adoptNonLfProjects(job, projectsWithNonLfCandidates)
       } else {
         await this.metadataStore.markCompleted(job.id, {
           transformedCount: upsertedCount,
@@ -366,6 +392,7 @@ export class PccProjectConsumer {
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.syncContributionVisibility(job)
         await this.syncInsightsLfFlag(job)
+        await this.adoptNonLfProjects(job, projectsWithNonLfCandidates)
         await this.resolveCreationFailuresOfProjectsInCdp(job, [
           ...syncedPccProjectIds,
           ...createdPccProjectIds,
@@ -393,6 +420,78 @@ export class PccProjectConsumer {
           log.error({ jobId: job.id, updateErr }, 'Failed to mark job as failed')
         }
       }
+    }
+  }
+
+  // Runs after the creation, which can add the parent an adoption needs, and never throws.
+  private async adoptNonLfProjects(
+    job: SnowflakeExportJob,
+    projects: PccProjectWithNonLfCandidates[],
+  ): Promise<void> {
+    const mode = effectiveSyncStepMode(this.nonLfAdoption.mode, this.dryRun)
+    if (mode === 'off') return
+
+    try {
+      const qx = pgpQx(this.db)
+      let plans: AdoptionPlan[] = []
+      if (projects.length > 0) {
+        const [cdpSegments, facts] = await Promise.all([
+          loadCdpSegmentIndex(qx),
+          loadAdoptionFacts(qx, projects),
+        ])
+        plans = planNonLfAdoptions(projects, cdpSegments, facts)
+      }
+
+      const skippedByReason: Record<string, number> = {}
+      let toAdopt = 0
+      for (const plan of plans) {
+        if (plan.action === 'ADOPT') {
+          toAdopt++
+          if (mode === 'dry-run') {
+            log.info(plan, '[dry-run] Would turn a non-LF project into the LF project PCC has')
+          }
+        } else {
+          skippedByReason[plan.reason] = (skippedByReason[plan.reason] ?? 0) + 1
+          log.info(plan, 'Left a non-LF project as it is')
+        }
+      }
+
+      const { maxPerRun } = this.nonLfAdoption
+      const adoptions = mode === 'on' ? adoptionsInRunOrder(plans) : []
+      if (adoptions.length > 0 && !this.lfCollectionId) {
+        log.warn(
+          { jobId: job.id },
+          'No Linux Foundation collection is set: adopted projects are not added to it',
+        )
+      }
+
+      const { adopted, failed } = await runAdoptions(adoptions, maxPerRun, async (adoption) => {
+        await applyNonLfAdoption(qx, adoption, this.lfCollectionId)
+        log.info(adoption, 'Turned a non-LF project into the LF project PCC has')
+      })
+      for (const { adoption, err } of failed) {
+        log.error(
+          { ...adoption, err },
+          'Failed to turn a non-LF project into the LF project PCC has',
+        )
+      }
+
+      log.info(
+        {
+          jobId: job.id,
+          mode,
+          maxPerRun,
+          candidates: plans.length,
+          toAdopt,
+          adopted: adopted.length,
+          failed: failed.length,
+          leftForNextRuns: mode === 'on' ? toAdopt - adopted.length - failed.length : 0,
+          skippedByReason,
+        },
+        'PCC non-LF adoption completed',
+      )
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC non-LF adoption failed')
     }
   }
 
@@ -676,7 +775,12 @@ export class PccProjectConsumer {
     cdpSegments: CdpSegmentIndex,
   ): Promise<
     | { action: 'UPSERTED'; hierarchyMismatch: boolean }
-    | { action: 'SKIPPED'; possibleExisting: boolean; creationPlan?: CreationPlan }
+    | {
+        action: 'SKIPPED'
+        possibleExisting: boolean
+        creationPlan?: CreationPlan
+        existingCandidates?: ExistingProjectCandidate[]
+      }
   > {
     // Step 1: segment_id from Snowflake ACTIVE_SEGMENTS JOIN
     const exportedSegmentIds = project.segmentIdsFromSnowflake
@@ -734,7 +838,7 @@ export class PccProjectConsumer {
         'POSSIBLE_EXISTING_PROJECT',
         { name: project.name, candidates },
       )
-      return { action: 'SKIPPED', possibleExisting: true }
+      return { action: 'SKIPPED', possibleExisting: true, existingCandidates: candidates }
     }
 
     // Hierarchy mismatch detection: segment matched but parent/group differs.
@@ -1165,6 +1269,9 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   }
   log.info({ insightsLfFlagMode, lfCollectionId }, 'PCC Insights LF flag sync settings')
 
+  const nonLfAdoption = readNonLfAdoptionSettings()
+  log.info({ nonLfAdoption }, 'PCC non-LF adoption settings')
+
   return new PccProjectConsumer(
     metadataStore,
     s3Service,
@@ -1177,5 +1284,6 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     contributionVisibilityMode,
     insightsLfFlagMode,
     lfCollectionId,
+    nonLfAdoption,
   )
 }

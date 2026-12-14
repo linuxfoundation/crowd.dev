@@ -48,7 +48,7 @@ setImmediate(async () => {
       if (payload.providerConfigKey === NangoIntegration.GITHUB) {
         req.log.info(
           { connectionId: payload.connectionId, model: payload.model },
-          'Ignoring github nango webhook, github syncs run on connectors!',
+          'Ignoring nango webhook for github, github syncs run on connectors!',
         )
         res.sendStatus(204)
         return
