@@ -7,7 +7,7 @@ import {
   RawContact,
   RepoPolicies,
 } from '../types'
-import { githubHandleFromUrl } from './http'
+import { MAX_LINE_LENGTH, githubHandleFromUrl } from './http'
 
 const SOURCE = 'security.md'
 const PATHS = ['SECURITY.md', '.github/SECURITY.md', 'docs/SECURITY.md']
@@ -15,14 +15,16 @@ const PATHS = ['SECURITY.md', '.github/SECURITY.md', 'docs/SECURITY.md']
 const KEYWORD_RE =
   /\b(report|security|vulnerabilit(?:y|ies)|disclosure|contact|advisor(?:y|ies))\b/i
 const NEGATIVE_SECTION_RE = /acknowledg|hall of fame|thanks|credits|honou?r|researchers/i
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+const EMAIL_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 const URL_RE = /https?:\/\/[^\s)<>\]"']+/g
 const HEADING_RE = /^#{1,6}\s+(.*)$/
 
 const PVR_RE = /private vulnerability reporting|\/security\/advisories\/new/i
 
 function cleanUrl(url: string): string {
-  return url.replace(/[.,;:]+$/, '')
+  let end = url.length
+  while (end > 0 && '.,;:'.includes(url[end - 1])) end--
+  return url.slice(0, end)
 }
 
 export function parseSecurityMd(
@@ -58,6 +60,7 @@ export function parseSecurityMd(
   let heading = ''
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
+    if (line.length > MAX_LINE_LENGTH) continue
     const headingMatch = HEADING_RE.exec(line.trim())
     if (headingMatch) {
       heading = headingMatch[1]

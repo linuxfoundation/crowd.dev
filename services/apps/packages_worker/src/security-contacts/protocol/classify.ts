@@ -1,8 +1,9 @@
+import { MAX_LINE_LENGTH } from '../extractors/http'
 import { ClassifierVerdict, ParsedMethod, ProtocolMethodType } from './types'
 
 export const PARSER_VERSION = 1
 
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+const EMAIL_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 const URL_RE = /https?:\/\/[^\s)<>\]"']+/g
 const HEADING_RE = /^#{1,6}\s+(.*)$/
 const KEYWORD_RE =
@@ -33,7 +34,9 @@ interface Hit {
 }
 
 function cleanUrl(url: string): string {
-  return url.replace(/[.,;:]+$/, '')
+  let end = url.length
+  while (end > 0 && '.,;:'.includes(url[end - 1])) end--
+  return url.slice(0, end)
 }
 
 function urlType(url: string): ProtocolMethodType | null {
@@ -59,6 +62,7 @@ export function classifySecurityPolicy(text: string): ClassifierVerdict {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
+    if (line.length > MAX_LINE_LENGTH) continue
     const headingMatch = HEADING_RE.exec(line.trim())
     if (headingMatch) {
       heading = headingMatch[1]
