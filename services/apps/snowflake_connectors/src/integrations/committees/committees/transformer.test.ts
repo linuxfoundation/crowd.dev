@@ -101,6 +101,7 @@ describe('CommitteesCommitteesTransformer', () => {
     'https://www.linkedin.com/in/in/jane-doe',
     'https://www.linkedin.com/in/https://www.linkedin.com/in/jane-doe/',
     'linkedin.com/in/www.linkedin.com/in/jane-doe',
+    'Profile: uk.linkedin.com/in/jane-doe?trk=x',
   ])('reads the handle from %j', (value) => {
     expect(
       linkedinIdentities(transform({ LINKEDIN_ID: value, LINKEDIN_HANDLE: 'jane-doe' }))[0].value,
@@ -150,17 +151,23 @@ describe('CommitteesCommitteesTransformer', () => {
   })
 
   it.each([
-    'https://www.linkedin.com/company/acme',
-    'https://acme.io/team/jane',
-    'https://www.linkedin.com/in/linkedin.com/jane',
-    'https://www.linkedin.com/in/na',
-    'linkedin.com/in/jos%C3%A9-garcia/',
-    'jane-doe',
-    'N/A',
-    null,
-  ])('adds no LinkedIn identity for %j', (value) => {
+    ['https://www.linkedin.com/company/acme', null],
+    ['https://acme.io/team/jane', null],
+    ['https://notlinkedin.com/in/jane-doe', null],
+    ['https://acme.io/?next=linkedin.com/in/jane-doe', null],
+    ['https://www.linkedin.com/in/linkedin.com/jane', 'linkedin.com'],
+    ['https://www.linkedin.com/in/na', 'na'],
+    ['https://www.linkedin.com/in/None', 'none'],
+    ['https://www.linkedin.com/in/undefined/', 'undefined'],
+    ['linkedin.com/in/jos%C3%A9-garcia/', 'jos%c3%a9-garcia'],
+    ['jane-doe', null],
+    ['N/A', null],
+    [null, null],
+  ])('adds no LinkedIn identity for %j', (value, checkedHandle) => {
     expect(
-      linkedinIdentities(transform({ LINKEDIN_ID: value, LINKEDIN_NAME_COUNT: null })),
+      linkedinIdentities(
+        transform({ LINKEDIN_ID: value, LINKEDIN_HANDLE: checkedHandle, LINKEDIN_NAME_COUNT: 1 }),
+      ),
     ).toEqual([])
   })
 })

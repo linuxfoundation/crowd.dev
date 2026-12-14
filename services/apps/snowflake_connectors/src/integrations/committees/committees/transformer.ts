@@ -20,7 +20,7 @@ import {
 const log = getServiceChildLogger('committeesCommitteesTransformer')
 
 const MAX_TITLE_LENGTH = 255
-const LINKEDIN_PROFILE_URL_RE = /^.*linkedin\.com\/(?:in\/)+([^/?#\s]+)/i
+const LINKEDIN_PROFILE_URL_RE = /^(?:.*[/.\s])?linkedin\.com\/(?:in\/)+([^/?#\s]+)/i
 const LINKEDIN_HANDLE_RE = /^[\p{L}\p{N}%-]{3,}$/u
 
 export class CommitteesCommitteesTransformer extends TransformerBase {
@@ -115,7 +115,7 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
       return null
     }
 
-    const handle = raw.match(LINKEDIN_PROFILE_URL_RE)?.[1]
+    const handle = cleanIdentityValue(raw.match(LINKEDIN_PROFILE_URL_RE)?.[1])
     if (!handle || !LINKEDIN_HANDLE_RE.test(handle)) {
       log.warn({ sfid: row.SFID }, 'Skipping LinkedIn value: not a profile URL')
       return null
