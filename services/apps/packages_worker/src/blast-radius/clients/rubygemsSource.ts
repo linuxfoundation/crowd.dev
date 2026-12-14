@@ -1,8 +1,6 @@
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { Readable } from 'stream'
-import type { ReadableStream as NodeWebReadableStream } from 'stream/web'
 
 import * as tar from 'tar'
 
@@ -10,7 +8,7 @@ import {
   FETCH_TIMEOUT_MS,
   MAX_EXTRACTED_BYTES,
   MAX_EXTRACTED_FILES,
-  createDownloadLimiter,
+  createWebDownloadLimiter,
 } from './downloadLimits'
 
 // Thrown when no downloadable gem exists for this name/version — the reachability
@@ -62,30 +60,21 @@ export async function downloadAndExtractRubyGemsSource(
 
     let outerExtractedFiles = 0
     let outerExtractedBytes = 0
-    const outerExtract = tar.extract({
+    await tar.extract({
+      input: res.body.pipeThrough(createWebDownloadLimiter('Gem download exceeded size limit')),
       cwd: outerDir,
       strict: true,
       filter: (entryPath) => entryPath === 'data.tar.gz',
-      onentry: (entry) => {
+      onEntry: (entry) => {
         outerExtractedFiles++
-        outerExtractedBytes += entry.size ?? 0
+        outerExtractedBytes += entry.size
         if (
           outerExtractedFiles > MAX_EXTRACTED_FILES ||
           outerExtractedBytes > MAX_EXTRACTED_BYTES
         ) {
-          outerExtract.abort(new Error('Gem exceeded size/file limits'))
+          throw new Error('Gem exceeded size/file limits')
         }
       },
-    })
-
-    await new Promise<void>((resolve, reject) => {
-      Readable.fromWeb(res.body as unknown as NodeWebReadableStream<Uint8Array>)
-        .on('error', reject)
-        .pipe(createDownloadLimiter('Gem download exceeded size limit'))
-        .on('error', reject)
-        .pipe(outerExtract as unknown as NodeJS.WritableStream)
-        .on('finish', resolve)
-        .on('error', reject)
     })
 
     const dataTarPath = path.join(outerDir, 'data.tar.gz')
@@ -95,27 +84,20 @@ export async function downloadAndExtractRubyGemsSource(
 
     let innerExtractedFiles = 0
     let innerExtractedBytes = 0
-    const innerExtract = tar.extract({
+    await tar.extract({
+      file: dataTarPath,
       cwd: destDir,
       strict: true,
-      onentry: (entry) => {
+      onEntry: (entry) => {
         innerExtractedFiles++
-        innerExtractedBytes += entry.size ?? 0
+        innerExtractedBytes += entry.size
         if (
           innerExtractedFiles > MAX_EXTRACTED_FILES ||
           innerExtractedBytes > MAX_EXTRACTED_BYTES
         ) {
-          innerExtract.abort(new Error('Gem exceeded size/file limits'))
+          throw new Error('Gem exceeded size/file limits')
         }
       },
-    })
-
-    await new Promise<void>((resolve, reject) => {
-      fs.createReadStream(dataTarPath)
-        .on('error', reject)
-        .pipe(innerExtract as unknown as NodeJS.WritableStream)
-        .on('finish', resolve)
-        .on('error', reject)
     })
   } finally {
     clearTimeout(timeoutHandle)
