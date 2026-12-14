@@ -75,8 +75,8 @@ ALLOWED_REMOTE_SCHEMES = ("https", "http", "git")
 GIT_ENV_OVERRIDES = {
     "GIT_ALLOW_PROTOCOL": ":".join(ALLOWED_REMOTE_SCHEMES),
     "GIT_TERMINAL_PROMPT": "0",
-    "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
-    "GIT_HTTP_LOW_SPEED_TIME": "600",
+    "GIT_HTTP_LOW_SPEED_LIMIT": os.environ.get("GIT_HTTP_LOW_SPEED_LIMIT", "1000"),
+    "GIT_HTTP_LOW_SPEED_TIME": os.environ.get("GIT_HTTP_LOW_SPEED_TIME", "600"),
 }
 
 
@@ -351,7 +351,7 @@ async def run_shell_command(
         logger.error(f"Command timed out after {timeout}s: {command_str}")
         # git's transport helpers inherit our pipes, and wait() blocks until every holder exits,
         # so the whole process group has to go, not just git.
-        if process and process.returncode is None:
+        if process:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
             await process.wait()
