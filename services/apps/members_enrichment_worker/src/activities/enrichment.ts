@@ -75,6 +75,7 @@ import {
   IMemberEnrichmentDataNormalized,
   IMemberEnrichmentDataNormalizedOrganization,
 } from '../types'
+import { GOVERNANCE_CONTACTS_REFRESH_AFTER_SECONDS } from '../utils/config'
 import {
   hasMemberOrganizationTimelineChange,
   prepareWorkExperiences,
@@ -199,17 +200,25 @@ export async function hasNormalizedDataChanged(
 export async function isCacheObsolete(
   source: MemberEnrichmentSource,
   cache: IMemberEnrichmentCache<IMemberEnrichmentData>,
+  isGovernanceContact = false,
 ): Promise<boolean> {
-  return isCacheObsoleteSync(source, cache)
+  return isCacheObsoleteSync(source, cache, isGovernanceContact)
 }
 
 export function isCacheObsoleteSync(
   source: MemberEnrichmentSource,
   cache: IMemberEnrichmentCache<IMemberEnrichmentData>,
+  isGovernanceContact = false,
 ): boolean {
   const service = EnrichmentSourceServiceFactory.getEnrichmentSourceService(source, svc.log)
 
   if (!cache) return true
+
+  const cacheAgeInMs = Date.now() - new Date(cache.updatedAt).getTime()
+
+  if (isGovernanceContact && cacheAgeInMs > 1000 * GOVERNANCE_CONTACTS_REFRESH_AFTER_SECONDS) {
+    return true
+  }
 
   if (service.neverReenrich) return false
 
@@ -218,7 +227,7 @@ export function isCacheObsoleteSync(
       `"${source}" requires cacheObsoleteAfterSeconds when neverReenrich is false or undefined`,
     )
   }
-  return Date.now() - new Date(cache.updatedAt).getTime() > 1000 * service.cacheObsoleteAfterSeconds
+  return cacheAgeInMs > 1000 * service.cacheObsoleteAfterSeconds
 }
 
 export async function setHasRemainingCredits(

@@ -33,6 +33,8 @@ import type { CdpSegmentIndex, CreationPlan } from './creationPlan'
 import type { ProjectToCreate } from './creationRun'
 import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existingProjects'
 import type { CdpSubprojectIndex, ExistingProjectCandidate } from './existingProjects'
+import { findSegmentOfExport } from './exportedSegment'
+import type { SegmentRow } from './exportedSegment'
 import {
   loadFormationProjectsShownAsLf,
   markAsNotLfOnInsights,
@@ -784,8 +786,26 @@ export class PccProjectConsumer {
   > {
     // Step 1: segment_id from Snowflake ACTIVE_SEGMENTS JOIN
     const exportedSegmentIds = project.segmentIdsFromSnowflake
-    let segment =
-      exportedSegmentIds.length === 1 ? await findSegmentById(tx, exportedSegmentIds[0]) : null
+    let segment: SegmentRow | null = null
+    if (exportedSegmentIds.length === 1) {
+      const exported = await findSegmentOfExport(
+        pgpQx(tx),
+        exportedSegmentIds[0],
+        project.pccProjectId,
+      )
+      segment = exported.segment
+      if (exported.stale) {
+        log.warn(
+          {
+            pccProjectId: project.pccProjectId,
+            pccSlug: project.pccSlug,
+            segmentId: exportedSegmentIds[0],
+            cdpSourceId: exported.cdpSourceId,
+          },
+          'Snowflake segment no longer carries this PCC id in CDP — ignored',
+        )
+      }
+    }
 
     // Step 2: sourceId fallback
     if (!segment) {
@@ -985,15 +1005,6 @@ export class PccProjectConsumer {
 // DB helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-interface SegmentRow {
-  id: string
-  name: string
-  slug: string | null
-  status: string | null
-  parentName: string | null
-  grandparentName: string | null
-}
-
 interface AmbiguousSegmentMatch {
   ambiguous: true
   candidates: Array<Pick<SegmentRow, 'id' | 'name'>>
@@ -1003,15 +1014,6 @@ function isAmbiguousMatch(
   result: SegmentRow | null | AmbiguousSegmentMatch,
 ): result is AmbiguousSegmentMatch {
   return result !== null && (result as AmbiguousSegmentMatch).ambiguous === true
-}
-
-async function findSegmentById(db: DbConnOrTx, segmentId: string): Promise<SegmentRow | null> {
-  return db.oneOrNone<SegmentRow>(
-    `SELECT id, name, slug, status, "parentName", "grandparentName"
-     FROM segments
-     WHERE id = $(segmentId) AND "tenantId" = $(tenantId)`,
-    { segmentId, tenantId: DEFAULT_TENANT_ID },
-  )
 }
 
 async function findSegmentBySourceId(
