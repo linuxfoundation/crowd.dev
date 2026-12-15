@@ -56,6 +56,38 @@ async function fetchWithRetry(
   }
 }
 
+export const MAX_TEXT_BYTES = 1_000_000
+
+export async function readBodyCapped(res: Response, maxBytes: number): Promise<string> {
+  const reader = res.body?.getReader()
+  if (!reader) {
+    return (await res.text()).slice(0, maxBytes)
+  }
+  const chunks: Uint8Array[] = []
+  let received = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (value) {
+      chunks.push(value)
+      received += value.byteLength
+      if (received >= maxBytes) {
+        await reader.cancel()
+        break
+      }
+    }
+  }
+  const merged = new Uint8Array(Math.min(received, maxBytes))
+  let offset = 0
+  for (const chunk of chunks) {
+    const take = Math.min(chunk.byteLength, merged.byteLength - offset)
+    if (take <= 0) break
+    merged.set(chunk.subarray(0, take), offset)
+    offset += take
+  }
+  return new TextDecoder().decode(merged)
+}
+
 export interface FetchTextResult {
   status: number
   text: string | null
@@ -67,7 +99,7 @@ export async function fetchText(
   headers: Record<string, string> = {},
 ): Promise<FetchTextResult> {
   const res = await fetchWithRetry(url, timeoutMs, headers)
-  if (res.status === 200) return { status: 200, text: await res.text() }
+  if (res.status === 200) return { status: 200, text: await readBodyCapped(res, MAX_TEXT_BYTES) }
   if (ABSENT_STATUSES.has(res.status)) return { status: res.status, text: null }
   throw new Error(`fetchText ${url} failed: HTTP ${res.status}`)
 }
@@ -88,11 +120,14 @@ export async function fetchJson(
   throw new Error(`fetchJson ${url} failed: HTTP ${res.status}`)
 }
 
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
-const EMAIL_GLOBAL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+const EMAIL_RE = /^[^@\s]+@([^@\s]+)$/
+const EMAIL_GLOBAL_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 
 export function isEmail(value: string): boolean {
-  return EMAIL_RE.test(value.trim())
+  const domain = EMAIL_RE.exec(value.trim())?.[1]
+  if (!domain) return false
+  const dot = domain.indexOf('.', 1)
+  return dot !== -1 && dot < domain.length - 1
 }
 
 // Pulls all email addresses out of free-form strings like "Name <a@b.com>, Name2 <c@d.com>".

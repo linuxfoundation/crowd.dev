@@ -71,7 +71,7 @@ export default class EnrichmentServiceClearbit extends LoggerBase implements IEn
 
   async isEnrichableBySource(input: IEnrichmentSourceInput): Promise<boolean> {
     return (
-      input.activityCount > this.enrichMembersWithActivityMoreThan &&
+      (input.isGovernanceContact || input.activityCount > this.enrichMembersWithActivityMoreThan) &&
       !!input.emails[0]?.value &&
       input.emails[0]?.verified
     )

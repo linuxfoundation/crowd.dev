@@ -91,13 +91,18 @@ export async function getMaxConcurrentRequests(
 ): Promise<number> {
   const serviceMap: Partial<Record<MemberEnrichmentSource, IEnrichmentService>> = {}
   const currentProcessingActivityCount = Math.max(...members.map((m) => m.activityCount))
+  const hasGovernanceContacts = members.some((m) => m.isGovernanceContact)
 
   let maxConcurrentRequestsInAllSources = concurrencyLimit
 
   for (const source of possibleSources) {
     serviceMap[source] = EnrichmentSourceServiceFactory.getEnrichmentSourceService(source, svc.log)
     const activityCountCutoff = serviceMap[source].enrichMembersWithActivityMoreThan
-    if (!activityCountCutoff || activityCountCutoff <= currentProcessingActivityCount) {
+    if (
+      !activityCountCutoff ||
+      hasGovernanceContacts ||
+      activityCountCutoff <= currentProcessingActivityCount
+    ) {
       maxConcurrentRequestsInAllSources = Math.min(
         maxConcurrentRequestsInAllSources,
         serviceMap[source].maxConcurrentRequests,
@@ -166,6 +171,7 @@ export async function getEnrichmentInput(
     website: input.website || undefined,
     location: input.location || undefined,
     activityCount: input.activityCount || 0,
+    isGovernanceContact: input.isGovernanceContact ?? false,
   }
 
   return enrichmentInput

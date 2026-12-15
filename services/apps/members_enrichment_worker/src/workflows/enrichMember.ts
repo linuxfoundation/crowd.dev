@@ -109,6 +109,7 @@ export async function enrichMember(
           memberId: input.id,
           activityCount: input.activityCount ?? 0,
           sources,
+          isGovernanceContact: input.isGovernanceContact ?? false,
         },
       ],
     })

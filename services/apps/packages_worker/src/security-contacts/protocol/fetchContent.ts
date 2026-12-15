@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 
 import { parseGithubUrl } from '../../enricher/fetchLightRepo'
+import { readBodyCapped } from '../extractors/http'
 import type { githubApiGet } from '../githubToken'
 
 const MAX_PAGE_BYTES = 500_000
@@ -34,11 +35,33 @@ export async function fetchBlob(
   return text
 }
 
+function removeElements(html: string, tag: string): string {
+  const openRe = new RegExp(`<${tag}`, 'gi')
+  const closeRe = new RegExp(`</${tag}\\b`, 'gi')
+  let out = ''
+  let pos = 0
+  for (;;) {
+    openRe.lastIndex = pos
+    const open = openRe.exec(html)
+    if (!open) break
+    closeRe.lastIndex = openRe.lastIndex
+    if (!closeRe.exec(html)) break
+    const end = html.indexOf('>', closeRe.lastIndex)
+    if (end === -1) break
+    out += `${html.slice(pos, open.index)} `
+    pos = end + 1
+  }
+  return out + html.slice(pos)
+}
+
+// Scanning past the last '>' would make every unclosed '<' read to the end of the input.
+function removeTags(html: string): string {
+  const end = html.lastIndexOf('>') + 1
+  return html.slice(0, end).replace(/<[^>]+>/g, ' ') + html.slice(end)
+}
+
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script\b[^>]*>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style\b[^>]*>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
+  return removeTags(removeElements(removeElements(html, 'script'), 'style'))
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&#?(?!amp;)\w+;/g, ' ')
@@ -132,36 +155,6 @@ async function fetchGuarded(url: string, signal: AbortSignal): Promise<Response 
     return res
   }
   return null
-}
-
-async function readBodyCapped(res: Response, maxBytes: number): Promise<string> {
-  const reader = res.body?.getReader()
-  if (!reader) {
-    return (await res.text()).slice(0, maxBytes)
-  }
-  const chunks: Uint8Array[] = []
-  let received = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (value) {
-      chunks.push(value)
-      received += value.byteLength
-      if (received >= maxBytes) {
-        await reader.cancel()
-        break
-      }
-    }
-  }
-  const merged = new Uint8Array(Math.min(received, maxBytes))
-  let offset = 0
-  for (const chunk of chunks) {
-    const take = Math.min(chunk.byteLength, merged.byteLength - offset)
-    if (take <= 0) break
-    merged.set(chunk.subarray(0, take), offset)
-    offset += take
-  }
-  return new TextDecoder().decode(merged)
 }
 
 export async function fetchLinkedPage(
