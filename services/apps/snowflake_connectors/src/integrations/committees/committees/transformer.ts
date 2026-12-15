@@ -162,7 +162,7 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
   }
 
   private buildTitle(row: Record<string, unknown>): string | null {
-    // A removed seat is exported without its seat title, so a title here would be a fallback one
+    // A removed seat must not change the stored title: its own title is not exported
     if (row.FIVETRAN_DELETED === true) {
       return null
     }

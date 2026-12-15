@@ -1,5 +1,3 @@
-import uniqby from 'lodash.uniqby'
-
 import { normalizeHostname } from '@crowd/common'
 import {
   BLACKLISTED_MEMBER_TITLES,
@@ -408,6 +406,19 @@ export function titleRejectionReason(title: string | undefined): string | undefi
   return undefined
 }
 
+export function uniqueOrganizationsKeepingTitle(
+  organizations: IOrganizationIdSource[],
+): IOrganizationIdSource[] {
+  const byId = new Map<string, IOrganizationIdSource>()
+  for (const organization of organizations) {
+    const kept = byId.get(organization.id)
+    if (!kept || (kept.source === organization.source && organization.title)) {
+      byId.set(organization.id, organization)
+    }
+  }
+  return [...byId.values()]
+}
+
 export function memberOrganizationToRetitle(
   existing: IMemberOrganization[],
   incoming: IOrganizationIdSource,
@@ -547,7 +558,7 @@ async function linkMemberOrganizationsOnce(
   log.trace({ memberId }, 'Finding member organizations!')
   const orgsToAdd = (
     await Promise.all(
-      uniqby(organizations, 'id').map(async (org) => {
+      uniqueOrganizationsKeepingTitle(organizations).map(async (org) => {
         // Check if the org was already added to the member in the past, including deleted ones.
         // If it was, we ignore this org to prevent from adding it again.
         const existingMemberOrgs = await logExecutionTimeV2(

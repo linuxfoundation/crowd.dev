@@ -6,6 +6,7 @@ import {
   isTitleExcludedFromAffiliation,
   memberOrganizationToRetitle,
   titleRejectionReason,
+  uniqueOrganizationsKeepingTitle,
 } from './organizationLinking'
 
 const row = (overrides: Partial<IMemberOrganization> = {}): IMemberOrganization => ({
@@ -67,5 +68,21 @@ describe('titleRejectionReason', () => {
     [undefined, undefined],
   ])('for %j', (title, reason) => {
     expect(titleRejectionReason(title)).toBe(reason)
+  })
+})
+
+describe('uniqueOrganizationsKeepingTitle', () => {
+  const untitled = { id: 'organization-1', source: 'committees' }
+  const engineer = { ...untitled, title: 'Engineer' }
+  const director = { ...untitled, title: 'Director' }
+  const otherSource = { id: 'organization-1', source: 'email-domain' }
+  const otherOrganization = { id: 'organization-2', source: 'committees' }
+
+  it.each([
+    ['the newest title of the same source', [untitled, engineer, director, untitled], [director]],
+    ['the first entry when another source has the title', [otherSource, director], [otherSource]],
+    ['one entry per organization', [untitled, otherOrganization], [untitled, otherOrganization]],
+  ])('keeps %s', (_name, organizations, expected) => {
+    expect(uniqueOrganizationsKeepingTitle(organizations)).toEqual(expected)
   })
 })
