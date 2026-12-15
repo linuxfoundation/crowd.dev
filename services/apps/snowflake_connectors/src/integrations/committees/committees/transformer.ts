@@ -115,7 +115,8 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
       return null
     }
 
-    const handle = cleanIdentityValue(raw.match(LINKEDIN_PROFILE_URL_RE)?.[1])
+    const urlPath = raw.split(/[?#]/)[0]
+    const handle = cleanIdentityValue(urlPath.match(LINKEDIN_PROFILE_URL_RE)?.[1])
     if (!handle || !LINKEDIN_HANDLE_RE.test(handle)) {
       log.warn({ sfid: row.SFID }, 'Skipping LinkedIn value: not a profile URL')
       return null

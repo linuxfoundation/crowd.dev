@@ -103,6 +103,8 @@ describe('CommitteesCommitteesTransformer', () => {
     'https://www.linkedin.com/in/https://www.linkedin.com/in/jane-doe/',
     'linkedin.com/in/www.linkedin.com/in/jane-doe',
     'Profile: uk.linkedin.com/in/jane-doe?trk=x',
+    'https://www.linkedin.com/in/jane-doe/?trk=https://www.linkedin.com/in/john-roe',
+    'https://www.linkedin.com/in/jane-doe#https://www.linkedin.com/in/john-roe',
   ])('reads the handle from %j', (value) => {
     expect(
       linkedinIdentities(transform({ LINKEDIN_ID: value, LINKEDIN_HANDLE: 'jane-doe' }))[0].value,
@@ -156,6 +158,7 @@ describe('CommitteesCommitteesTransformer', () => {
     ['https://acme.io/team/jane', null],
     ['https://notlinkedin.com/in/jane-doe', null],
     ['https://acme.io/?next=linkedin.com/in/jane-doe', null],
+    ['https://acme.io/?next=https://www.linkedin.com/in/jane-doe', null],
     ['https://www.linkedin.com/in/linkedin.com/jane', 'linkedin.com'],
     ['https://www.linkedin.com/in/na', 'na'],
     ['https://www.linkedin.com/in/None', 'none'],

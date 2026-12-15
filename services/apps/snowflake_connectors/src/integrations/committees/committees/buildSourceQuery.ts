@@ -40,7 +40,7 @@ const LF_PROFILE_EMAILS = `
   )`
 
 const linkedinHandle = (column: string): string =>
-  `LOWER(REGEXP_SUBSTR(${column}, '^(.*[/.[:space:]])?linkedin[.]com/(in/)+([^/?#[:space:]]+)', 1, 1, 'ie', 3))`
+  `LOWER(REGEXP_SUBSTR(REGEXP_REPLACE(${column}, '[?#].*', '', 1, 1, 's'), '^(.*[/.[:space:]])?linkedin[.]com/(in/)+([^/?#[:space:]]+)', 1, 1, 'ie', 3))`
 
 const LINKEDIN_NAME_COUNTS = `
   linkedin_name_counts AS (
