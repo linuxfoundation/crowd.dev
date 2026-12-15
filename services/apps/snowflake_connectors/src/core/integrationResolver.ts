@@ -48,7 +48,8 @@ export class IntegrationResolver {
          ON i."segmentId" = s.id
          AND i."deletedAt" IS NULL
          AND i.platform IN ($1:csv)
-       WHERE s.type = 'subproject'`,
+       WHERE s.type = 'subproject'
+         AND s."sourceId" IS NOT NULL`,
       [platforms],
     )
 
