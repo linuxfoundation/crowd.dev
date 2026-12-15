@@ -186,7 +186,11 @@ function staleCacheSql(input: IEnrichmentSourceQueryInput<MemberEnrichmentSource
 
 export async function fetchGovernanceContactsForEnrichment(
   qx: QueryExecutor,
-  { source, limit }: { source: MemberEnrichmentSource; limit: number },
+  {
+    source,
+    refreshAfterSeconds,
+    limit,
+  }: { source: MemberEnrichmentSource; refreshAfterSeconds: number; limit: number },
 ): Promise<IEnrichableMember[]> {
   return qx.select(
     withEnrichmentIdentities(`
@@ -214,6 +218,7 @@ export async function fetchGovernanceContactsForEnrichment(
           SELECT 1 FROM "memberEnrichmentCache" mec
           WHERE mec."memberId" = governance."memberId"
             AND mec.source = $(source)
+            AND mec."updatedAt" > now() - make_interval(secs => $(refreshAfterSeconds))
         )
       LIMIT $(limit)
     `),
@@ -221,6 +226,7 @@ export async function fetchGovernanceContactsForEnrichment(
       platform: PlatformType.COMMITTEES,
       type: MemberIdentityType.EMAIL,
       source,
+      refreshAfterSeconds,
       limit,
     },
   )
