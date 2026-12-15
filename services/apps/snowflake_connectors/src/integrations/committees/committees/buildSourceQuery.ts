@@ -97,12 +97,10 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
       AND s.SOURCE_ID IS NOT NULL
   )
 
-  -- Updated committee memberships since last export
+  -- Fivetran can load a seat long after its LASTMODIFIEDDATE, so the sync time is the cursor.
+  -- The one-day overlap covers a seat stamped before the last export but committed after it.
   ${select}
-    AND (
-      c.LASTMODIFIEDDATE > '${sinceTimestamp}'
-      OR (c._FIVETRAN_DELETED = TRUE AND c._FIVETRAN_SYNCED > '${sinceTimestamp}')
-    )
+    AND c._FIVETRAN_SYNCED > DATEADD(day, -1, '${sinceTimestamp}'::TIMESTAMP_TZ)
   ${dedup}
 
   UNION
