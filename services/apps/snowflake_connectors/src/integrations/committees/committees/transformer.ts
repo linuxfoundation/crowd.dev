@@ -162,6 +162,10 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
   }
 
   private buildTitle(row: Record<string, unknown>): string | null {
+    // A removed seat is exported without its seat title, so a title here would be a fallback one
+    if (row.FIVETRAN_DELETED === true) {
+      return null
+    }
     const title = [row.SEAT_TITLE, row.CONTACT_TITLE, row.PROFILE_TITLE]
       .map((value) => (value as string | null)?.trim())
       .find((value) => value)

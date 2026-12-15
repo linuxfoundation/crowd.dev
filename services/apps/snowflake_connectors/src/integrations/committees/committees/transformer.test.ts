@@ -93,6 +93,7 @@ describe('CommitteesCommitteesTransformer', () => {
       undefined,
     ],
     ['no title when it does not fit the column', { SEAT_TITLE: 'x'.repeat(256) }, undefined],
+    ['no title when the seat is removed', { FIVETRAN_DELETED: true }, undefined],
   ])('uses %s', (_name, overrides, title) => {
     expect(transform(overrides).organizations[0].title).toBe(title)
   })

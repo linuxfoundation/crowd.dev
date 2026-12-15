@@ -34,6 +34,7 @@ const LF_PROFILE_EMAILS = `
   lf_profile_emails AS (
     SELECT LOWER(TRIM(user_email)) AS email, MIN(user_id) AS user_id
     FROM ANALYTICS.BRONZE_FIVETRAN_SALESFORCE.EMAILS
+    WHERE is_active
     GROUP BY 1
     HAVING COUNT(DISTINCT user_id) = 1
   )`
