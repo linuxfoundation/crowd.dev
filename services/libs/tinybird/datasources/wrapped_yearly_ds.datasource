@@ -11,7 +11,7 @@ DESCRIPTION >
     - `organizationCount` is the number of distinct organizations behind those contributions.
     - `commitCount` is the number of authored git commits; `prMergedCount` the number of pull requests merged.
     - `linesAdded` / `linesDeleted` sum git insertions and deletions of authored commits.
-    - `prevActivityCount` / `prevContributorCount` are the same metrics for the previous year.
+    - `prevActivityCount` / `prevContributorCount` / `prevOrganizationCount` are the same metrics for the previous year.
     - `*Rank` is a project's position (1 = highest) for that metric; `totalCount` is how many projects were active (within the collection, for collection rows).
 
 SCHEMA >
@@ -34,6 +34,7 @@ SCHEMA >
     `linesDeleted` UInt64,
     `prevActivityCount` UInt64,
     `prevContributorCount` UInt64,
+    `prevOrganizationCount` UInt64,
     `activityRank` UInt64,
     `contributorRank` UInt64,
     `newContributorRank` UInt64,
