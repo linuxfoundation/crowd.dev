@@ -396,6 +396,18 @@ export function isTitleExcludedFromAffiliation(title: string | undefined): boole
   return !!lowered && BLACKLISTED_MEMBER_TITLES.some((excluded) => lowered.includes(excluded))
 }
 
+const MEMBER_ORGANIZATION_TITLE_MAX_LENGTH = 255
+
+export function titleRejectionReason(title: string | undefined): string | undefined {
+  if (isTitleExcludedFromAffiliation(title)) {
+    return 'Not storing a title that would exclude the organization from affiliation'
+  }
+  if ((title?.length ?? 0) > MEMBER_ORGANIZATION_TITLE_MAX_LENGTH) {
+    return 'Not storing a title that does not fit the column'
+  }
+  return undefined
+}
+
 export function memberOrganizationToRetitle(
   existing: IMemberOrganization[],
   incoming: IOrganizationIdSource,
@@ -491,12 +503,10 @@ async function linkMemberOrganizationsOnce(
       refresh,
     )
     if (result) {
-      const title = isTitleExcludedFromAffiliation(org.title) ? undefined : org.title
-      if (title !== org.title) {
-        log.warn(
-          { memberId, organizationId: result.id, source: org.source },
-          'Not storing a title that would exclude the organization from affiliation',
-        )
+      const titleRejection = titleRejectionReason(org.title)
+      const title = titleRejection ? undefined : org.title
+      if (titleRejection) {
+        log.warn({ memberId, organizationId: result.id, source: org.source }, titleRejection)
       }
       organizations.push({
         id: result.id,

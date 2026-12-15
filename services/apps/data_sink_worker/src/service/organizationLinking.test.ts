@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import { IMemberOrganization } from '@crowd/types'
 
-import { isTitleExcludedFromAffiliation, memberOrganizationToRetitle } from './organizationLinking'
+import {
+  isTitleExcludedFromAffiliation,
+  memberOrganizationToRetitle,
+  titleRejectionReason,
+} from './organizationLinking'
 
 const row = (overrides: Partial<IMemberOrganization> = {}): IMemberOrganization => ({
   id: 'member-organization-1',
@@ -49,5 +53,19 @@ describe('isTitleExcludedFromAffiliation', () => {
 
   it.each(['Chief Technology Officer', 'Chair of the Board', undefined])('keeps %j', (title) => {
     expect(isTitleExcludedFromAffiliation(title)).toBe(false)
+  })
+})
+
+describe('titleRejectionReason', () => {
+  it.each([
+    [
+      'Governing Board Member',
+      'Not storing a title that would exclude the organization from affiliation',
+    ],
+    ['x'.repeat(256), 'Not storing a title that does not fit the column'],
+    ['x'.repeat(255), undefined],
+    [undefined, undefined],
+  ])('for %j', (title, reason) => {
+    expect(titleRejectionReason(title)).toBe(reason)
   })
 })
