@@ -2,6 +2,7 @@ import { DEFAULT_TENANT_ID } from '@crowd/common'
 import {
   changeMemberOrganizationAffiliationOverrides,
   fetchManyOrganizationAffiliationPolicies,
+  updateUnverifiedMemberOrganizationTitle,
 } from '@crowd/data-access-layer'
 import { DbStore } from '@crowd/data-access-layer/src/database'
 import { deleteMemberSegmentAffiliations } from '@crowd/data-access-layer/src/member_segment_affiliations'
@@ -100,6 +101,20 @@ export class OrganizationService extends LoggerBase {
     const qe = dbStoreQx(this.store)
 
     return findMemberOrganizations(qe, memberId, organizationId)
+  }
+
+  public async updateMemberOrganizationTitle(
+    memberId: string,
+    memberOrganizationId: string,
+    source: string,
+    title: string,
+  ): Promise<void> {
+    await updateUnverifiedMemberOrganizationTitle(dbStoreQx(this.store), {
+      id: memberOrganizationId,
+      memberId,
+      source,
+      title,
+    })
   }
 
   public async startFakeOrganizationAnalysisWorkflow(organizationId: string): Promise<void> {

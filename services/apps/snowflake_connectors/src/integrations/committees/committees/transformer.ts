@@ -2,7 +2,9 @@ import { COMMITTEES_GRID, CommitteesActivityType } from '@crowd/integrations'
 import { getServiceChildLogger } from '@crowd/logging'
 import {
   IActivityData,
+  IMemberIdentity,
   IOrganizationIdentity,
+  MemberIdentityType,
   OrganizationIdentityType,
   OrganizationSource,
   PlatformType,
@@ -16,6 +18,11 @@ import {
 } from '../../../core/transformerBase'
 
 const log = getServiceChildLogger('committeesCommitteesTransformer')
+
+const MAX_TITLE_LENGTH = 255
+const TITLE_LETTER_RE = /\p{L}/u
+const LINKEDIN_PROFILE_URL_RE = /^(?:.*[/.\s])?linkedin\.com\/(?:in\/)+([^/?#\s]+)/i
+const LINKEDIN_HANDLE_RE = /^[\p{L}\p{N}%-]{3,}$/u
 
 export class CommitteesCommitteesTransformer extends TransformerBase {
   readonly platform = PlatformType.COMMITTEES
@@ -53,6 +60,10 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
       sourceId,
       lfUsername,
     })
+    const linkedinIdentity = this.buildLinkedinIdentity(row)
+    if (linkedinIdentity) {
+      identities.push(linkedinIdentity)
+    }
 
     const activityTimestamp =
       type === CommitteesActivityType.ADDED_TO_COMMITTEE
@@ -72,7 +83,7 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
       member: {
         displayName,
         identities,
-        organizations: this.buildOrganizations(row),
+        organizations: this.withTitle(this.buildOrganizations(row), row),
       },
       attributes: {
         committeeId: (row.COLLABORATION_NAME__C as string | null) || null,
@@ -97,6 +108,88 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
     }
 
     return { activity, segment: { slug: segmentSlug, sourceId: segmentSourceId } }
+  }
+
+  private buildLinkedinIdentity(row: Record<string, unknown>): IMemberIdentity | null {
+    const raw = cleanIdentityValue(row.LINKEDIN_ID)
+    if (!raw) {
+      return null
+    }
+
+    const urlPath = raw.split(/[?#]/)[0]
+    const handle = cleanIdentityValue(urlPath.match(LINKEDIN_PROFILE_URL_RE)?.[1])
+    if (!handle || !LINKEDIN_HANDLE_RE.test(handle)) {
+      log.warn({ sfid: row.SFID }, 'Skipping LinkedIn value: not a profile URL')
+      return null
+    }
+
+    // The shared-handle count in the source query compares handles as written, so a
+    // percent-encoded handle could pass it next to its decoded spelling
+    if (handle.includes('%')) {
+      log.warn({ sfid: row.SFID }, 'Skipping LinkedIn value: percent-encoded handle')
+      return null
+    }
+
+    // The source query checked its own reading of the handle, so the two readings must agree
+    if (handle.toLowerCase() !== row.LINKEDIN_HANDLE) {
+      log.warn({ sfid: row.SFID }, 'Skipping LinkedIn value: handle differs from the checked one')
+      return null
+    }
+
+    const sharedInLfProfiles = Number(row.LINKEDIN_NAME_COUNT) > 1
+    const verifiedOnOtherMember = row.LINKEDIN_VERIFIED_ON_OTHER_MEMBER === true
+    if (!sharedInLfProfiles && !verifiedOnOtherMember) {
+      return this.linkedinIdentity(handle, true)
+    }
+
+    // The data sink writes the verified flag of the payload onto a handle the matched member
+    // already holds, and it can match the member the query took for another one
+    if (verifiedOnOtherMember || row.LINKEDIN_VERIFIED_ON_THIS_MEMBER === true) {
+      log.warn({ sfid: row.SFID }, 'Skipping LinkedIn value: already verified on a CDP member')
+      return null
+    }
+
+    log.warn({ sfid: row.SFID }, 'LinkedIn handle is held by another person: storing it unverified')
+    return this.linkedinIdentity(handle, false)
+  }
+
+  private linkedinIdentity(handle: string, verified: boolean): IMemberIdentity {
+    return {
+      platform: PlatformType.LINKEDIN,
+      value: handle,
+      type: MemberIdentityType.USERNAME,
+      verified,
+      ...(verified && { verifiedBy: this.platform }),
+    }
+  }
+
+  private buildTitle(row: Record<string, unknown>): string | null {
+    // A removed seat must not change the stored title: its own title is not exported
+    if (row.FIVETRAN_DELETED === true) {
+      return null
+    }
+    const title = [row.SEAT_TITLE, row.CONTACT_TITLE, row.PROFILE_TITLE]
+      .map((value) => cleanIdentityValue(value))
+      .find((value) => value && TITLE_LETTER_RE.test(value))
+    if (!title) {
+      return null
+    }
+    if (title.length > MAX_TITLE_LENGTH) {
+      log.warn({ sfid: row.SFID, length: title.length }, 'Skipping title: too long to store')
+      return null
+    }
+    return title
+  }
+
+  private withTitle(
+    organizations: IActivityData['member']['organizations'],
+    row: Record<string, unknown>,
+  ): IActivityData['member']['organizations'] {
+    const title = this.buildTitle(row)
+    if (!organizations || !title) {
+      return organizations
+    }
+    return organizations.map((organization) => ({ ...organization, title }))
   }
 
   private buildOrganizations(
