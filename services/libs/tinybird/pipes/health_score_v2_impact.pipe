@@ -1,7 +1,9 @@
 DESCRIPTION >
     Impact Score (max 100, package-mediated — the one score meant to depend on packages) =
     ROUND(100 * MAX(packages.impact)) over packages published by this repo, via
-    repos -> packageRepos -> ossPackages_enriched_ds. Per spec this is MAX (not AVG) and joins via
+    repositories_to_repos_ds -> packageRepos -> ossPackages_enriched_ds. `repositories_to_repos_ds`
+    is the shared CDP repo -> packages-db repo mapping, which also matches renamed repos
+    (lfx-cdp-insights-ops#1301). Per spec this is MAX (not AVG) and joins via
     packageRepos/repos (repo's own published packages), NOT packageDownloads (a looser,
     undocumented linkage that caused the same averaging bug in Health Score v2 before it was fixed
     to be repo-derived). NULL when the repo has no linked packages with a known impact value.
@@ -15,13 +17,10 @@ SQL >
         (
             SELECT DISTINCT url FROM repositories FINAL WHERE deletedAt IS NULL AND excluded = false
         ) AS base
-    INNER JOIN
-        repos r
-        ON if(lower(domain(r.url)) IN ('github.com', 'gitlab.com'), lower(r.url), r.url)
-        = if(lower(domain(base.url)) IN ('github.com', 'gitlab.com'), lower(base.url), base.url)
+    INNER JOIN repositories_to_repos_ds m ON m.cdpRepoUrl = base.url
     INNER JOIN
         (SELECT packageId, repoId FROM packageRepos FINAL WHERE isNull (deletedAt)) pr
-        ON pr.repoId = r.id
+        ON pr.repoId = m.repoId
     INNER JOIN ossPackages_enriched_ds pk ON pk.id = pr.packageId
     GROUP BY base.url
 

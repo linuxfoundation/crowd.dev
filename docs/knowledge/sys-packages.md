@@ -84,6 +84,12 @@ Temporal namespace, so the API starts these workflows with a separate client
   advisory and dependency datasources (security); `project_insights_impact_breakdown_copy` uses
   `packageRepos` and `ossPackages_enriched_ds`. `packageRepos` is what ties a package to a
   repository an Insights project tracks.
+- CDP `repositories` and packages-db `repos` are different id spaces, matched by URL. The Impact
+  pipes join through `repositories_to_repos_ds` (daily copy, `repositories_to_repos_copy.pipe`),
+  which matches the declared URL, the renamed URL (`currentUrl`) and other declared names of the
+  same GitHub repo (`githubId`, [ADR-0042](../adr/0042-github-repo-identity-by-database-id.md)),
+  and records which in `matchType`. The lifecycle, development, security and raw inputs pipes
+  still match on the declared URL inline (lfx-cdp-insights-ops#1301).
 - Deletes in `packages`, `repos` and `package_repos` are soft (`deleted_at`), because Tinybird
   never sees a hard delete. Readers filter `deleted_at IS NULL` inline, and deleting a package or
   repo soft-deletes its links too. Only `package_repos` is soft-deleted today

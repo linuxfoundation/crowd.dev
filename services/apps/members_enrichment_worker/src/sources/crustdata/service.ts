@@ -122,9 +122,10 @@ export default class EnrichmentServiceCrustdata extends LoggerBase implements IE
     // Crustdata was already attempted but returned no results.
     const caches = await findMemberEnrichmentCacheForAllSources(input.memberId, true)
 
-    // Skip if Crustdata has already been tried for this member.
+    // Crustdata runs once per member. Governance contacts only reach this point
+    // when isCacheObsoleteSync has found their Crustdata cache missing or past the refresh window.
     const hasCrustdataCache = caches.some((cache) => cache.source === this.source)
-    if (hasCrustdataCache) {
+    if (hasCrustdataCache && !input.isGovernanceContact) {
       this.log.debug(
         { memberId: input.memberId },
         'Skipping Crustdata for previously enriched profile!',
