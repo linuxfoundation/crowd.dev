@@ -29,7 +29,11 @@ import {
 
 import { EnrichmentSourceServiceFactory } from '../factory'
 import { svc } from '../service'
-import { GOVERNANCE_CONTACTS_SHARE, NEW_MEMBERS_SHARE } from '../utils/config'
+import {
+  GOVERNANCE_CONTACTS_REFRESH_AFTER_SECONDS,
+  GOVERNANCE_CONTACTS_SHARE,
+  NEW_MEMBERS_SHARE,
+} from '../utils/config'
 import { getPriorityArray } from './enrichment'
 
 export async function getEnrichableMembers(
@@ -62,6 +66,7 @@ export async function getEnrichableMembers(
   const governanceContacts = shouldEnrichGovernanceContacts
     ? await fetchGovernanceContactsForEnrichment(dbStoreQx(db), {
         source: MemberEnrichmentSource.CRUSTDATA,
+        refreshAfterSeconds: GOVERNANCE_CONTACTS_REFRESH_AFTER_SECONDS,
         limit: Math.round(limit * GOVERNANCE_CONTACTS_SHARE),
       })
     : []
