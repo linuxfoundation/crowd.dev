@@ -54,17 +54,26 @@ INSERT INTO packages (
   ecosystem, namespace, name, purl, description, licenses,
   latest_version, declared_repository_url, homepage,
   first_release_at, latest_release_at, versions_count,
+  republished_by, republished_from_purl,
   ingestion_source, last_synced_at, created_at
 )
 SELECT
-  s.ecosystem,
-  ${NAMESPACE_SPLIT_SQL},
-  ${NAME_SPLIT_SQL},
-  s.purl, s.description, s.licenses,
-  s.latest_version, s.declared_repo_url, s.homepage,
-  s.first_release_at, s.latest_release_at, s.versions_count,
+  r.ecosystem, r.namespace, r.name, r.purl, r.description, r.licenses,
+  r.latest_version, r.declared_repo_url, r.homepage,
+  r.first_release_at, r.latest_release_at, r.versions_count,
+  package_republished_by(r.ecosystem, r.namespace, r.name),
+  package_republished_from_purl(r.ecosystem, r.namespace, r.name),
   'deps_dev', NOW(), NOW()
-FROM staging.osspckgs_packages_raw s
+FROM (
+  SELECT
+    s.ecosystem,
+    ${NAMESPACE_SPLIT_SQL} AS namespace,
+    ${NAME_SPLIT_SQL} AS name,
+    s.purl, s.description, s.licenses,
+    s.latest_version, s.declared_repo_url, s.homepage,
+    s.first_release_at, s.latest_release_at, s.versions_count
+  FROM staging.osspckgs_packages_raw s
+) r
 ON CONFLICT DO NOTHING
 `
 

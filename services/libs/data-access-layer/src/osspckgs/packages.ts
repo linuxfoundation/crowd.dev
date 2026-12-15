@@ -319,12 +319,15 @@ export async function upsertPackage(
         description, homepage, registry_url, declared_repository_url, repository_url,
         licenses, licenses_raw, latest_version, versions_count, latest_release_at,
         dependent_count, dependent_repos_count,
+        republished_by, republished_from_purl,
         ingestion_source, last_synced_at, created_at
       ) VALUES (
         $(purl), $(ecosystem), $(namespace), $(name),
         $(description), $(homepage), $(registryUrl), $(declaredRepositoryUrl), $(repositoryUrl),
         $(licenses)::text[], $(licensesRaw), $(latestVersion), $(versionsCount), $(latestReleaseAt),
         $(dependentPackagesCount), $(dependentReposCount),
+        package_republished_by($(ecosystem), $(namespace), $(name)),
+        package_republished_from_purl($(ecosystem), $(namespace), $(name)),
         $(ingestionSource), NOW(), NOW()
       )
       ON CONFLICT (purl) DO UPDATE SET
@@ -410,11 +413,14 @@ export async function upsertSonatypePopularity(
         purl, ecosystem, namespace, name,
         sonatype_popularity_score, sonatype_rank, sonatype_tier,
         sonatype_snapshot_at, sonatype_updated_at,
+        republished_by, republished_from_purl,
         ingestion_source
       ) VALUES (
         $(purl), $(ecosystem), $(namespace), $(name),
         $(sonatypePopularityScore), $(sonatypeRank), $(sonatypeTier),
         $(sonatypeSnapshotAt), NOW(),
+        package_republished_by($(ecosystem), $(namespace), $(name)),
+        package_republished_from_purl($(ecosystem), $(namespace), $(name)),
         'sonatype'
       )
       ON CONFLICT (ecosystem, COALESCE(namespace, ''), name) DO UPDATE SET
@@ -432,4 +438,43 @@ export async function upsertSonatypePopularity(
     item,
   )
   return { id: row.id as number, inserted: row.inserted as boolean }
+}
+
+// Small batches keep the Sequin slot from falling behind (V1787733800). Bumping
+// last_synced_at (the ossPackages ENGINE_VER) makes Tinybird replace the replicated row.
+export async function backfillRepublishedMavenPackages(
+  qx: QueryExecutor,
+  options: { afterId: number; limit: number; dryRun?: boolean },
+): Promise<{ updated: number; lastId: number | null }> {
+  const batchSql = `
+    SELECT id
+      FROM packages
+     WHERE id > $(afterId)
+       AND ecosystem = 'maven'
+       AND republished_by IS NULL
+       AND package_republished_by(ecosystem, namespace, name) IS NOT NULL
+     ORDER BY id ASC
+     LIMIT $(limit)`
+
+  const row = await qx.selectOne(
+    options.dryRun
+      ? `SELECT COUNT(*)::int AS updated, MAX(id)::text AS last_id FROM (${batchSql}) b`
+      : `
+        WITH batch AS (${batchSql}),
+        upd AS (
+          UPDATE packages p
+             SET republished_by        = package_republished_by(p.ecosystem, p.namespace, p.name),
+                 republished_from_purl = package_republished_from_purl(p.ecosystem, p.namespace, p.name),
+                 last_synced_at        = NOW()
+            FROM batch
+           WHERE p.id = batch.id
+          RETURNING p.id
+        )
+        SELECT COUNT(*)::int AS updated, MAX(id)::text AS last_id FROM upd`,
+    { afterId: options.afterId, limit: options.limit },
+  )
+  return {
+    updated: row.updated as number,
+    lastId: row.last_id === null ? null : Number(row.last_id),
+  }
 }
