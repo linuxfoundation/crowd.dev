@@ -23,6 +23,61 @@ const MAX_TITLE_LENGTH = 255
 const TITLE_LETTER_RE = /\p{L}/u
 const LINKEDIN_PROFILE_URL_RE = /^(?:.*[/.\s])?linkedin\.com\/(?:in\/)+([^/?#\s]+)/i
 const LINKEDIN_HANDLE_RE = /^[\p{L}\p{N}%-]{3,}$/u
+const LINKEDIN_GENERATED_SUFFIX_RE = /-[0-9a-f]{5,}$/i
+const MIN_NAME_PART_LENGTH = 3
+
+interface ILinkedinHandleOwner {
+  firstName: string | null
+  lastName: string | null
+  fullName: string | null
+  email: string
+  lfUsername: string | null
+}
+
+const foldForComparison = (value: string | null): string =>
+  (value ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+
+const comparableText = (value: string | null): string =>
+  foldForComparison(value)
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .replace(/\p{Nd}+$/u, '')
+
+const nameParts = (value: string | null): string[] =>
+  foldForComparison(value)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((part) => part.length >= MIN_NAME_PART_LENGTH)
+
+export function linkedinHandleNamesOwner(handle: string, owner: ILinkedinHandleOwner): boolean {
+  const comparableHandle = comparableText(handle.replace(LINKEDIN_GENERATED_SUFFIX_RE, ''))
+  if (!comparableHandle) {
+    return false
+  }
+
+  const parts = [owner.firstName, owner.lastName, owner.fullName].flatMap(nameParts)
+  if (parts.some((part) => comparableHandle.includes(part))) {
+    return true
+  }
+
+  const firstName = comparableText(owner.firstName)
+  const lastName = comparableText(owner.lastName)
+  if (
+    firstName &&
+    lastName &&
+    (comparableHandle.includes(firstName + lastName) ||
+      comparableHandle.includes(lastName + firstName))
+  ) {
+    return true
+  }
+
+  return [owner.email.split('@')[0], owner.lfUsername]
+    .map(comparableText)
+    .some(
+      (account) =>
+        account.length >= MIN_NAME_PART_LENGTH &&
+        comparableHandle.length >= MIN_NAME_PART_LENGTH &&
+        (comparableHandle.includes(account) || account.includes(comparableHandle)),
+    )
+}
 
 export class CommitteesCommitteesTransformer extends TransformerBase {
   readonly platform = PlatformType.COMMITTEES
@@ -60,7 +115,13 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
       sourceId,
       lfUsername,
     })
-    const linkedinIdentity = this.buildLinkedinIdentity(row)
+    const linkedinIdentity = this.buildLinkedinIdentity(row, {
+      firstName: suFirstName,
+      lastName: suLastName,
+      fullName: suFullName,
+      email,
+      lfUsername,
+    })
     if (linkedinIdentity) {
       identities.push(linkedinIdentity)
     }
@@ -110,7 +171,10 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
     return { activity, segment: { slug: segmentSlug, sourceId: segmentSourceId } }
   }
 
-  private buildLinkedinIdentity(row: Record<string, unknown>): IMemberIdentity | null {
+  private buildLinkedinIdentity(
+    row: Record<string, unknown>,
+    owner: ILinkedinHandleOwner,
+  ): IMemberIdentity | null {
     const raw = cleanIdentityValue(row.LINKEDIN_ID)
     if (!raw) {
       return null
@@ -138,7 +202,8 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
 
     const sharedInLfProfiles = Number(row.LINKEDIN_NAME_COUNT) > 1
     const verifiedOnOtherMember = row.LINKEDIN_VERIFIED_ON_OTHER_MEMBER === true
-    if (!sharedInLfProfiles && !verifiedOnOtherMember) {
+    const namesOwner = linkedinHandleNamesOwner(handle, owner)
+    if (!sharedInLfProfiles && !verifiedOnOtherMember && namesOwner) {
       return this.linkedinIdentity(handle, true)
     }
 
@@ -149,7 +214,10 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
       return null
     }
 
-    log.warn({ sfid: row.SFID }, 'LinkedIn handle is held by another person: storing it unverified')
+    log.warn(
+      { sfid: row.SFID, sharedInLfProfiles, namesOwner },
+      'LinkedIn handle is not proven to belong to this person: storing it unverified',
+    )
     return this.linkedinIdentity(handle, false)
   }
 
