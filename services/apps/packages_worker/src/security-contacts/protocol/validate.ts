@@ -17,9 +17,9 @@ export const SENTINEL_ENDPOINT_BY_TYPE: Record<string, string> = {
 function normalize(text: string): string {
   return text
     .toLowerCase()
-    .replace(/\s*(?:\[at\]|\(at\)| at )\s*/g, '@')
-    .replace(/\s*(?:\[dot\]|\(dot\)| dot )\s*/g, '.')
     .replace(/\s+/g, ' ')
+    .replace(/ ?(?:\[at\]|\(at\)| at ) ?/g, '@')
+    .replace(/ ?(?:\[dot\]|\(dot\)| dot ) ?/g, '.')
 }
 
 function isStringArray(value: unknown): value is string[] {

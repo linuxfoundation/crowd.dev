@@ -28,3 +28,5 @@ export const SOURCES_READING_OTHER_CACHES: Partial<
 }
 
 export const NEW_MEMBERS_SHARE = 0.6
+
+export const GOVERNANCE_CONTACTS_SHARE = 0.5

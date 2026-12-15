@@ -137,7 +137,7 @@ async function squashMemberSources(
   // Only resolve arrays when an apply path can run afterward.
   if (
     arraySources.length > 0 &&
-    (Object.keys(toBeSquashed).length === 1 || args.activityCount > 100)
+    (Object.keys(toBeSquashed).length === 1 || args.activityCount > 100 || args.isGovernanceContact)
   ) {
     existingMemberData = await fetchMemberDataForLLMSquashing(args.memberId)
 
@@ -206,9 +206,18 @@ async function squashMemberSources(
 
   const sourceKeys = Object.keys(toBeSquashed)
 
-  // A single source isn't reliable enough for a full profile update, but some attributes
-  // are still useful for aggregate consumers, where coverage matters more than certainty.
-  if (sourceKeys.length === 1) {
+  const isGovernanceContactWithOnlyCrustdata =
+    args.isGovernanceContact &&
+    sourceKeys.length === 1 &&
+    sourceKeys[0] === MemberEnrichmentSource.CRUSTDATA
+
+  const canUpdateFullProfile =
+    isGovernanceContactWithOnlyCrustdata ||
+    (sourceKeys.length > 1 && (args.activityCount > 100 || args.isGovernanceContact))
+
+  // A single source isn't reliable enough for a full profile update (except Crustdata for governance
+  // contacts), but some attributes are still useful for aggregate consumers.
+  if (sourceKeys.length === 1 && !canUpdateFullProfile) {
     const source = sourceKeys[0]
     const normalized = toBeSquashed[source] as IMemberEnrichmentDataNormalized
 
@@ -244,7 +253,7 @@ async function squashMemberSources(
     }
   }
 
-  if (sourceKeys.length > 1 && args.activityCount > 100) {
+  if (canUpdateFullProfile) {
     if (!existingMemberData) {
       existingMemberData = await fetchMemberDataForLLMSquashing(args.memberId)
     }

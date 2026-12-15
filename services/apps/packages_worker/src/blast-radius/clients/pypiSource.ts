@@ -13,6 +13,7 @@ import {
   MAX_EXTRACTED_BYTES,
   MAX_EXTRACTED_FILES,
   createDownloadLimiter,
+  createWebDownloadLimiter,
 } from './downloadLimits'
 
 // Thrown when no downloadable sdist/wheel exists for this name/version — the reachability
@@ -85,27 +86,18 @@ async function downloadSdist(
 
     let extractedFiles = 0
     let extractedBytes = 0
-    const extract = tar.extract({
+    await tar.extract({
+      input: res.body.pipeThrough(createWebDownloadLimiter('sdist download exceeded size limit')),
       cwd: destDir,
       strip: 1,
       strict: true,
-      onentry: (entry) => {
+      onEntry: (entry) => {
         extractedFiles++
-        extractedBytes += entry.size ?? 0
+        extractedBytes += entry.size
         if (extractedFiles > MAX_EXTRACTED_FILES || extractedBytes > MAX_EXTRACTED_BYTES) {
-          extract.abort(new Error('sdist exceeded size/file limits'))
+          throw new Error('sdist exceeded size/file limits')
         }
       },
-    })
-
-    await new Promise<void>((resolve, reject) => {
-      Readable.fromWeb(res.body as unknown as NodeWebReadableStream<Uint8Array>)
-        .on('error', reject)
-        .pipe(createDownloadLimiter('sdist download exceeded size limit'))
-        .on('error', reject)
-        .pipe(extract as unknown as NodeJS.WritableStream)
-        .on('finish', resolve)
-        .on('error', reject)
     })
   } finally {
     clearTimeout(timeoutHandle)

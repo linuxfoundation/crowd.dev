@@ -154,7 +154,7 @@ export default class EnrichmentServiceCrustdata extends LoggerBase implements IE
     const hasWorkEmail = this.getWorkEmails(input).length > 0
 
     return (
-      input.activityCount > this.enrichMembersWithActivityMoreThan &&
+      (input.isGovernanceContact || input.activityCount > this.enrichMembersWithActivityMoreThan) &&
       (hasEnrichableLinkedinInCache || hasVerifiedLinkedin || hasWorkEmail)
     )
   }

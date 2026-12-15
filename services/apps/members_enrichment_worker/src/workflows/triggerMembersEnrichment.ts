@@ -8,6 +8,7 @@ import {
 import { IEnrichableMember, MemberEnrichmentSource } from '@crowd/types'
 
 import * as activities from '../activities'
+import { ITriggerMembersEnrichmentArgs } from '../types'
 import { chunkArray } from '../utils/common'
 import { enrichMember } from './enrichMember'
 
@@ -15,7 +16,9 @@ const { getEnrichableMembers, getMaxConcurrentRequests } = proxyActivities<typeo
   startToCloseTimeout: '15 minutes',
 })
 
-export async function triggerMembersEnrichment(): Promise<void> {
+export async function triggerMembersEnrichment(
+  args: ITriggerMembersEnrichmentArgs = {},
+): Promise<void> {
   const QUERY_FOR_ENRICHABLE_MEMBERS_PER_RUN = 500
   const sources = [
     MemberEnrichmentSource.PROGAI,
@@ -24,7 +27,11 @@ export async function triggerMembersEnrichment(): Promise<void> {
     MemberEnrichmentSource.CRUSTDATA,
   ]
 
-  const members = await getEnrichableMembers(QUERY_FOR_ENRICHABLE_MEMBERS_PER_RUN, sources)
+  const members = await getEnrichableMembers(
+    QUERY_FOR_ENRICHABLE_MEMBERS_PER_RUN,
+    sources,
+    args.enrichGovernanceContacts ?? false,
+  )
 
   if (members.length === 0) {
     return

@@ -29,6 +29,7 @@ export interface IEnrichmentSourceInput {
   location?: string
   displayName?: string
   activityCount?: number
+  isGovernanceContact?: boolean
 }
 
 export type IMemberEnrichmentData =
@@ -114,10 +115,15 @@ export type IMemberEnrichmentAttributeSettings = {
   }
 }
 
+export interface ITriggerMembersEnrichmentArgs {
+  enrichGovernanceContacts?: boolean
+}
+
 export interface IProcessMemberSourcesArgs {
   memberId: string
   activityCount: number
   sources: MemberEnrichmentSource[]
+  isGovernanceContact?: boolean
 }
 
 export interface ISquashedMemberSources {

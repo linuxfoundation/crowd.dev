@@ -8,6 +8,7 @@ import {
   resolveInstallations,
 } from '../enricher/githubAppAuth'
 import { InstallationPool } from '../enricher/installationPool'
+import { MAX_TEXT_BYTES, readBodyCapped } from './extractors/http'
 import { GithubGetResult } from './types'
 
 const log = getServiceChildLogger('security-contacts:github-token')
@@ -135,11 +136,13 @@ export async function githubApiGet(
     ? new Set([...ABSENT_STATUSES, ...opts.extraOkStatuses])
     : ABSENT_STATUSES
   const url = `${GITHUB_API}${path}`
+  const readBody = (res: Response): Promise<string> =>
+    opts.raw ? readBodyCapped(res, MAX_TEXT_BYTES) : res.text()
   const resolved = await ensurePool()
 
   if (!resolved) {
     const res = await fetchOnce(url, timeoutMs, { Accept: accept })
-    if (res.status === 200) return { status: 200, text: await res.text() }
+    if (res.status === 200) return { status: 200, text: await readBody(res) }
     if (okStatuses.has(res.status)) return { status: res.status, text: null }
     throw new Error(`githubApiGet ${path} failed: HTTP ${res.status}`)
   }
@@ -175,7 +178,7 @@ export async function githubApiGet(
         resetIso(res.headers.get('x-ratelimit-reset')),
       )
       return res.status === 200
-        ? { status: 200, text: await res.text() }
+        ? { status: 200, text: await readBody(res) }
         : { status: res.status, text: null }
     }
 

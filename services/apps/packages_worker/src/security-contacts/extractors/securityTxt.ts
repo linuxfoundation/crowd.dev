@@ -6,7 +6,7 @@ const SOURCE = 'security.txt'
 // Platform hosts serve their own security.txt, not the project's — never attribute it to a repo.
 const PLATFORM_HOSTS = new Set(['github.com', 'www.github.com', 'gitlab.com', 'bitbucket.org'])
 
-const FIELD_RE = /^([A-Za-z-]+):\s*(.+?)\s*$/
+const FIELD_NAME_RE = /^[A-Za-z-]+$/
 
 // target.homepage is externally-sourced. Requiring https already blocks the classic SSRF target
 // (cloud-metadata IMDS is http-only); we also reject obvious loopback/localhost.
@@ -36,10 +36,12 @@ export function parseSecurityTxt(
   for (const rawLine of text.split('\n')) {
     const line = rawLine.trim()
     if (!line || line.startsWith('#')) continue
-    const m = FIELD_RE.exec(line)
-    if (!m) continue
-    const field = m[1].toLowerCase()
-    const value = m[2].trim()
+    const colon = line.indexOf(':')
+    if (colon < 1) continue
+    const name = line.slice(0, colon)
+    const value = line.slice(colon + 1).trim()
+    if (!FIELD_NAME_RE.test(name) || !value) continue
+    const field = name.toLowerCase()
 
     if (field === 'contact') {
       sawField = true
