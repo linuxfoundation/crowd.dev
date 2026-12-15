@@ -520,6 +520,25 @@ export async function updateMemberOrganization(
   return qx.selectOneOrNone(query, params)
 }
 
+export async function updateUnverifiedMemberOrganizationTitle(
+  qx: QueryExecutor,
+  memberOrganization: { id: string; memberId: string; source: string; title: string },
+): Promise<void> {
+  await qx.result(
+    `
+    UPDATE "memberOrganizations"
+    SET "title" = $(title), "updatedAt" = now()
+    WHERE "id" = $(id)
+      AND "memberId" = $(memberId)
+      AND "source" = $(source)
+      AND "verified" = false
+      AND "deletedAt" IS NULL
+      AND "title" IS DISTINCT FROM $(title)
+    `,
+    memberOrganization,
+  )
+}
+
 type DeleteMemberOrganizationsOptions = {
   ids?: string[]
   softDelete?: boolean
