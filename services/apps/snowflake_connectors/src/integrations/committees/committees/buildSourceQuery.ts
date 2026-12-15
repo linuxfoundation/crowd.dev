@@ -1,6 +1,7 @@
 import { IS_PROD_ENV } from '@crowd/common'
 
 import { personalEmailCondition } from '../../../core/personalEmail'
+import { PLACEHOLDER_IDENTITY_VALUES } from '../../../core/transformerBase'
 
 // Main: FIVETRAN_INGEST.SFDC_CONNECTOR_PROD_PLATFORM.COMMUNITY__C
 // Joins:
@@ -68,6 +69,10 @@ const CDP_LINKEDIN_OWNER_EMAILS = `
     WHERE mi.type = 'email' AND mi.verified
   )`
 
+const PLACEHOLDER_TITLES_SQL = [...PLACEHOLDER_IDENTITY_VALUES]
+  .map((value) => `'${value}'`)
+  .join(', ')
+
 // One title per person and account, so every seat row of that pair carries the same title
 // whatever the order the rows are exported and processed in
 const SEAT_TITLES = `
@@ -79,6 +84,7 @@ const SEAT_TITLES = `
     FROM FIVETRAN_INGEST.SFDC_CONNECTOR_PROD_PLATFORM.COMMUNITY__C
     WHERE NOT _FIVETRAN_DELETED
       AND NULLIF(TRIM(TITLE), '') IS NOT NULL
+      AND LOWER(TRIM(TITLE)) NOT IN (${PLACEHOLDER_TITLES_SQL})
     QUALIFY ROW_NUMBER() OVER (
       PARTITION BY LOWER(TRIM(CONTACTEMAIL__C)), ACCOUNT__C
       ORDER BY LASTMODIFIEDDATE DESC, SFID DESC

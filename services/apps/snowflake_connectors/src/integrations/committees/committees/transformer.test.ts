@@ -94,6 +94,21 @@ describe('CommitteesCommitteesTransformer', () => {
     ],
     ['no title when it does not fit the column', { SEAT_TITLE: 'x'.repeat(256) }, undefined],
     ['no title when the seat is removed', { FIVETRAN_DELETED: true }, undefined],
+    [
+      'the contact title when the seat title is a placeholder',
+      { SEAT_TITLE: ' - ' },
+      'VP Engineering',
+    ],
+    [
+      'the profile job title when the others have no letters',
+      { SEAT_TITLE: 'N/A', CONTACT_TITLE: '...' },
+      'Engineer',
+    ],
+    [
+      'no title when every source is a placeholder',
+      { SEAT_TITLE: '-', CONTACT_TITLE: 'none', PROFILE_TITLE: '123' },
+      undefined,
+    ],
   ])('uses %s', (_name, overrides, title) => {
     expect(transform(overrides).organizations[0].title).toBe(title)
   })

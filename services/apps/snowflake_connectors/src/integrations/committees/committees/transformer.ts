@@ -20,6 +20,7 @@ import {
 const log = getServiceChildLogger('committeesCommitteesTransformer')
 
 const MAX_TITLE_LENGTH = 255
+const TITLE_LETTER_RE = /\p{L}/u
 const LINKEDIN_PROFILE_URL_RE = /^(?:.*[/.\s])?linkedin\.com\/(?:in\/)+([^/?#\s]+)/i
 const LINKEDIN_HANDLE_RE = /^[\p{L}\p{N}%-]{3,}$/u
 
@@ -168,8 +169,8 @@ export class CommitteesCommitteesTransformer extends TransformerBase {
       return null
     }
     const title = [row.SEAT_TITLE, row.CONTACT_TITLE, row.PROFILE_TITLE]
-      .map((value) => (value as string | null)?.trim())
-      .find((value) => value)
+      .map((value) => cleanIdentityValue(value))
+      .find((value) => value && TITLE_LETTER_RE.test(value))
     if (!title) {
       return null
     }
