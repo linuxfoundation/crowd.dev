@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { MemberIdentityType, PlatformType } from '@crowd/types'
 
-import { CommitteesCommitteesTransformer } from './transformer'
+import { CommitteesCommitteesTransformer, linkedinHandleNamesOwner } from './transformer'
 
 vi.mock('@crowd/integrations', () => ({
   CommitteesActivityType: {
@@ -137,6 +137,24 @@ describe('CommitteesCommitteesTransformer', () => {
     ])
   })
 
+  it('stores a handle that does not name the person unverified', () => {
+    expect(
+      linkedinIdentities(
+        transform({
+          LINKEDIN_ID: 'https://linkedin.com/in/rocketfan',
+          LINKEDIN_HANDLE: 'rocketfan',
+        }),
+      ),
+    ).toEqual([
+      {
+        platform: PlatformType.LINKEDIN,
+        value: 'rocketfan',
+        type: MemberIdentityType.USERNAME,
+        verified: false,
+      },
+    ])
+  })
+
   it.each([
     ['another CDP member holds it verified', { LINKEDIN_VERIFIED_ON_OTHER_MEMBER: true }],
     [
@@ -146,6 +164,14 @@ describe('CommitteesCommitteesTransformer', () => {
     [
       'it is shared and the member holds it verified',
       { LINKEDIN_NAME_COUNT: 2, LINKEDIN_VERIFIED_ON_THIS_MEMBER: true },
+    ],
+    [
+      'it does not name the person and the member holds it verified',
+      {
+        LINKEDIN_ID: 'https://linkedin.com/in/rocketfan',
+        LINKEDIN_HANDLE: 'rocketfan',
+        LINKEDIN_VERIFIED_ON_THIS_MEMBER: true,
+      },
     ],
   ])('adds no LinkedIn identity when %s', (_case, overrides) => {
     expect(linkedinIdentities(transform(overrides))).toEqual([])
@@ -188,5 +214,40 @@ describe('CommitteesCommitteesTransformer', () => {
         transform({ LINKEDIN_ID: value, LINKEDIN_HANDLE: checkedHandle, LINKEDIN_NAME_COUNT: 1 }),
       ),
     ).toEqual([])
+  })
+})
+
+describe('linkedinHandleNamesOwner', () => {
+  const owner = {
+    firstName: 'José',
+    lastName: 'García',
+    fullName: 'José García',
+    email: 'jgm@acme.io',
+    lfUsername: 'pepe-dev',
+  }
+
+  it.each([
+    ['the last name without accents', 'jgarcia'],
+    ['a name part before the suffix LinkedIn adds', 'jose-3b4a5c6d'],
+    ['the full name in the other order', 'garciajose'],
+    ['the email name', 'jgm'],
+    ['the LF username with digits added', 'pepedev42'],
+  ])('accepts a handle with %s', (_case, handle) => {
+    expect(linkedinHandleNamesOwner(handle, owner)).toBe(true)
+  })
+
+  it.each([
+    ['an unrelated word', 'rocketfan'],
+    ['digits only', '12345678'],
+    ['another name before a generated suffix', 'john-roe-1a2b3c4d'],
+  ])('rejects a handle with %s', (_case, handle) => {
+    expect(linkedinHandleNamesOwner(handle, owner)).toBe(false)
+  })
+
+  it('accepts two short name parts only when they appear together', () => {
+    const shortNamed = { ...owner, firstName: 'Li', lastName: 'Wu', fullName: 'Li Wu' }
+
+    expect(linkedinHandleNamesOwner('liwu-88', shortNamed)).toBe(true)
+    expect(linkedinHandleNamesOwner('oliver-wu', shortNamed)).toBe(false)
   })
 })
