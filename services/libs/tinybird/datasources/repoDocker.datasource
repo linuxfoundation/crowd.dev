@@ -1,0 +1,24 @@
+DESCRIPTION >
+    - `repoDocker` maps Docker Hub images to their source repositories, with pull and star counts.
+    - Replicated from Postgres packages-db (`repo_docker`) — written by the packages_worker Docker Hub sync; rows are never deleted.
+    - One row per image; `imageName` is unique and is the sorting key.
+    - `id` is the internal primary key in packages-db.
+    - `repoId` links to the repos row the image was published from; NULL when the image is not yet linked to a repo. It can change (the upsert fills it when NULL, and repo merges re-point it), so it is not part of the key.
+    - `imageName` is the Docker Hub image name (e.g. `library/nginx`, `bitnami/redis`).
+    - `pulls` is the lifetime Docker Hub pull count (NULL if not fetched).
+    - `stars` is the Docker Hub star count (NULL if not fetched).
+    - `lastSyncedAt` is when the row was last fetched or touched — serves as the updatedAt watermark for sync and as the version column.
+    - `createdAt` is the row-insert timestamp — set once on first insert, never updated.
+
+SCHEMA >
+    `id` UInt64 `json:$.record.id`,
+    `repoId` Nullable(UInt64) `json:$.record.repo_id`,
+    `imageName` String `json:$.record.image_name`,
+    `pulls` Nullable(Int64) `json:$.record.pulls`,
+    `stars` Nullable(Int32) `json:$.record.stars`,
+    `lastSyncedAt` DateTime64(3) `json:$.record.last_synced_at`,
+    `createdAt` DateTime64(3) `json:$.record.created_at`
+
+ENGINE ReplacingMergeTree
+ENGINE_SORTING_KEY imageName
+ENGINE_VER lastSyncedAt
