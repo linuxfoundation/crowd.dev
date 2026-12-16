@@ -46,6 +46,16 @@ describe('countPackages', () => {
     expect(counts).toEqual({ purls: 2, downloadsCount: 7 })
   })
 
+  it('adds the downloads of every row of a package', async () => {
+    const counts = await count('versions', {
+      packageId: ['a', 'a', 'b', 'b', 'b'],
+      lfxPurl: ['pkg:npm/a', 'pkg:npm/a', null, null, null],
+      lfxRepoDocker: [null, null, 'acme/b', 'acme/b', 'acme/b'],
+      downloadsCount: [1, 1, 1, 2, 2],
+    })
+    expect(counts).toEqual({ purls: 2, downloadsCount: 7 })
+  })
+
   it('has no download sum for downloaders', async () => {
     const counts = await count('downloaders', {
       packageId: ['a'],
@@ -66,6 +76,16 @@ describe('countPackages', () => {
       'The file has more than one Scarf package for 1 purls, ' +
         'for example pkg:docker/acme/app: a and b',
     )
+  })
+
+  it('rejects a purl shared by two packages in neighbouring rows', async () => {
+    await expect(
+      count('downloaders', {
+        packageId: ['a', 'a', 'b'],
+        lfxPurl: ['pkg:npm/a', 'pkg:npm/a', 'pkg:npm/a'],
+        lfxRepoDocker: [null, null, null],
+      }),
+    ).rejects.toThrow('more than one Scarf package for 1 purls, for example pkg:npm/a: a and b')
   })
 
   it.each([

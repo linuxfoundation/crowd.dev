@@ -1,6 +1,6 @@
 import { LfxTable } from './types'
 
-const PACKAGE_COLUMNS = ['packageId', 'lfxPurl', 'lfxRepoDocker']
+export const PACKAGE_COLUMNS = ['packageId', 'lfxPurl', 'lfxRepoDocker']
 
 export interface TableTarget {
   // Receives the file. For the package tables, materialized views fill datasource from it.

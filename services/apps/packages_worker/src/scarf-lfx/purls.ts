@@ -1,6 +1,6 @@
 import { VerificationError } from './errors'
 import { ObjectStore, parseS3Uri } from './s3'
-import { TABLE_TARGETS } from './tables'
+import { PACKAGE_COLUMNS, TABLE_TARGETS } from './tables'
 import { LedgerRun } from './types'
 
 const PURL_RE = /^pkg:[^/]+\/./
@@ -20,14 +20,17 @@ export interface PackageCounts {
 export async function countPackages(store: ObjectStore, run: LedgerRun): Promise<PackageCounts> {
   const { bucket, prefix: key } = parseS3Uri(run.dataUri)
   const { hasDownloadsCount } = TABLE_TARGETS[run.table]
-  const columns = ['packageId', 'lfxPurl', 'lfxRepoDocker']
-  if (hasDownloadsCount) columns.push('downloadsCount')
+  const columns = hasDownloadsCount ? [...PACKAGE_COLUMNS, 'downloadsCount'] : PACKAGE_COLUMNS
 
   const packageByPurl = new Map<string, string>()
   const sharedPurls = new Map<string, string>()
   let downloadsCount = 0
   for await (const batch of store.readParquetColumns(bucket, key, columns)) {
     for (let i = 0; i < batch.packageId.length; i++) {
+      if (hasDownloadsCount) downloadsCount += Number(batch.downloadsCount[i])
+      // The export sorts by package and repeated values are one object from the dictionary, so
+      // this skips almost all of the up to 123 million rows of a downloaders file.
+      if (i > 0 && PACKAGE_COLUMNS.every((c) => batch[c][i] === batch[c][i - 1])) continue
       const packageId = String(batch.packageId[i])
       const purl = purlOf(toText(batch.lfxPurl[i]), toText(batch.lfxRepoDocker[i]))
       const known = packageByPurl.get(purl)
@@ -39,7 +42,6 @@ export async function countPackages(store: ObjectStore, run: LedgerRun): Promise
       } else if (known !== packageId) {
         sharedPurls.set(purl, `${known} and ${packageId}`)
       }
-      if (hasDownloadsCount) downloadsCount += Number(batch.downloadsCount[i])
     }
   }
 
