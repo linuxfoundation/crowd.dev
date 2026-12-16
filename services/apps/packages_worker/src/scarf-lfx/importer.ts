@@ -84,6 +84,29 @@ async function checkRequiredColumns(
   }
 }
 
+const MS_PER_DAY = 86_400_000
+
+// Parquet DATE values come back as days since 1970-01-01.
+function dayOf(value: unknown): string {
+  if (typeof value === 'number' || typeof value === 'bigint') {
+    const date = new Date(Number(value) * MS_PER_DAY)
+    return Number.isNaN(date.getTime()) ? String(value) : date.toISOString().slice(0, 10)
+  }
+  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  return String(value).slice(0, 10)
+}
+
+// The replace condition keeps only rows of run.day, so rows of another day would be dropped.
+async function checkDay(store: ObjectStore, run: LedgerRun): Promise<void> {
+  const { bucket, prefix: key } = parseS3Uri(run.dataUri)
+  for await (const columns of store.readParquetColumns(bucket, key, ['date'])) {
+    const other = columns.date.find((value) => value !== null && dayOf(value) !== run.day)
+    if (other !== undefined) {
+      throw new VerificationError(`Parquet file has rows of ${dayOf(other)}, not of ${run.day}`)
+    }
+  }
+}
+
 // Runs before the replace, so a file that fails here never touches the loaded day.
 export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promise<void> {
   const { bucket, prefix: key } = parseS3Uri(run.dataUri)
@@ -94,6 +117,7 @@ export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promi
   }
   expectEqual('Parquet row count', parquet.rows, run.rows, 'the file')
   await checkRequiredColumns(store, run, parquet.nullCounts)
+  if (TABLE_TARGETS[run.table].mode === 'replace') await checkDay(store, run)
 
   if (!TABLE_TARGETS[run.table].hasPackages) return
   const counts = await countPackages(store, run)

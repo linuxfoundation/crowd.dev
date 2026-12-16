@@ -47,6 +47,11 @@ const PARQUET_DATA: ParquetColumns = {
   downloadsCount: [10, 9, 8, 2],
 }
 
+// Parquet DATE values, as days since 1970-01-01.
+function dateValues(day: string, rows = 4): number[] {
+  return Array(rows).fill(Date.parse(`${day}T00:00:00Z`) / 86_400_000)
+}
+
 async function cleanupFixtures(qx: QueryExecutor): Promise<void> {
   await qx.result(`DELETE FROM scarf_lfx_import_ledger WHERE day >= $(from)`, {
     from: FIXTURE_FROM_DAY,
@@ -114,7 +119,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
         ...Object.fromEntries(TABLE_TARGETS[table].columns.map((column) => [column, 0])),
         ...parquet.nullCounts,
       },
-      data: parquet.data ?? PARQUET_DATA,
+      data: { date: dateValues(day), ...(parquet.data ?? PARQUET_DATA) },
     })
     tinybird = fakeTinybird(matching(run))
     return (await claimRun(qx, { table, day, exportId })) as LedgerRun
@@ -362,6 +367,18 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
   })
 
   it.each([
+    ['another day', dateValues('2099-12-09'), '2099-12-09'],
+    ['two days', [...dateValues('2099-12-10', 3), ...dateValues('2099-12-11', 1)], '2099-12-11'],
+  ])('fails before calling Tinybird when the file has rows of %s', async (_, date, other) => {
+    const run = await seedRun('totals', '2099-12-10', {}, { data: { ...PARQUET_DATA, date } })
+
+    await expect(importAndVerify(run)).rejects.toThrow(
+      new VerificationError(`Parquet file has rows of ${other}, not of 2099-12-10`),
+    )
+    expect(tinybird.imports).toEqual([])
+  })
+
+  it.each([
     ['the footer counts empty values', { nullCounts: { date: 1 } }],
     [
       'the footer has no count and the column has empty values',
@@ -381,7 +398,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       'totals',
       '2099-12-10',
       {},
-      { nullCounts: { date: null, lfxPurl: 2 }, data: { ...PARQUET_DATA, date: [1, 1, 1, 1] } },
+      { nullCounts: { date: null, lfxPurl: 2 } },
     )
 
     await importAndVerify(run)
