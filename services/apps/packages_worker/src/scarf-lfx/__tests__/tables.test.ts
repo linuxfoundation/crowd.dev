@@ -3,8 +3,10 @@ import { resolve } from 'path'
 
 import { describe, expect, it } from 'vitest'
 
+import { MAX_JOBS_PER_IMPORT } from '../retryPolicy'
 import {
   LANDING_TTL_DAYS,
+  TABLE_TARGETS,
   REEXPORT_WINDOW_DAYS,
   cascadeSql,
   replaceCondition,
@@ -53,6 +55,18 @@ describe('cascadeSql', () => {
     )
     expect(cascadeSql('totals', '2026-12-10')).toBeUndefined()
   })
+})
+
+describe('jobs per import', () => {
+  it.each(Object.keys(TABLE_TARGETS) as (keyof typeof TABLE_TARGETS)[])(
+    'fits the jobs of %s into one import attempt',
+    (table) => {
+      const { datasource, cascadeDatasource } = TABLE_TARGETS[table]
+      expect([datasource, cascadeDatasource].filter(Boolean).length).toBeLessThanOrEqual(
+        MAX_JOBS_PER_IMPORT,
+      )
+    },
+  )
 })
 
 describe('landing TTL', () => {

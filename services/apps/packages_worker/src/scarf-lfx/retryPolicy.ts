@@ -1,7 +1,9 @@
-// One attempt of scarfLfxImportToTinybird can wait for earlier jobs and its send time, then for its
-// own jobs, each up to SCARF_LFX_JOB_TIMEOUT_SEC. The 10 minutes left are for the last requests.
-export const IMPORT_ACTIVITY_TIMEOUT_SEC = 4 * 60 * 60
-export const MAX_JOB_TIMEOUT_SEC = (IMPORT_ACTIVITY_TIMEOUT_SEC - 10 * 60) / 2
+// Each job of one scarfLfxImportToTinybird attempt waits for earlier jobs and its send time, then
+// for itself, up to SCARF_LFX_JOB_TIMEOUT_SEC each. The 10 minutes left are for the last requests.
+export const MAX_JOBS_PER_IMPORT = 2
+export const IMPORT_ACTIVITY_TIMEOUT_SEC = 8 * 60 * 60
+export const MAX_JOB_TIMEOUT_SEC =
+  (IMPORT_ACTIVITY_TIMEOUT_SEC - 10 * 60) / (2 * MAX_JOBS_PER_IMPORT)
 
 // The local activities, among them scarfLfxFinishImport with its two Tinybird count queries of up to
 // SCARF_LFX_VERIFY_TIMEOUT_SEC each. The 2 minutes left are for the ledger update.

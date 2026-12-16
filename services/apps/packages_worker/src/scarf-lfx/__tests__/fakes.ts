@@ -1,4 +1,5 @@
 import {
+  TINYBIRD_JOB_LIST_LIMIT,
   TinybirdJob,
   TinybirdJobError,
   TinybirdJobResponse,
@@ -82,7 +83,7 @@ export interface FakeTinybird extends TinybirdApi, TinybirdQueryApi {
   listed: { status?: TinybirdJobStatus; createdAfter?: Date }[]
   job: TinybirdJob
   earlierJobs: Record<string, TinybirdJobStatus[]>
-  // What GET /v0/jobs returns, filtered by status.
+  // What GET /v0/jobs returns, filtered by status and capped like Tinybird.
   workspaceJobs: TinybirdJob[]
   // Thrown by the next request that would start a job.
   requestError: unknown
@@ -124,7 +125,9 @@ export function fakeTinybird(answer: (sql: string) => Record<string, unknown>[])
     },
     async listJobs(filters) {
       fake.listed.push(filters)
-      return fake.workspaceJobs.filter((job) => !filters.status || job.status === filters.status)
+      return fake.workspaceJobs
+        .filter((job) => !filters.status || job.status === filters.status)
+        .slice(0, TINYBIRD_JOB_LIST_LIMIT)
     },
     async importDatasourceFromUrl(name, url, options, withRetry) {
       fake.imports.push({ name, url, options, withRetry })

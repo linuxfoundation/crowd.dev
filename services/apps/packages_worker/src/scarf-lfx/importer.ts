@@ -1,5 +1,11 @@
 import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
-import { TinybirdClient, TinybirdJob, TinybirdJobError, TinybirdJobStatus } from '@crowd/database'
+import {
+  TINYBIRD_JOB_LIST_LIMIT,
+  TinybirdClient,
+  TinybirdJob,
+  TinybirdJobError,
+  TinybirdJobStatus,
+} from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 
 import { CountMismatchError, LostClaimError, VerificationError } from './errors'
@@ -194,10 +200,11 @@ function sleep(ms: number): Promise<void> {
 async function hasUnrecordedJob(deps: ImportDeps, request: JobRow): Promise<boolean> {
   if (request.ageMs < deps.requestTimeoutMs + REQUEST_GRACE_MS) return true
   const createdAfter = new Date(request.startedAt.getTime() - CLOCK_SKEW_MS)
-  const jobs = await Promise.all(
+  const lists = await Promise.all(
     ACTIVE_JOB_STATUSES.map((status) => deps.tinybird.listJobs({ status, createdAfter })),
   )
-  const ids = jobs
+  if (lists.some((jobs) => jobs.length >= TINYBIRD_JOB_LIST_LIMIT)) return true
+  const ids = lists
     .flat()
     .filter((job) => job.datasource?.name === request.datasource)
     .map((job) => job.id)
@@ -257,11 +264,6 @@ function wasRejected(err: unknown): boolean {
   return typeof status === 'number' && status < 500
 }
 
-interface Deadlines {
-  earlierJobs: number
-  ownJobs: number
-}
-
 type SendJob = () => Promise<{ id: string; job_id?: string }>
 
 // Sends one request in the slot reserveJobRequest gave it. Its row stays open when the answer is
@@ -272,14 +274,14 @@ async function startJob(
   datasource: string,
   send: SendJob,
   shouldStop: () => boolean,
-  deadlines: Deadlines,
 ): Promise<{ rowId: string; jobId: string }> {
+  const deadline = Date.now() + deps.jobTimeoutSec * 1000
   let request = null
   while (!request) {
-    await waitForEarlierJobs(deps, run, shouldStop, deadlines.earlierJobs)
+    await waitForEarlierJobs(deps, run, shouldStop, deadline)
     request = await reserveJobRequest(deps.qx, run, datasource, deps.startIntervalMs)
   }
-  if (Date.now() + request.waitMs > deadlines.earlierJobs) {
+  if (Date.now() + request.waitMs > deadline) {
     await markJobEnded(deps.qx, request.id)
     throw new Error(`No free Tinybird job slot for ${run.table} ${run.day} before the deadline`)
   }
@@ -315,14 +317,13 @@ async function runJob(
   datasource: string,
   send: SendJob,
   shouldStop: () => boolean,
-  deadlines: Deadlines,
 ): Promise<{ jobId: string; job: TinybirdJob }> {
-  const { rowId, jobId } = await startJob(deps, run, datasource, send, shouldStop, deadlines)
+  const { rowId, jobId } = await startJob(deps, run, datasource, send, shouldStop)
   try {
     const job = await deps.tinybird.waitForJobCompletion(
       jobId,
       deps.jobPollMs,
-      Math.max(0, Math.min(deps.jobTimeoutSec * 1000, deadlines.ownJobs - Date.now())),
+      deps.jobTimeoutSec * 1000,
       shouldStop,
     )
     await markJobEnded(deps.qx, rowId)
@@ -340,7 +341,6 @@ async function clearDay(
   deps: ImportDeps,
   run: LedgerRun,
   shouldStop: () => boolean,
-  deadlines: Deadlines,
 ): Promise<string | null> {
   const target = TABLE_TARGETS[run.table]
   const condition = replaceCondition(run.table, run.day)
@@ -349,7 +349,7 @@ async function clearDay(
   for (const datasource of [target.datasource, target.cascadeDatasource]) {
     if (!datasource) continue
     const send = () => deps.tinybird.deleteDatasource(datasource, condition, false)
-    lastJobId = (await runJob(deps, run, datasource, send, shouldStop, deadlines)).jobId
+    lastJobId = (await runJob(deps, run, datasource, send, shouldStop)).jobId
   }
   return lastJobId
 }
@@ -366,13 +366,8 @@ export async function importToTinybird(
     throw new LostClaimError(run)
   }
 
-  const started = Date.now()
-  const deadlines = {
-    earlierJobs: started + deps.jobTimeoutSec * 1000,
-    ownJobs: started + 2 * deps.jobTimeoutSec * 1000,
-  }
   if (run.rows === 0) {
-    const jobId = await clearDay(deps, run, shouldStop, deadlines)
+    const jobId = await clearDay(deps, run, shouldStop)
     return { datasource: target.datasource, jobId, quarantineRows: 0, invalidLines: 0 }
   }
 
@@ -388,14 +383,7 @@ export async function importToTinybird(
       },
       false,
     )
-  const { jobId, job } = await runJob(
-    deps,
-    run,
-    target.importDatasource,
-    send,
-    shouldStop,
-    deadlines,
-  )
+  const { jobId, job } = await runJob(deps, run, target.importDatasource, send, shouldStop)
   return {
     datasource: target.datasource,
     jobId,

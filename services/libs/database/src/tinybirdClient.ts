@@ -64,6 +64,9 @@ export type TinybirdJob = {
   datasource?: { id: string; name: string }
 }
 
+// GET /v0/jobs returns at most this many jobs and has no datasource filter.
+export const TINYBIRD_JOB_LIST_LIMIT = 100
+
 export class TinybirdJobError extends Error {
   constructor(
     message: string,
@@ -147,7 +150,7 @@ export class TinybirdClient {
   }
 
   /**
-   * List the jobs of the last 48 hours, at most 100, see:
+   * List the jobs of the last 48 hours, at most TINYBIRD_JOB_LIST_LIMIT, see:
    * https://www.tinybird.co/docs/api-reference/jobs-api
    * @param filters - Only jobs with this status, created after this time
    */

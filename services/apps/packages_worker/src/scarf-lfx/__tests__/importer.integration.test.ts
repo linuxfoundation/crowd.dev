@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { getDbConnection } from '@crowd/database'
-import { TinybirdJob, TinybirdJobError } from '@crowd/database'
+import { TINYBIRD_JOB_LIST_LIMIT, TinybirdJob, TinybirdJobError } from '@crowd/database'
 
 import { CountMismatchError, LostClaimError, VerificationError } from '../errors'
 import {
@@ -345,6 +345,25 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       expect(await listUnfinishedJobs(qx, run)).toEqual([])
     })
 
+    it('waits for a lost request while the job list is too long to rule its job out', async () => {
+      const run = await seedRun('totals', day)
+      await insertJobRow(run, null, { ageSec: 300 })
+      tinybird.workspaceJobs = Array.from({ length: TINYBIRD_JOB_LIST_LIMIT }, (_, i) => ({
+        id: `other-${i}`,
+        status: 'waiting' as const,
+        datasource: { id: `t_${i}`, name: 'package_downloads_daily_versions_import' },
+      }))
+
+      await expect(
+        waitForEarlierJobs({ ...deps(), jobTimeoutSec: 0 }, run, () => false),
+      ).rejects.toThrow('is still running')
+      expect(await unfinishedJobIds(run)).toEqual([null])
+
+      tinybird.workspaceJobs.pop()
+      await waitForEarlierJobs(deps(), run, () => false)
+      expect(await unfinishedJobIds(run)).toEqual([])
+    })
+
     it('waits for the job of an earlier attempt of the same run', async () => {
       const run = await seedRun('totals', day)
       await insertJobRow(run, 'old-job')
@@ -524,6 +543,25 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     ])
     expect(tinybird.waits.map(({ jobId }) => jobId)).toEqual(['delete-1', 'delete-2'])
     expect(await ledgerRow()).toMatchObject({ status: 'done', jobId: 'delete-2', importedRows: 0 })
+    expect(await listUnfinishedJobs(qx, run)).toEqual([])
+  })
+
+  it('gives the second delete of an empty day its own deadlines', async () => {
+    const run = await seedRun('downloaders', '2099-12-10', {
+      rows: 0,
+      downloadsCount: null,
+      packages: 0,
+    })
+    const wait = tinybird.waitForJobCompletion.bind(tinybird)
+    tinybird.waitForJobCompletion = async (jobId, pollMs, timeoutMs, shouldStop) => {
+      if (jobId === 'delete-1') await new Promise((resolve) => setTimeout(resolve, 300))
+      return wait(jobId, pollMs, timeoutMs, shouldStop)
+    }
+
+    await importToTinybird({ ...deps(), jobTimeoutSec: 0.2 }, run, () => false)
+
+    expect(tinybird.deletes).toHaveLength(2)
+    expect(tinybird.waits.map(({ timeoutMs }) => timeoutMs)).toEqual([200, 200])
     expect(await listUnfinishedJobs(qx, run)).toEqual([])
   })
 
