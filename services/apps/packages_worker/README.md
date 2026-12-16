@@ -76,7 +76,8 @@ on `repos`, and the governance file sync keeps no progress and rescans on each r
 are tracked in `osspckgs_ingest_jobs`. `scarf-lfx-import` records every export run it finds, and
 whether it was imported, superseded or failed, in `scarf_lfx_import_ledger`. Rows are never deleted.
 The ledger, not Temporal history, decides which run of a day is imported; the workflows only carry
-the run's table, day and export ID.
+the run's table, day and export ID. Next to it, `scarf_lfx_import_jobs` lists every Tinybird job an
+import started, until an import saw that job end.
 
 Each discovery pass lists all export days, reads only the `_SUCCESS` markers of runs that are not in
 the ledger, and keeps at most 20 imports open, newest days first. The newest run of a table and day
@@ -84,14 +85,15 @@ replaces that day, however old it is. Tinybird accepts 5 URL imports a minute pe
 full export of about 2,000 table-days takes at least 8 hours.
 
 Before Tinybird is called, the import reads the file's package columns. It fails when the rows,
-purls or downloads differ from `_SUCCESS`, when two Scarf packages share a purl, or when a column
-that Tinybird requires has an empty value. After the import it compares the day in Tinybird with
+purls or downloads differ from `_SUCCESS`, when two Scarf packages share a purl, when a column
+that Tinybird requires has an empty value, or when a replace file has rows of another day. After the import it compares the day in Tinybird with
 `_SUCCESS`. A run that fails one of these checks is `failed` until a newer run of that day arrives.
 When the check after the import fails, the day in Tinybird can be incomplete until then; nothing
 restores it.
 
 An import that stopped waiting can leave its Tinybird job running. The next import of that table and
-day waits until every such job has ended, so an old job cannot overwrite newer data.
+day waits until every such job has ended, so an old job cannot overwrite newer data. A lock per
+table and day makes sure only one import at a time checks for running jobs and starts its own.
 
 After any other error, such as a Tinybird outage, the run goes back to `pending` and a later pass
 tries it again: after 5 minutes at first, then with a doubling delay of at most 6 hours. The tenth
