@@ -2,6 +2,18 @@ import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 
 import { DiscoveredRun, ImportResult, LedgerRun, LfxTable, RunKey } from './types'
 
+export function runId({ table, day, exportId }: RunKey): string {
+  return `${table}/${day}/${exportId}`
+}
+
+export async function listKnownRuns(qx: QueryExecutor): Promise<Set<string>> {
+  const runs: RunKey[] = await qx.select(
+    `SELECT day::text AS day, table_name AS "table", export_id AS "exportId"
+     FROM scarf_lfx_import_ledger`,
+  )
+  return new Set(runs.map(runId))
+}
+
 export async function insertDiscoveredRuns(
   qx: QueryExecutor,
   runs: DiscoveredRun[],

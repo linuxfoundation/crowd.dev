@@ -102,4 +102,22 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
       [`totals 2099-12-10 ${RUN_2}`]: { status: 'pending', supersededBy: null },
     })
   })
+  it('reads a _SUCCESS marker only until its run is in the ledger', async () => {
+    putRun(store, 'totals', '2099-12-10', RUN_1)
+    await discoverRuns(qx, store, LOCATION, '2099-12-01')
+    putRun(store, 'totals', '2099-12-10', RUN_2)
+    const read: string[] = []
+    const { getText } = store
+    store.getText = (bucket, key) => {
+      read.push(key)
+      return getText(bucket, key)
+    }
+
+    await discoverRuns(qx, store, LOCATION, '2099-12-01')
+    await discoverRuns(qx, store, LOCATION, '2099-12-01')
+
+    expect(read).toEqual([
+      `lfx-aggregates/aggregation=totals/date=2099-12-10/run=${RUN_2}/_SUCCESS`,
+    ])
+  })
 })

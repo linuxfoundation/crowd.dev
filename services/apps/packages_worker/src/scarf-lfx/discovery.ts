@@ -1,7 +1,7 @@
 import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import { getServiceChildLogger } from '@crowd/logging'
 
-import { insertDiscoveredRuns, supersedeOlderPendingRuns } from './ledger'
+import { insertDiscoveredRuns, listKnownRuns, runId, supersedeOlderPendingRuns } from './ledger'
 import { ObjectStore, toS3Uri } from './s3'
 import {
   DiscoveredRun,
@@ -104,10 +104,12 @@ export async function discoverRuns(
   fromDay: string,
 ): Promise<DiscoveryResult> {
   const locations = await listRunsWithSuccess(store, location, fromDay)
+  const known = await listKnownRuns(qx)
 
   const runs: DiscoveredRun[] = []
   let invalid = 0
   for (const run of locations) {
+    if (known.has(runId(run))) continue
     try {
       const body = await store.getText(location.bucket, run.successKey)
       runs.push(parseSuccessMarker(location, run, body))
