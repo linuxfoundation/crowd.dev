@@ -420,46 +420,40 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     )
   })
 
-  it('appends company attributes and confirms the row count from the Tinybird job', async () => {
+  it.each([
+    ['the row count of the whole datasource', { row_count: 1_000_003 }],
+    ['no statistics', undefined],
+  ])('appends company attributes when the Tinybird job reports %s', async (_, statistics) => {
     const run = await seedRun('company_attributes', '2099-12-10', {
       rows: 3,
       downloadsCount: null,
       packages: null,
     })
-    tinybird.job = { id: 'job-1', status: 'done', statistics: { row_count: 3 } }
+    tinybird.job = { id: 'job-1', status: 'done', statistics }
 
-    expect(await importAndVerify(run)).toEqual({ importedRows: 3, importedDownloadsCount: null })
+    const verified = await importAndVerify(run)
+    await markDone(qx, run, { datasource: 'scarf_companies', jobId: 'job-1', ...verified })
+
+    expect(verified).toEqual({ importedRows: null, importedDownloadsCount: null })
     expect(tinybird.imports[0].options).toEqual({
       mode: 'append',
       format: 'parquet',
       replaceCondition: undefined,
     })
     expect(tinybird.sql).toEqual([])
+    expect(await ledgerRow()).toMatchObject({ status: 'done', importedRows: null })
   })
 
-  it('fails an append when Tinybird appended a different number of rows', async () => {
+  it('fails an append when Tinybird rejected lines', async () => {
     const run = await seedRun('company_attributes', '2099-12-10', {
       rows: 3,
       downloadsCount: null,
       packages: null,
     })
-    tinybird.job = { id: 'job-1', status: 'done', statistics: { row_count: 2 } }
+    tinybird.job = { id: 'job-1', status: 'done', quarantine_rows: 0, invalid_lines: 1 }
 
     await expect(importAndVerify(run)).rejects.toThrow(
-      new VerificationError('scarf_companies appended rows: Tinybird has 2, _SUCCESS says 3'),
-    )
-  })
-
-  it('fails an append when the Tinybird job reports no row count', async () => {
-    const run = await seedRun('company_attributes', '2099-12-10', {
-      rows: 3,
-      downloadsCount: null,
-      packages: null,
-    })
-    tinybird.job = { id: 'job-1', status: 'done' }
-
-    await expect(importAndVerify(run)).rejects.toThrow(
-      new VerificationError('Tinybird job has no statistics.row_count to confirm the append'),
+      new VerificationError('Tinybird quarantined 0 rows and rejected 1 lines'),
     )
   })
 })

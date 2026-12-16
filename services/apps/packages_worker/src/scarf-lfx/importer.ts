@@ -125,31 +125,20 @@ export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promi
   expectEqual('Parquet downloadsCount', counts.downloadsCount, run.downloadsCount, 'the file')
 }
 
-function verifyAppend(
-  run: LedgerRun,
-  job: ImportedJob,
-): { importedRows: number; importedDownloadsCount: number | null } {
-  const appended = job.appendedRows
-  if (appended === null) {
-    throw new VerificationError('Tinybird job has no statistics.row_count to confirm the append')
-  }
-  expectEqual(`${TABLE_TARGETS[run.table].datasource} appended rows`, appended, run.rows)
-  return { importedRows: appended, importedDownloadsCount: null }
-}
-
 export async function verifyImport(
   deps: ImportDeps,
   run: LedgerRun,
   job: ImportedJob,
-): Promise<{ importedRows: number; importedDownloadsCount: number | null }> {
+): Promise<{ importedRows: number | null; importedDownloadsCount: number | null }> {
   if (job.quarantineRows > 0 || job.invalidLines > 0) {
     throw new VerificationError(
       `Tinybird quarantined ${job.quarantineRows} rows and rejected ${job.invalidLines} lines`,
     )
   }
 
+  // An import job's statistics.row_count counts the whole datasource, not the appended rows.
   if (TABLE_TARGETS[run.table].mode === 'append') {
-    return verifyAppend(run, job)
+    return { importedRows: null, importedDownloadsCount: null }
   }
 
   const target = TABLE_TARGETS[run.table]
@@ -240,6 +229,5 @@ export async function importToTinybird(
     jobId,
     quarantineRows: job.quarantine_rows ?? 0,
     invalidLines: job.invalid_lines ?? 0,
-    appendedRows: toNumber(job.statistics?.row_count),
   }
 }

@@ -81,13 +81,12 @@ export interface ImportedJob {
   jobId: string
   quarantineRows: number
   invalidLines: number
-  appendedRows: number | null
 }
 
 export interface ImportResult {
   datasource: string
   jobId: string
-  importedRows: number
+  importedRows: number | null
   importedDownloadsCount: number | null
 }
 
