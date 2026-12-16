@@ -14,7 +14,7 @@ import {
 
 const log = getServiceChildLogger('scarf-lfx-discovery')
 
-const SUCCESS_KEY_RE = /^([a-z_]+)\/date=(\d{4}-\d{2}-\d{2})\/run=([^/]+)\/_SUCCESS$/
+const SUCCESS_KEY_RE = /^aggregation=([a-z_]+)\/date=(\d{4}-\d{2}-\d{2})\/run=([^/]+)\/_SUCCESS$/
 
 export interface DiscoveryResult {
   found: number
@@ -86,8 +86,8 @@ export async function listRunsWithSuccess(
 ): Promise<RunLocation[]> {
   const runs: RunLocation[] = []
   for (const table of LFX_TABLES) {
-    const tablePrefix = joinKey(location.prefix, `${table}/date=`)
-    const startAfter = joinKey(location.prefix, `${table}/date=${fromDay}`)
+    const tablePrefix = joinKey(location.prefix, `aggregation=${table}/date=`)
+    const startAfter = joinKey(location.prefix, `aggregation=${table}/date=${fromDay}`)
     for await (const key of store.listKeys(location.bucket, tablePrefix, startAfter)) {
       if (!key.endsWith('/_SUCCESS')) continue
       const run = parseSuccessKey(location.prefix, key)

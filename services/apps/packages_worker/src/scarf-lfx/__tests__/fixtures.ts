@@ -19,7 +19,7 @@ export function discoveredRun(
   exportId: string,
   overrides: Partial<DiscoveredRun> = {},
 ): DiscoveredRun {
-  const runPrefix = `s3://lfx-test/lfx-aggregates/${table}/date=${day}/run=${exportId}`
+  const runPrefix = `s3://lfx-test/lfx-aggregates/aggregation=${table}/date=${day}/run=${exportId}`
   return {
     day,
     table,
@@ -75,9 +75,9 @@ export function putRun(
   table: string,
   date: string,
   exportId: string,
-  opts: { success?: boolean; marker?: Record<string, unknown> } = {},
+  opts: { success?: boolean; marker?: Record<string, unknown>; root?: string } = {},
 ) {
-  const runPrefix = `lfx-test/lfx-aggregates/${table}/date=${date}/run=${exportId}`
+  const runPrefix = `${opts.root ?? 'lfx-test/lfx-aggregates'}/aggregation=${table}/date=${date}/run=${exportId}`
   store.objects.set(`${runPrefix}/data.parquet`, 'PAR1')
   if (opts.success !== false) {
     store.objects.set(

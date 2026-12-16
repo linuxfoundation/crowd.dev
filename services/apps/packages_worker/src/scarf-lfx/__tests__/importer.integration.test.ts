@@ -121,7 +121,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     expect(tinybird.imports).toEqual([
       {
         name: 'package_downloads_daily_totals',
-        url: `https://s3.test/lfx-test/lfx-aggregates/totals/date=2099-12-10/run=${RUN_1}/data.parquet?X-Amz-Expires=7200`,
+        url: `https://s3.test/lfx-test/lfx-aggregates/aggregation=totals/date=2099-12-10/run=${RUN_1}/data.parquet?X-Amz-Expires=7200`,
         options: {
           mode: 'replace',
           format: 'parquet',
