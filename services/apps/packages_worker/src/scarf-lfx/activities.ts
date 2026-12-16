@@ -5,7 +5,7 @@ import { getServiceChildLogger } from '@crowd/logging'
 
 import { getPackagesTinybirdToken, getScarfLfxImportConfig } from '../config'
 import { getPackagesDb } from '../db'
-import { discoverRuns, subtractDays } from './discovery'
+import { discoverRuns } from './discovery'
 import { LostClaimError, VerificationError } from './errors'
 import { ImportDeps, importToTinybird, precheckParquet, verifyImport } from './importer'
 import { claimRun, listRunsToImport, markDone, markFailed, releaseClaim } from './ledger'
@@ -16,9 +16,12 @@ const log = getServiceChildLogger('scarf-lfx-import')
 
 const JOB_POLL_MS = 5000
 
+// Imports open at once. The first scan of a full export finds about 2,000; each discovery pass
+// tops the open ones up to this number.
+const MAX_OPEN_IMPORTS = 20
+
 interface ActivityDeps extends ImportDeps {
   location: S3Location
-  lookbackDays: number
 }
 
 let depsPromise: Promise<ActivityDeps> | undefined
@@ -34,7 +37,6 @@ function getDeps(): Promise<ActivityDeps> {
         store: createObjectStore(createS3Client(config.s3)),
         tinybird: new TinybirdClient(getPackagesTinybirdToken()),
         location: parseS3Uri(config.s3.uri),
-        lookbackDays: config.lookbackDays,
         presignTtlSec: config.s3.presignTtlSec,
         jobTimeoutSec: config.jobTimeoutSec,
         jobPollMs: JOB_POLL_MS,
@@ -59,13 +61,12 @@ export function toActivityError(err: unknown): unknown {
   return err
 }
 
-// Activity: list _SUCCESS markers in the lookback window, record new runs in the ledger and
-// return the newest pending or in-flight run of each table and day.
+// Activity: list the _SUCCESS markers of all days, record new runs in the ledger and return the
+// runs to import next: at most one per table and day, newest days first.
 export async function scarfLfxDiscoverRuns(): Promise<RunKey[]> {
   const deps = await getDeps()
-  const sinceDay = subtractDays(deps.now().toISOString().slice(0, 10), deps.lookbackDays)
-  const result = await discoverRuns(deps.qx, deps.store, deps.location, sinceDay)
-  const runs = await listRunsToImport(deps.qx, sinceDay)
+  const result = await discoverRuns(deps.qx, deps.store, deps.location)
+  const runs = await listRunsToImport(deps.qx, MAX_OPEN_IMPORTS)
   log.info({ ...result, runsToImport: runs.length }, 'Discovery pass finished')
   return runs
 }

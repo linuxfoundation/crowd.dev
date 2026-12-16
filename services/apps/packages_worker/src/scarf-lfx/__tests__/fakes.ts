@@ -19,11 +19,11 @@ export function fakeObjectStore(): FakeObjectStore {
   return {
     objects,
     parquet,
-    async *listKeys(bucket, prefix, startAfter) {
+    async *listKeys(bucket, prefix) {
       const keys = [...objects.keys()]
         .filter((k) => k.startsWith(`${bucket}/`))
         .map((k) => k.slice(bucket.length + 1))
-        .filter((k) => k.startsWith(prefix) && (!startAfter || k > startAfter))
+        .filter((k) => k.startsWith(prefix))
         .sort()
       for (const key of keys) yield key
     },

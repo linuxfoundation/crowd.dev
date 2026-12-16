@@ -60,20 +60,21 @@ export async function supersedeOlderPendingRuns(
 
 // Newest pending or in-flight run per table and day. In-flight runs are listed too, so a run
 // whose workflow died mid-import is picked up again; the per-table-and-day workflow ID keeps
-// a live import from being started twice.
-export async function listRunsToImport(qx: QueryExecutor, sinceDay: string): Promise<RunKey[]> {
+// a live import from being started twice. They come first and count against the limit, so at
+// most limit imports are open at once.
+export async function listRunsToImport(qx: QueryExecutor, limit: number): Promise<RunKey[]> {
   return qx.select(
     `SELECT c.day::text AS day, c.table_name AS "table", c.export_id AS "exportId"
      FROM scarf_lfx_import_ledger c
-     WHERE c.day >= $(sinceDay)::date
-       AND c.status IN ('pending', 'claimed', 'importing')
+     WHERE c.status IN ('pending', 'claimed', 'importing')
        AND NOT EXISTS (
          SELECT 1 FROM scarf_lfx_import_ledger n
          WHERE n.day = c.day AND n.table_name = c.table_name
            AND (n.exported_at, n.export_id) > (c.exported_at, c.export_id)
        )
-     ORDER BY c.day, c.table_name`,
-    { sinceDay },
+     ORDER BY c.status = 'pending', c.day DESC, c.table_name
+     LIMIT $(limit)`,
+    { limit },
   )
 }
 

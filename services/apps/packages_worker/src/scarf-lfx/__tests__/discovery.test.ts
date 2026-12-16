@@ -104,9 +104,9 @@ describe('parseSuccessMarker', () => {
 })
 
 describe('listRunsWithSuccess', () => {
-  it('lists only runs with a _SUCCESS marker inside the lookback window', async () => {
+  it('lists the runs of all days that have a _SUCCESS marker', async () => {
     const store = fakeObjectStore()
-    putRun(store, 'totals', '2026-12-08', RUN_1)
+    putRun(store, 'totals', '2021-01-05', RUN_1)
     putRun(store, 'totals', '2026-12-09', RUN_1)
     putRun(store, 'totals', '2026-12-10', RUN_1)
     putRun(store, 'totals', '2026-12-10', RUN_2, { success: false })
@@ -116,9 +116,10 @@ describe('listRunsWithSuccess', () => {
       '{}',
     )
 
-    const runs = await listRunsWithSuccess(store, LOCATION, '2026-12-09')
+    const runs = await listRunsWithSuccess(store, LOCATION)
 
     expect(runs).toEqual([
+      runAt('totals', '2021-01-05', RUN_1),
       runAt('totals', '2026-12-09', RUN_1),
       runAt('totals', '2026-12-10', RUN_1),
       runAt('downloaders', '2026-12-10', RUN_2),
@@ -132,7 +133,7 @@ describe('listRunsWithSuccess', () => {
     putRun(store, 'versions', '2026-12-10', RUN_1, { root })
 
     const location = parseS3Uri(uri)
-    const [run] = await listRunsWithSuccess(store, location, '2026-12-09')
+    const [run] = await listRunsWithSuccess(store, location)
 
     const key = `aggregation=versions/date=2026-12-10/run=${RUN_1}`
     expect(

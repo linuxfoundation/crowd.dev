@@ -57,8 +57,8 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     })
     putRun(store, 'versions', '2099-12-10', RUN_1, { marker: { export_id: RUN_2 } })
 
-    const first = await discoverRuns(qx, store, LOCATION, '2099-12-01')
-    const second = await discoverRuns(qx, store, LOCATION, '2099-12-01')
+    const first = await discoverRuns(qx, store, LOCATION)
+    const second = await discoverRuns(qx, store, LOCATION)
 
     expect(first).toEqual({ found: 3, inserted: 2, superseded: 0, invalid: 1 })
     expect(second).toEqual({ found: 3, inserted: 0, superseded: 0, invalid: 1 })
@@ -74,7 +74,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     putRun(store, 'totals', day, exportId)
 
     try {
-      await discoverRuns(qx, store, LOCATION, day)
+      await discoverRuns(qx, store, LOCATION)
 
       const row = await qx.selectOne(
         `SELECT tableoid::regclass::text AS partition FROM scarf_lfx_import_ledger
@@ -91,10 +91,10 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
 
   it('supersedes the older pending run when a newer run of the same table and day appears', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
-    await discoverRuns(qx, store, LOCATION, '2099-12-01')
+    await discoverRuns(qx, store, LOCATION)
     putRun(store, 'totals', '2099-12-10', RUN_2)
 
-    const result = await discoverRuns(qx, store, LOCATION, '2099-12-01')
+    const result = await discoverRuns(qx, store, LOCATION)
 
     expect(result).toEqual({ found: 2, inserted: 1, superseded: 1, invalid: 0 })
     expect(await ledgerStatuses(qx)).toEqual({
@@ -104,7 +104,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
   })
   it('reads a _SUCCESS marker only until its run is in the ledger', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
-    await discoverRuns(qx, store, LOCATION, '2099-12-01')
+    await discoverRuns(qx, store, LOCATION)
     putRun(store, 'totals', '2099-12-10', RUN_2)
     const read: string[] = []
     const { getText } = store
@@ -113,8 +113,8 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
       return getText(bucket, key)
     }
 
-    await discoverRuns(qx, store, LOCATION, '2099-12-01')
-    await discoverRuns(qx, store, LOCATION, '2099-12-01')
+    await discoverRuns(qx, store, LOCATION)
+    await discoverRuns(qx, store, LOCATION)
 
     expect(read).toEqual([
       `lfx-aggregates/aggregation=totals/date=2099-12-10/run=${RUN_2}/_SUCCESS`,

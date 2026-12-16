@@ -9,7 +9,6 @@ x-env-args: &env-args
   SHELL: /bin/sh
   SUPPRESS_NO_CONFIG_WARNING: "true"
   SCARF_LFX_PRESIGN_TTL_SEC: "7200"
-  SCARF_LFX_LOOKBACK_DAYS: "14"
   SCARF_LFX_JOB_TIMEOUT_SEC: "3600"
 
 services:

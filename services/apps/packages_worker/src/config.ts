@@ -174,7 +174,6 @@ export function getScarfLfxImportConfig() {
       secretAccessKey: requireEnv('SCARF_LFX_S3_SECRET_ACCESS_KEY'),
       presignTtlSec: requireEnvInt('SCARF_LFX_PRESIGN_TTL_SEC'),
     },
-    lookbackDays: requireEnvInt('SCARF_LFX_LOOKBACK_DAYS'),
     jobTimeoutSec: requireEnvInt('SCARF_LFX_JOB_TIMEOUT_SEC'),
   }
   // Leaves 5 minutes of the import activity for the presign, the import call and the last poll.

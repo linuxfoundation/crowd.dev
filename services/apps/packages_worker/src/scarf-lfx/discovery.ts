@@ -37,12 +37,6 @@ export function parseSuccessKey(prefix: string, key: string): RunLocation | null
   return { table: table as LfxTable, day, exportId, successKey: key }
 }
 
-export function subtractDays(day: string, days: number): string {
-  const d = new Date(`${day}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() - days)
-  return d.toISOString().slice(0, 10)
-}
-
 export function parseSuccessMarker(
   location: S3Location,
   run: RunLocation,
@@ -82,16 +76,14 @@ export function parseSuccessMarker(
 export async function listRunsWithSuccess(
   store: ObjectStore,
   location: S3Location,
-  fromDay: string,
 ): Promise<RunLocation[]> {
   const runs: RunLocation[] = []
   for (const table of LFX_TABLES) {
     const tablePrefix = joinKey(location.prefix, `aggregation=${table}/date=`)
-    const startAfter = joinKey(location.prefix, `aggregation=${table}/date=${fromDay}`)
-    for await (const key of store.listKeys(location.bucket, tablePrefix, startAfter)) {
+    for await (const key of store.listKeys(location.bucket, tablePrefix)) {
       if (!key.endsWith('/_SUCCESS')) continue
       const run = parseSuccessKey(location.prefix, key)
-      if (run && run.table === table && run.day >= fromDay) runs.push(run)
+      if (run) runs.push(run)
     }
   }
   return runs
@@ -101,9 +93,8 @@ export async function discoverRuns(
   qx: QueryExecutor,
   store: ObjectStore,
   location: S3Location,
-  fromDay: string,
 ): Promise<DiscoveryResult> {
-  const locations = await listRunsWithSuccess(store, location, fromDay)
+  const locations = await listRunsWithSuccess(store, location)
   const known = await listKnownRuns(qx)
 
   const runs: DiscoveredRun[] = []

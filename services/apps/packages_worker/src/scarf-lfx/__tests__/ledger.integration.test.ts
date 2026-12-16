@@ -25,6 +25,7 @@ const HAVE_DB =
   !!process.env.CROWD_PACKAGES_DB_DATABASE &&
   !!process.env.CROWD_PACKAGES_DB_PASSWORD
 
+const LIMIT = 20
 const RUN_1 = '20261211T030000Z-aaaa0001'
 const RUN_2 = '20261211T090000Z-bbbb0002'
 const RUN_3 = '20261211T150000Z-cccc0003'
@@ -123,9 +124,7 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
         discoveredRun('totals', '2099-12-10', RUN_1),
       ])
 
-      expect(keys(await listRunsToImport(qx, FIXTURE_FROM_DAY))).toEqual([
-        `totals 2099-12-10 ${RUN_2}`,
-      ])
+      expect(keys(await listRunsToImport(qx, LIMIT))).toEqual([`totals 2099-12-10 ${RUN_2}`])
       expect(await claimRun(qx, key('totals', '2099-12-10', RUN_1))).toBeNull()
       expect((await claimRun(qx, key('totals', '2099-12-10', RUN_2)))?.exportId).toBe(RUN_2)
     })
@@ -142,9 +141,7 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
         'totals 2099-12-10 run-a': { status: 'pending', supersededBy: null },
         'totals 2099-12-10 run-b': { status: 'superseded', supersededBy: 'run-a' },
       })
-      expect(keys(await listRunsToImport(qx, FIXTURE_FROM_DAY))).toEqual([
-        'totals 2099-12-10 run-a',
-      ])
+      expect(keys(await listRunsToImport(qx, LIMIT))).toEqual(['totals 2099-12-10 run-a'])
     })
 
     it('does not re-import a done run', async () => {
@@ -152,7 +149,7 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
       const run = (await claimRun(qx, key('totals', '2099-12-10', RUN_1))) as LedgerRun
       await markDone(qx, run, importResult)
 
-      expect(await listRunsToImport(qx, FIXTURE_FROM_DAY)).toEqual([])
+      expect(await listRunsToImport(qx, LIMIT)).toEqual([])
       expect(await claimRun(qx, key('totals', '2099-12-10', RUN_1))).toBeNull()
     })
 
@@ -183,9 +180,7 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
       await insertDiscoveredRuns(qx, [discoveredRun('totals', '2099-12-10', RUN_3)])
       await supersedeOlderPendingRuns(qx, ['2099-12-10'])
 
-      expect(keys(await listRunsToImport(qx, FIXTURE_FROM_DAY))).toEqual([
-        `totals 2099-12-10 ${RUN_3}`,
-      ])
+      expect(keys(await listRunsToImport(qx, LIMIT))).toEqual([`totals 2099-12-10 ${RUN_3}`])
       expect((await ledgerStatuses(qx))[`totals 2099-12-10 ${RUN_1}`]).toEqual({
         status: 'superseded',
         supersededBy: RUN_3,
@@ -200,9 +195,7 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
       await markImporting(qx, abandoned, 'package_downloads_daily_totals')
       await new Promise((resolve) => setTimeout(resolve, 5))
 
-      expect(keys(await listRunsToImport(qx, FIXTURE_FROM_DAY))).toEqual([
-        `totals 2099-12-10 ${RUN_1}`,
-      ])
+      expect(keys(await listRunsToImport(qx, LIMIT))).toEqual([`totals 2099-12-10 ${RUN_1}`])
       const reclaimed = (await claimRun(qx, key('totals', '2099-12-10', RUN_1))) as LedgerRun
 
       expect(reclaimed.attempts).toBe(2)
@@ -226,7 +219,7 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
 
       expect(await markFailed(qx, run, 'rate limited')).toBe(true)
 
-      expect(await listRunsToImport(qx, FIXTURE_FROM_DAY)).toEqual([])
+      expect(await listRunsToImport(qx, LIMIT)).toEqual([])
       expect(await claimRun(qx, key('totals', '2099-12-10', RUN_1))).toBeNull()
       const row = await qx.selectOne(
         `SELECT status, attempts, error->>'message' AS message FROM scarf_lfx_import_ledger
@@ -243,9 +236,7 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
 
       expect(await releaseClaim(qx, run)).toBe(true)
 
-      expect(keys(await listRunsToImport(qx, FIXTURE_FROM_DAY))).toEqual([
-        `totals 2099-12-10 ${RUN_1}`,
-      ])
+      expect(keys(await listRunsToImport(qx, LIMIT))).toEqual([`totals 2099-12-10 ${RUN_1}`])
       const row = await qx.selectOne(
         `SELECT status, attempts FROM scarf_lfx_import_ledger WHERE day >= $(from)`,
         { from: FIXTURE_FROM_DAY },
@@ -254,17 +245,22 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
     })
   })
 
-  describe('lookback window', () => {
-    it('only lists runs on or after the given day', async () => {
+  describe('limit', () => {
+    it('lists in-flight runs first, then the newest days', async () => {
       await insertDiscoveredRuns(qx, [
-        discoveredRun('totals', '2099-12-01', RUN_1),
+        discoveredRun('totals', '2099-01-01', RUN_1),
+        discoveredRun('totals', '2099-12-08', RUN_1),
+        discoveredRun('totals', '2099-12-09', RUN_1),
         discoveredRun('totals', '2099-12-10', RUN_1),
         discoveredRun('versions', '2099-12-10', RUN_1),
       ])
+      await claimRun(qx, key('totals', '2099-01-01', RUN_1))
 
-      expect(keys(await listRunsToImport(qx, '2099-12-05'))).toEqual([
+      expect(keys(await listRunsToImport(qx, 4))).toEqual([
+        `totals 2099-01-01 ${RUN_1}`,
         `totals 2099-12-10 ${RUN_1}`,
         `versions 2099-12-10 ${RUN_1}`,
+        `totals 2099-12-09 ${RUN_1}`,
       ])
     })
   })

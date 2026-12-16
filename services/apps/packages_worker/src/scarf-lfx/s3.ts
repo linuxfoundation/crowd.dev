@@ -5,7 +5,7 @@ import { ParquetReader } from '@dsnp/parquetjs'
 import { S3Location, ScarfLfxS3Config } from './types'
 
 export interface ObjectStore {
-  listKeys(bucket: string, prefix: string, startAfter?: string): AsyncGenerator<string>
+  listKeys(bucket: string, prefix: string): AsyncGenerator<string>
   getText(bucket: string, key: string): Promise<string>
   presignGet(bucket: string, key: string, ttlSec: number): Promise<string>
   inspectParquet(bucket: string, key: string): Promise<{ rows: number; columns: string[] }>
@@ -32,14 +32,13 @@ export function createS3Client(config: ScarfLfxS3Config): S3Client {
 
 export function createObjectStore(s3: S3Client): ObjectStore {
   return {
-    async *listKeys(bucket, prefix, startAfter) {
+    async *listKeys(bucket, prefix) {
       let continuationToken: string | undefined
       do {
         const page = await s3.send(
           new ListObjectsV2Command({
             Bucket: bucket,
             Prefix: prefix,
-            StartAfter: continuationToken ? undefined : startAfter,
             ContinuationToken: continuationToken,
           }),
         )
