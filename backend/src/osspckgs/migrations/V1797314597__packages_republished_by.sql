@@ -1,9 +1,8 @@
--- Flag republished Maven packages (WebJars, mvnpm) (linuxfoundation/lfx-cdp-insights-ops#1290).
 ALTER TABLE packages
     ADD COLUMN IF NOT EXISTS republished_by text,
     ADD COLUMN IF NOT EXISTS republished_from_purl text;
 
--- 'webjars' | 'mvnpm', NULL otherwise. org.webjars:webjars-* is WebJars tooling, not a republish.
+-- org.webjars:webjars-* is WebJars' own tooling, not a republished package.
 CREATE OR REPLACE FUNCTION package_republished_by(p_ecosystem text, p_namespace text, p_name text)
 RETURNS text
 LANGUAGE sql
@@ -18,7 +17,6 @@ AS $$
     END
 $$;
 
--- Original npm purl where the Maven coordinates encode it, NULL otherwise.
 CREATE OR REPLACE FUNCTION package_republished_from_purl(p_ecosystem text, p_namespace text, p_name text)
 RETURNS text
 LANGUAGE sql

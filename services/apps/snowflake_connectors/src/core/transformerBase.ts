@@ -9,7 +9,7 @@ import { IActivityData, IMemberData, MemberIdentityType, PlatformType } from '@c
 
 const log = getServiceChildLogger('transformer')
 
-const PLACEHOLDER_IDENTITY_VALUES = new Set(['none', 'null', 'undefined', 'na', 'n/a', '-'])
+export const PLACEHOLDER_IDENTITY_VALUES = new Set(['none', 'null', 'undefined', 'na', 'n/a', '-'])
 
 export function cleanIdentityValue(raw: unknown): string | null {
   const value = typeof raw === 'string' ? raw.trim() : typeof raw === 'number' ? String(raw) : ''
