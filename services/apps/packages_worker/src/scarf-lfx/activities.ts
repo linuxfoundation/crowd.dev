@@ -1,4 +1,4 @@
-import { ApplicationFailure, Context, heartbeat } from '@temporalio/activity'
+import { ApplicationFailure, Context, heartbeat, sleep } from '@temporalio/activity'
 
 import { TinybirdClient } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
@@ -21,6 +21,16 @@ const HEARTBEAT_INTERVAL_MS = 10_000
 // Imports open at once. The first scan of a full export finds about 2,000; each discovery pass
 // tops the open ones up to this number.
 const MAX_OPEN_IMPORTS = 20
+
+// Tinybird accepts 5 URL imports a minute per workspace.
+const IMPORT_START_INTERVAL_MS = 15_000
+let nextImportStart = 0
+
+async function waitForImportStart(): Promise<void> {
+  const start = Math.max(Date.now(), nextImportStart)
+  nextImportStart = start + IMPORT_START_INTERVAL_MS
+  await sleep(start - Date.now())
+}
 
 async function withHeartbeats<T>(fn: () => Promise<T>): Promise<T> {
   heartbeat()
@@ -103,7 +113,10 @@ export async function scarfLfxImportToTinybird(run: LedgerRun): Promise<Imported
   const deps = await getDeps()
   const { cancellationSignal } = Context.current()
   try {
-    return await withHeartbeats(() => importToTinybird(deps, run, () => cancellationSignal.aborted))
+    return await withHeartbeats(async () => {
+      await waitForImportStart()
+      return importToTinybird(deps, run, () => cancellationSignal.aborted)
+    })
   } catch (err) {
     if (cancellationSignal.aborted) throw cancellationSignal.reason
     throw toActivityError(err)
