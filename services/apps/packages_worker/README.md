@@ -57,7 +57,7 @@ One-off backfills, run by hand: `maven-backfill`, `maven-repo-url-backfill` and
 | Docker Hub                 | `dockerhub-sync`                                                                                                                                                                                                                    |
 | An LLM on Amazon Bedrock   | security contacts, member contributors and blast radius                                                                                                                                                                             |
 | Tinybird                   | the git activity contributor sync in `security-contacts-worker` (commit contributor snapshot) and `scarf-lfx-import` (writes the `package_downloads_daily_*` and `scarf_companies` datasources); both use `CROWD_PACKAGES_TB_TOKEN` |
-| Scarf LFX exports on S3    | `scarf-lfx-import` (daily Parquet aggregates with a `_SUCCESS` marker per run; `SCARF_LFX_S3_*`)                                                                                                                                    |
+| Scarf LFX exports on S3    | `scarf-lfx-import` (daily Parquet aggregates with a `_SUCCESS` marker per run; `CROWD_SCARF_S3_*`)                                                                                                                                  |
 | CDP database               | `bq-dataset-ingest` (Scorecard jobs read CDP's GitHub repositories) and `security-contacts-worker` (`CROWD_DB_*`)                                                                                                                   |
 
 ## State

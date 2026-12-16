@@ -167,11 +167,11 @@ export function getScorecardConfig() {
 export function getScarfLfxImportConfig() {
   const config = {
     s3: {
-      uri: requireEnv('SCARF_LFX_S3_URI'),
-      region: requireEnv('SCARF_LFX_S3_REGION'),
-      endpoint: process.env.SCARF_LFX_S3_ENDPOINT || undefined,
-      accessKeyId: requireEnv('SCARF_LFX_S3_ACCESS_KEY_ID'),
-      secretAccessKey: requireEnv('SCARF_LFX_S3_SECRET_ACCESS_KEY'),
+      uri: requireEnv('CROWD_SCARF_S3_URI'),
+      region: requireEnv('CROWD_SCARF_S3_REGION'),
+      endpoint: process.env.CROWD_SCARF_S3_ENDPOINT || undefined,
+      accessKeyId: requireEnv('CROWD_SCARF_S3_ACCESS_KEY_ID'),
+      secretAccessKey: requireEnv('CROWD_SCARF_S3_SECRET_ACCESS_KEY'),
       presignTtlSec: requireEnvInt('SCARF_LFX_PRESIGN_TTL_SEC'),
     },
     jobTimeoutSec: requireEnvInt('SCARF_LFX_JOB_TIMEOUT_SEC'),
