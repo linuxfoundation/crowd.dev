@@ -8,7 +8,13 @@ import { scheduleScarfLfxDiscovery } from '../scarf-lfx/schedule'
 // Own ServiceWorker, because the activity cap is the import concurrency: each file check and
 // each Tinybird job holds one slot. The short steps are local activities and need none.
 const config: Config = {
-  envvars: [],
+  envvars: [
+    // CROWD_SCARF_S3_ENDPOINT is optional (empty means AWS S3)
+    'CROWD_SCARF_S3_URI',
+    'CROWD_SCARF_S3_REGION',
+    'CROWD_SCARF_S3_ACCESS_KEY_ID',
+    'CROWD_SCARF_S3_SECRET_ACCESS_KEY',
+  ],
   producer: { enabled: false },
   temporal: { enabled: true },
   redis: { enabled: false },

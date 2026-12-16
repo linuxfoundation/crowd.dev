@@ -98,6 +98,22 @@ tries it again: after 5 minutes at first, then with a doubling delay of at most 
 failed attempt, about 22 hours after the first, makes it `failed` too. To try a `failed` run again
 by hand, set its `status` to `pending` and its `attempts` to 0.
 
+## Scarf LFX S3 configuration
+
+`scarf-lfx-import` reads the Scarf LFX export with a read-only key for the export bucket. The same
+key signs the presigned GetObject URLs that Tinybird downloads.
+
+| Variable                           | Purpose                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------ |
+| `CROWD_SCARF_S3_URI`               | S3 location of the export, `s3://<bucket>` or `s3://<bucket>/<prefix>`               |
+| `CROWD_SCARF_S3_REGION`            | S3 region of the bucket                                                              |
+| `CROWD_SCARF_S3_ENDPOINT`          | Optional. Custom S3 endpoint, such as a local MinIO; empty means AWS S3              |
+| `CROWD_SCARF_S3_ACCESS_KEY_ID`     | S3 credentials used to list and read the export and to presign the URLs for Tinybird |
+| `CROWD_SCARF_S3_SECRET_ACCESS_KEY` | S3 credentials used to list and read the export and to presign the URLs for Tinybird |
+
+The four variables other than `CROWD_SCARF_S3_ENDPOINT` are required at startup. The key needs only
+`s3:ListBucket` on the bucket and `s3:GetObject` on its objects.
+
 ## Running locally
 
 Follow the [`packages-worker-setup`](../../../.claude/skills/packages-worker-setup/SKILL.md) skill:
