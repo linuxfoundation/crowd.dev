@@ -31,6 +31,8 @@ const JOB_POLL_MS = 5000
 
 const HEARTBEAT_INTERVAL_MS = 10_000
 
+const TINYBIRD_REQUEST_TIMEOUT_MS = 60_000
+
 // Imports open at once. The first scan of a full export finds about 2,000; each discovery pass
 // tops the open ones up to this number.
 const MAX_OPEN_IMPORTS = 20
@@ -70,7 +72,9 @@ function getDeps(): Promise<ActivityDeps> {
       return {
         qx: await getPackagesDb(),
         store: createObjectStore(createS3Client(config.s3)),
-        tinybird: new TinybirdClient(getPackagesTinybirdToken()),
+        tinybird: new TinybirdClient(getPackagesTinybirdToken(), {
+          timeoutMs: TINYBIRD_REQUEST_TIMEOUT_MS,
+        }),
         location: parseS3Uri(config.s3.uri),
         presignTtlSec: config.s3.presignTtlSec,
         jobTimeoutSec: config.jobTimeoutSec,

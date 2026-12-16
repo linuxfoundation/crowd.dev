@@ -83,9 +83,12 @@ export class TinybirdClient {
     keepAlive: false, // Disable keep-alive to avoid stale socket reuse
   })
 
-  constructor(token?: string) {
+  private timeoutMs?: number
+
+  constructor(token?: string, options: { timeoutMs?: number } = {}) {
     this.host = process.env.CROWD_TINYBIRD_BASE_URL ?? 'https://api.tinybird.co'
     this.token = token ?? process.env.CROWD_TINYBIRD_ACTIVITIES_TOKEN ?? ''
+    this.timeoutMs = options.timeoutMs
   }
 
   /**
@@ -123,6 +126,7 @@ export class TinybirdClient {
         axios.get<TinybirdJob>(`${this.host}/v0/jobs/${encodeURIComponent(jobId)}`, {
           headers: this.getHeaders(),
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         }),
       )
       return result.data
@@ -159,6 +163,7 @@ export class TinybirdClient {
         const response = await axios.get<TinybirdJob>(`${this.host}/v0/jobs/${jobId}`, {
           headers: this.getHeaders(),
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         })
 
         const status = response.data.status
@@ -309,6 +314,7 @@ export class TinybirdClient {
         axios.get<T>(url, {
           headers: this.getHeaders(),
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         }),
       withRetry,
     )
@@ -380,6 +386,7 @@ export class TinybirdClient {
           headers: this.getHeaders('application/json'),
           responseType: 'json',
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         }),
       withRetry,
     )
@@ -391,7 +398,11 @@ export class TinybirdClient {
     const result = await this.withRetry(async () =>
       axios.get<{ datasources: { name: string; columns?: { name: string }[] }[] }>(
         `${this.host}/v0/datasources`,
-        { headers: this.getHeaders(), httpsAgent: TinybirdClient.httpsAgent },
+        {
+          headers: this.getHeaders(),
+          httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
+        },
       ),
     )
 
@@ -440,6 +451,7 @@ export class TinybirdClient {
           headers: this.getHeaders('application/x-www-form-urlencoded'),
           responseType: 'json',
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         }),
       withRetry,
     )
@@ -484,6 +496,7 @@ export class TinybirdClient {
           headers: this.getHeaders('application/x-www-form-urlencoded'),
           responseType: 'json',
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         }),
       withRetry,
     )
