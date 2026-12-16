@@ -17,7 +17,7 @@ export type LedgerStatus = 'pending' | 'claimed' | 'importing' | 'done' | 'super
 
 export const successMarkerSchema = z.object({
   table: z.enum(LFX_TABLES),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: z.iso.date(),
   export_id: z.string().min(1),
   file: z.string().min(1),
   rows: z.number().int().nonnegative(),

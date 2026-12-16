@@ -97,9 +97,34 @@ describe('parseSuccessMarker', () => {
     ['a bad created_at', { created_at: 'yesterday' }, /not a timestamp/],
     ['a non-parquet format', { format: 'csv' }, /parquet/],
     ['negative rows', { rows: -1 }, /rows/],
+    ['no packages count', { packages: null }, /totals has no packages count/],
+    ['no downloads_count', { downloads_count: null }, /totals has no downloads_count/],
   ])('rejects %s', (_, overrides, error) => {
     const body = JSON.stringify(marker('totals', '2026-12-10', RUN_1, overrides))
     expect(() => parseSuccessMarker(LOCATION, run, body)).toThrow(error)
+  })
+
+  it.each(['2026-99-99', '2026-02-30', '2025-02-29'])('rejects the impossible date %s', (date) => {
+    const body = JSON.stringify(marker('totals', date, RUN_1))
+    expect(() => parseSuccessMarker(LOCATION, runAt('totals', date, RUN_1), body)).toThrow(/date/i)
+  })
+
+  it('accepts a leap day', () => {
+    const body = JSON.stringify(marker('totals', '2028-02-29', RUN_1))
+    expect(parseSuccessMarker(LOCATION, runAt('totals', '2028-02-29', RUN_1), body).day).toBe(
+      '2028-02-29',
+    )
+  })
+
+  it('accepts downloaders without downloads_count, but not without packages', () => {
+    const at = runAt('downloaders', '2026-12-10', RUN_1)
+    const without = (overrides: object) =>
+      JSON.stringify(marker('downloaders', '2026-12-10', RUN_1, overrides))
+
+    expect(parseSuccessMarker(LOCATION, at, without({ downloads_count: null })).packages).toBe(2)
+    expect(() => parseSuccessMarker(LOCATION, at, without({ packages: null }))).toThrow(
+      /downloaders has no packages count/,
+    )
   })
 })
 

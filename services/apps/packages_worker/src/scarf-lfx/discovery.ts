@@ -3,6 +3,7 @@ import { getServiceChildLogger } from '@crowd/logging'
 
 import { insertDiscoveredRuns, listKnownRuns, runId, supersedeOlderPendingRuns } from './ledger'
 import { ObjectStore, toS3Uri } from './s3'
+import { TABLE_TARGETS } from './tables'
 import {
   DiscoveredRun,
   LFX_TABLES,
@@ -54,6 +55,13 @@ export function parseSuccessMarker(
   }
   if (Number.isNaN(Date.parse(marker.created_at))) {
     throw new Error(`_SUCCESS created_at is not a timestamp: ${marker.created_at}`)
+  }
+  const { hasPackages, hasDownloadsCount } = TABLE_TARGETS[run.table]
+  if (hasPackages && marker.packages === null) {
+    throw new Error(`_SUCCESS of ${run.table} has no packages count`)
+  }
+  if (hasDownloadsCount && marker.downloads_count === null) {
+    throw new Error(`_SUCCESS of ${run.table} has no downloads_count`)
   }
   const runPrefix = run.successKey.slice(0, -'_SUCCESS'.length)
   return {

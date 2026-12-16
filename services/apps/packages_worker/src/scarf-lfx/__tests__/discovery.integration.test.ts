@@ -68,6 +68,19 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     })
   })
 
+  it('skips a marker with an impossible date and records the other runs', async () => {
+    putRun(store, 'totals', '2099-02-30', RUN_1)
+    putRun(store, 'totals', '2099-12-10', RUN_1)
+
+    expect(await discoverRuns(qx, store, LOCATION)).toEqual({
+      found: 2,
+      inserted: 1,
+      superseded: 0,
+      invalid: 1,
+    })
+    expect(Object.keys(await ledgerStatuses(qx))).toEqual([`totals 2099-12-10 ${RUN_1}`])
+  })
+
   it('supersedes the older pending run when a newer run of the same table and day appears', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
     await discoverRuns(qx, store, LOCATION)
