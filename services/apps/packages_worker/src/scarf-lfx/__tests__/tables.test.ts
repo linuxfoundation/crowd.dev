@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { cascadeSql, isWithinTtl, replaceCondition, verificationSql } from '../tables'
+import { cascadeSql, replaceCondition, verificationSql } from '../tables'
 
 describe('replaceCondition', () => {
   it.each(['totals', 'versions', 'countries', 'companies', 'downloaders'] as const)(
@@ -23,14 +23,14 @@ describe('verificationSql', () => {
   it('sums downloads for tables that have them', () => {
     expect(verificationSql('companies', '2026-12-10')).toBe(
       'SELECT count() AS rows, toUInt64(sum(downloadsCount)) AS downloadsCount, ' +
-        'uniqExact(packageId) AS packages FROM package_downloads_daily_companies ' +
+        'uniqExact(purl) AS purls FROM package_downloads_daily_companies ' +
         'WHERE toYYYYMMDD(date) = 20261210 FORMAT JSON',
     )
   })
 
-  it('counts rows and packages only for downloaders', () => {
+  it('counts rows and purls only for downloaders', () => {
     expect(verificationSql('downloaders', '2026-12-10')).toBe(
-      'SELECT count() AS rows, NULL AS downloadsCount, uniqExact(packageId) AS packages ' +
+      'SELECT count() AS rows, NULL AS downloadsCount, uniqExact(purl) AS purls ' +
         'FROM package_downloaders_daily_landing WHERE toYYYYMMDD(date) = 20261210 FORMAT JSON',
     )
   })
@@ -39,17 +39,9 @@ describe('verificationSql', () => {
 describe('cascadeSql', () => {
   it('checks the uniques rollup after a downloaders replace', () => {
     expect(cascadeSql('downloaders', '2026-12-10')).toBe(
-      'SELECT count() AS rows, uniqExact(packageId) AS packages ' +
+      'SELECT count() AS rows, uniqExact(purl) AS purls ' +
         'FROM package_downloads_daily_uniques_ds WHERE toYYYYMMDD(date) = 20261210 FORMAT JSON',
     )
     expect(cascadeSql('totals', '2026-12-10')).toBeUndefined()
-  })
-})
-
-describe('isWithinTtl', () => {
-  it('stops row checks once the 7 day landing TTL has passed', () => {
-    expect(isWithinTtl('downloaders', '2026-12-05', new Date('2026-12-11T23:59:59Z'))).toBe(true)
-    expect(isWithinTtl('downloaders', '2026-12-05', new Date('2026-12-12T00:00:00Z'))).toBe(false)
-    expect(isWithinTtl('totals', '2020-01-01', new Date('2026-12-12T00:00:00Z'))).toBe(true)
   })
 })

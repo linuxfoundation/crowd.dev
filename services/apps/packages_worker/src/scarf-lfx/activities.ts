@@ -40,7 +40,6 @@ function getDeps(): Promise<ActivityDeps> {
         presignTtlSec: config.s3.presignTtlSec,
         jobTimeoutSec: config.jobTimeoutSec,
         jobPollMs: JOB_POLL_MS,
-        now: () => new Date(),
       }
     })()
     depsPromise.catch(() => {

@@ -5,7 +5,7 @@ import { getServiceChildLogger } from '@crowd/logging'
 import { LostClaimError, VerificationError } from './errors'
 import { markImporting, recordTinybirdJob } from './ledger'
 import { ObjectStore, parseS3Uri } from './s3'
-import { TABLE_TARGETS, cascadeSql, isWithinTtl, replaceCondition, verificationSql } from './tables'
+import { TABLE_TARGETS, cascadeSql, replaceCondition, verificationSql } from './tables'
 import { ImportedJob, LedgerRun } from './types'
 
 const log = getServiceChildLogger('scarf-lfx-importer')
@@ -22,13 +22,12 @@ export interface ImportDeps {
   presignTtlSec: number
   jobTimeoutSec: number
   jobPollMs: number
-  now: () => Date
 }
 
 interface CountRow {
   rows: number | string
   downloadsCount: number | string | null
-  packages: number | string | null
+  purls: number | string | null
 }
 
 function expectEqual(
@@ -96,11 +95,9 @@ export async function verifyImport(
   const importedRows = Number(counts.rows)
   const importedDownloadsCount = toNumber(counts.downloadsCount)
 
-  if (isWithinTtl(run.table, run.day, deps.now())) {
-    expectEqual(`${target.datasource} rows`, importedRows, run.rows)
-    if (target.hasPackages) {
-      expectEqual(`${target.datasource} packages`, toNumber(counts.packages), run.packages)
-    }
+  expectEqual(`${target.datasource} rows`, importedRows, run.rows)
+  if (target.hasPackages) {
+    expectEqual(`${target.datasource} distinct purls`, toNumber(counts.purls), run.packages)
   }
   if (target.hasDownloadsCount) {
     expectEqual(`${target.datasource} downloadsCount`, importedDownloadsCount, run.downloadsCount)
@@ -109,7 +106,7 @@ export async function verifyImport(
   const cascade = cascadeSql(run.table, run.day)
   if (cascade && target.cascadeDatasource) {
     const uniques = await querySingleRow(deps.tinybird, cascade)
-    expectEqual(`${target.cascadeDatasource} packages`, toNumber(uniques.packages), run.packages)
+    expectEqual(`${target.cascadeDatasource} distinct purls`, toNumber(uniques.purls), run.packages)
   }
 
   return { importedRows, importedDownloadsCount }
@@ -131,7 +128,7 @@ export async function importToTinybird(
     throw new LostClaimError(run)
   }
 
-  const response = await deps.tinybird.importDatasourceFromUrl(target.datasource, url, {
+  const response = await deps.tinybird.importDatasourceFromUrl(target.importDatasource, url, {
     mode: target.mode,
     format: 'parquet',
     replaceCondition: condition,

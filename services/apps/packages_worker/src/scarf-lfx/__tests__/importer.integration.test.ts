@@ -21,7 +21,6 @@ const HAVE_DB =
   !!process.env.CROWD_PACKAGES_DB_PASSWORD
 
 const RUN_1 = '20261211T030000Z-aaaa0001'
-const NOW = new Date('2099-12-11T12:00:00Z')
 
 async function cleanupFixtures(qx: QueryExecutor): Promise<void> {
   await qx.result(`DELETE FROM scarf_lfx_import_ledger WHERE day >= $(from)`, {
@@ -32,8 +31,8 @@ async function cleanupFixtures(qx: QueryExecutor): Promise<void> {
 function matching(run: DiscoveredRun) {
   return (sql: string) => {
     if (sql.includes('package_downloads_daily_uniques_ds'))
-      return [{ rows: 2, packages: run.packages }]
-    return [{ rows: run.rows, downloadsCount: run.downloadsCount, packages: run.packages }]
+      return [{ rows: 2, purls: run.packages }]
+    return [{ rows: run.rows, downloadsCount: run.downloadsCount, purls: run.packages }]
   }
 }
 
@@ -71,7 +70,6 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       presignTtlSec: 7200,
       jobTimeoutSec: 60,
       jobPollMs: 5000,
-      now: () => NOW,
     }
   }
 
@@ -120,7 +118,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
 
     expect(tinybird.imports).toEqual([
       {
-        name: 'package_downloads_daily_totals',
+        name: 'package_downloads_daily_totals_import',
         url: `https://s3.test/lfx-test/lfx-aggregates/aggregation=totals/date=2099-12-10/run=${RUN_1}/data.parquet?X-Amz-Expires=7200`,
         options: {
           mode: 'replace',
@@ -172,7 +170,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
 
   it('fails the check when Tinybird has fewer downloads than _SUCCESS', async () => {
     const run = await seedRun('countries', '2099-12-10')
-    tinybird.answer = () => [{ rows: run.rows, downloadsCount: 28, packages: run.packages }]
+    tinybird.answer = () => [{ rows: run.rows, downloadsCount: 28, purls: run.packages }]
 
     await expect(importAndVerify(run)).rejects.toThrow(
       new VerificationError(
@@ -222,7 +220,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       'companies',
       '2099-12-10',
       {},
-      { columns: ['packageId', 'date', 'downloadsCount'] },
+      { columns: ['packageId', 'lfxPurl', 'lfxRepoDocker', 'date', 'downloadsCount'] },
     )
 
     await expect(importAndVerify(run)).rejects.toThrow(
@@ -235,26 +233,14 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     const run = await seedRun('downloaders', '2099-12-10', { downloadsCount: null })
     tinybird.answer = (sql) =>
       sql.includes('package_downloads_daily_uniques_ds')
-        ? [{ rows: 1, packages: 1 }]
-        : [{ rows: run.rows, downloadsCount: null, packages: run.packages }]
+        ? [{ rows: 1, purls: 1 }]
+        : [{ rows: run.rows, downloadsCount: null, purls: run.packages }]
 
     await expect(importAndVerify(run)).rejects.toThrow(
       new VerificationError(
-        'package_downloads_daily_uniques_ds packages: Tinybird has 1, _SUCCESS says 2',
+        'package_downloads_daily_uniques_ds distinct purls: Tinybird has 1, _SUCCESS says 2',
       ),
     )
-  })
-
-  it('skips the landing row check for downloaders past the 7 day TTL', async () => {
-    const run = await seedRun('downloaders', '2099-11-01', { downloadsCount: null })
-    tinybird.answer = (sql) =>
-      sql.includes('package_downloads_daily_uniques_ds')
-        ? [{ rows: 2, packages: run.packages }]
-        : [{ rows: 0, downloadsCount: null, packages: 0 }]
-
-    await importAndVerify(run)
-
-    expect(tinybird.imports[0].options.replaceCondition).toBe('toYYYYMMDD(date) = 20991101')
   })
 
   it('appends company attributes and confirms the row count from the Tinybird job', async () => {
