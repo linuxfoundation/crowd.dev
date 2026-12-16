@@ -35,7 +35,8 @@ sends its enrichment fields back to `packages` through Kafka. Tinybird is also a
 activity contributor sync in `security-contacts-worker` reads a commit contributor snapshot from
 Tinybird (`CROWD_PACKAGES_TB_TOKEN`) before writing to `packages-db`. `scarf-lfx-import` goes the
 other way: it reads Scarf's daily LFX download exports from S3 and replaces each day in the
-`package_downloads_daily_*` Tinybird datasources from Temporal workflows on its own task queue,
+`package_downloads_daily_*` Tinybird datasources, with a write token of its own
+(`CROWD_SCARF_TB_TOKEN`), from Temporal workflows on its own task queue,
 keeping its progress in `packages-db`. Those datasources are keyed by `ecosystem` and `purl`, with
 no Scarf package ID. A file goes into a `*_import` datasource that keeps it for 6 hours, and a
 materialized view derives both columns from it.

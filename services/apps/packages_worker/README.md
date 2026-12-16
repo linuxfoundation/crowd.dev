@@ -47,18 +47,18 @@ One-off backfills, run by hand: `maven-backfill`, `maven-repo-url-backfill` and
 
 ## Sources
 
-| Source                     | Used by                                                                                                                                                                                                                             |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| deps.dev BigQuery datasets | `bq-dataset-ingest` (the package universe, versions, dependencies, package→project links); see [`deps-dev/README.md`](src/deps-dev/README.md)                                                                                       |
-| Registry APIs              | the npm, PyPI, Maven, Cargo, Go, NuGet, RubyGems and Packagist workers; see [`npm/README.md`](src/npm/README.md) and [`packagist/README.md`](src/packagist/README.md)                                                               |
-| OSV                        | `osv-worker` (advisories and affected ranges)                                                                                                                                                                                       |
-| OpenSSF Scorecard API      | the `scorecard` job kind in `bq-dataset-ingest`                                                                                                                                                                                     |
-| GitHub (App)               | `github-repos-enricher`, `dockerhub-sync` (finds Dockerfiles), `security-contacts-worker` (`CROWD_GITHUB_APP_ID`, `CROWD_GITHUB_PRIVATE_KEY`, `ENRICHER_GITHUB_INSTALLATION_IDS`)                                                   |
-| Docker Hub                 | `dockerhub-sync`                                                                                                                                                                                                                    |
-| An LLM on Amazon Bedrock   | security contacts, member contributors and blast radius                                                                                                                                                                             |
-| Tinybird                   | the git activity contributor sync in `security-contacts-worker` (commit contributor snapshot) and `scarf-lfx-import` (writes the `package_downloads_daily_*` and `scarf_companies` datasources); both use `CROWD_PACKAGES_TB_TOKEN` |
-| Scarf LFX exports on S3    | `scarf-lfx-import` (daily Parquet aggregates with a `_SUCCESS` marker per run; `CROWD_SCARF_S3_*`)                                                                                                                                  |
-| CDP database               | `bq-dataset-ingest` (Scorecard jobs read CDP's GitHub repositories) and `security-contacts-worker` (`CROWD_DB_*`)                                                                                                                   |
+| Source                     | Used by                                                                                                                                                                                                                                                                                            |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| deps.dev BigQuery datasets | `bq-dataset-ingest` (the package universe, versions, dependencies, package→project links); see [`deps-dev/README.md`](src/deps-dev/README.md)                                                                                                                                                      |
+| Registry APIs              | the npm, PyPI, Maven, Cargo, Go, NuGet, RubyGems and Packagist workers; see [`npm/README.md`](src/npm/README.md) and [`packagist/README.md`](src/packagist/README.md)                                                                                                                              |
+| OSV                        | `osv-worker` (advisories and affected ranges)                                                                                                                                                                                                                                                      |
+| OpenSSF Scorecard API      | the `scorecard` job kind in `bq-dataset-ingest`                                                                                                                                                                                                                                                    |
+| GitHub (App)               | `github-repos-enricher`, `dockerhub-sync` (finds Dockerfiles), `security-contacts-worker` (`CROWD_GITHUB_APP_ID`, `CROWD_GITHUB_PRIVATE_KEY`, `ENRICHER_GITHUB_INSTALLATION_IDS`)                                                                                                                  |
+| Docker Hub                 | `dockerhub-sync`                                                                                                                                                                                                                                                                                   |
+| An LLM on Amazon Bedrock   | security contacts, member contributors and blast radius                                                                                                                                                                                                                                            |
+| Tinybird                   | the git activity contributor sync in `security-contacts-worker` (commit contributor snapshot, `CROWD_PACKAGES_TB_TOKEN`) and `scarf-lfx-import` (writes the `package_downloads_daily_*` and `scarf_companies` datasources with `CROWD_SCARF_TB_TOKEN`, counts them with `CROWD_PACKAGES_TB_TOKEN`) |
+| Scarf LFX exports on S3    | `scarf-lfx-import` (daily Parquet aggregates with a `_SUCCESS` marker per run; `CROWD_SCARF_S3_*`)                                                                                                                                                                                                 |
+| CDP database               | `bq-dataset-ingest` (Scorecard jobs read CDP's GitHub repositories) and `security-contacts-worker` (`CROWD_DB_*`)                                                                                                                                                                                  |
 
 ## State
 
@@ -76,29 +76,57 @@ on `repos`, and the governance file sync keeps no progress and rescans on each r
 are tracked in `osspckgs_ingest_jobs`. `scarf-lfx-import` records every export run it finds, and
 whether it was imported, superseded or failed, in `scarf_lfx_import_ledger`. Rows are never deleted.
 The ledger, not Temporal history, decides which run of a day is imported; the workflows only carry
-the run's table, day and export ID. Next to it, `scarf_lfx_import_jobs` lists every Tinybird job an
-import started, until an import saw that job end.
+the run's table, day and export ID. Next to it, `scarf_lfx_import_jobs` has a row for every request
+that can start a Tinybird job, written before the request is sent, until an import saw its job end.
 
-Each discovery pass lists all export days, reads only the `_SUCCESS` markers of runs that are not in
-the ledger, and keeps at most 20 imports open, newest days first. The newest run of a table and day
-replaces that day, however old it is. Tinybird accepts 5 URL imports a minute per workspace, so a
-full export of about 2,000 table-days takes at least 8 hours.
+Each discovery pass, every 5 minutes, lists the export days of the last 14 days, twice the 7 days in
+which Scarf may export a day again. It reads only the `_SUCCESS` markers of runs that are not in the
+ledger and keeps at most 20 imports open, newest days first. The newest run of a table and day
+replaces that day, however old it is. For a backfill, or a day re-exported later than that, start
+one pass over all days by hand:
+
+```bash
+temporal workflow start --task-queue scarf-lfx-import --type discoverScarfLfxRuns \
+  --input '{"fullScan": true}'
+```
+
+Tinybird accepts 5 imports, appends and replaces a minute per workspace, so all workers together
+send at most one job request every 15 seconds; the next send time is kept in
+`scarf_lfx_import_jobs`, so more replicas do not send faster. A full export of about 2,000 table-days
+takes at least 8 hours.
+
+A run with 0 rows deletes its day from the datasource, and for `downloaders` from
+`package_downloads_daily_uniques_ds` too, because a replace with an empty file leaves the old rows in
+place. An empty `company_attributes` run sends nothing.
 
 Before Tinybird is called, the import reads the file's package columns. It fails when the rows,
 purls or downloads differ from `_SUCCESS`, when two Scarf packages share a purl, when a column
-that Tinybird requires has an empty value, or when a replace file has rows of another day. After the import it compares the day in Tinybird with
-`_SUCCESS`. A run that fails one of these checks is `failed` until a newer run of that day arrives.
-When the check after the import fails, the day in Tinybird can be incomplete until then; nothing
-restores it.
+that Tinybird requires has an empty value, or when a replace file has rows of another day. It
+fails too when the Tinybird job ends with an error or quarantines rows. After the import it compares
+the day in Tinybird with `_SUCCESS`, and retries a mismatch twice, 30 and 60 seconds later, in case
+the count ran before the new data was visible. A run that fails one of these checks is `failed`
+until a newer run of that day arrives. When the check after the import fails, the day in Tinybird can
+be incomplete until then; nothing restores it.
 
 An import that stopped waiting can leave its Tinybird job running. The next import of that table and
-day waits until every such job has ended, so an old job cannot overwrite newer data. A lock per
-table and day makes sure only one import at a time checks for running jobs and starts its own.
+day waits until every such job has ended, so an old job cannot overwrite newer data. When the answer
+to a request was lost, the import waits for any running job of that datasource that no row records.
+A short database lock makes sure only one import at a time checks for running jobs and reserves the
+next send time; no transaction stays open while Tinybird is called.
 
 After any other error, such as a Tinybird outage, the run goes back to `pending` and a later pass
 tries it again: after 5 minutes at first, then with a doubling delay of at most 6 hours. The tenth
 failed attempt, about 22 hours after the first, makes it `failed` too. To try a `failed` run again
 by hand, set its `status` to `pending` and its `attempts` to 0.
+
+## Scarf LFX Tinybird token
+
+`scarf-lfx-import` starts its jobs with `CROWD_SCARF_TB_TOKEN`, required at startup. Tinybird asks
+for the workspace-wide `DATASOURCES:CREATE` scope for replaces and deletes; it covers the appends to
+`scarf_companies` and reading the jobs too. Use a token of its own rather than one shared with
+other services. The count queries after an import use the read token `CROWD_PACKAGES_TB_TOKEN`,
+which needs `DATASOURCES:READ` on the `package_downloads_daily_*`,
+`package_downloaders_daily_landing` and `scarf_companies` datasources.
 
 ## Scarf LFX S3 configuration
 
