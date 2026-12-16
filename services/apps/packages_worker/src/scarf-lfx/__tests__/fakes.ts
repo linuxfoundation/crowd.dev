@@ -1,11 +1,12 @@
 import { TinybirdJob, TinybirdJobResponse } from '@crowd/database'
 
 import { TinybirdApi } from '../importer'
-import { ObjectStore } from '../s3'
+import { ObjectStore, ParquetColumns } from '../s3'
 
 export interface FakeParquet {
   rows: number
   columns: string[]
+  data: ParquetColumns
 }
 
 export interface FakeObjectStore extends ObjectStore {
@@ -39,6 +40,11 @@ export function fakeObjectStore(): FakeObjectStore {
       const file = parquet.get(`${bucket}/${key}`)
       if (!file) throw new Error(`NoSuchKey: ${bucket}/${key}`)
       return { rows: file.rows, columns: file.columns }
+    },
+    async *readParquetColumns(bucket, key) {
+      const file = parquet.get(`${bucket}/${key}`)
+      if (!file) throw new Error(`NoSuchKey: ${bucket}/${key}`)
+      yield file.data
     },
   }
 }

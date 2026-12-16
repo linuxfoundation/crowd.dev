@@ -6,6 +6,7 @@ import { getDbConnection } from '@crowd/database'
 import { LostClaimError, VerificationError } from '../errors'
 import { ImportDeps, importToTinybird, precheckParquet, verifyImport } from '../importer'
 import { claimRun, insertDiscoveredRuns, markDone } from '../ledger'
+import { ParquetColumns } from '../s3'
 import { TABLE_TARGETS } from '../tables'
 import { DiscoveredRun, LedgerRun, LfxTable } from '../types'
 import { FakeObjectStore, FakeTinybird, fakeObjectStore, fakeTinybird } from './fakes'
@@ -21,6 +22,14 @@ const HAVE_DB =
   !!process.env.CROWD_PACKAGES_DB_PASSWORD
 
 const RUN_1 = '20261211T030000Z-aaaa0001'
+
+// 4 rows, 2 purls and 29 downloads, as in discoveredRun.
+const PARQUET_DATA: ParquetColumns = {
+  packageId: ['a', 'a', 'b', 'b'],
+  lfxPurl: ['pkg:npm/a', 'pkg:npm/a', null, null],
+  lfxRepoDocker: [null, null, 'acme/b', 'acme/b'],
+  downloadsCount: [10, 9, 8, 2],
+}
 
 async function cleanupFixtures(qx: QueryExecutor): Promise<void> {
   await qx.result(`DELETE FROM scarf_lfx_import_ledger WHERE day >= $(from)`, {
@@ -84,6 +93,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     store.parquet.set(run.dataUri.replace('s3://', ''), {
       rows: parquet.rows ?? run.rows,
       columns: parquet.columns ?? TABLE_TARGETS[table].columns,
+      data: PARQUET_DATA,
     })
     tinybird = fakeTinybird(matching(run))
     return (await claimRun(qx, { table, day, exportId: RUN_1 })) as LedgerRun
