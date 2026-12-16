@@ -75,12 +75,12 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
   })
 
   describe('daily partitions', () => {
-    it('is managed by pg_partman with daily partitions and a retention window', async () => {
+    it('is managed by pg_partman with daily partitions and keeps every day', async () => {
       const config = await qx.selectOne(
-        `SELECT partition_interval AS interval, retention, retention_keep_table AS "keepTable"
+        `SELECT partition_interval AS interval, retention
          FROM partman.part_config WHERE parent_table = 'public.scarf_lfx_import_ledger'`,
       )
-      expect(config).toEqual({ interval: '1 day', retention: '90 days', keepTable: false })
+      expect(config).toEqual({ interval: '1 day', retention: null })
     })
   })
 

@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS scarf_lfx_import_ledger_importable_idx
     ON scarf_lfx_import_ledger (status, day)
     WHERE status IN ('pending', 'claimed', 'importing');
 
--- Retention must stay longer than SCARF_LFX_LOOKBACK_DAYS, or discovery re-imports dropped days.
+-- No retention: discovery scans all export days and imports again what is not in the ledger.
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -58,10 +58,5 @@ BEGIN
       p_start_partition => (CURRENT_DATE - 30)::text
     );
   END IF;
-
-  UPDATE partman.part_config
-     SET retention = '90 days',
-         retention_keep_table = false
-   WHERE parent_table = 'public.scarf_lfx_import_ledger';
 END
 $$;
