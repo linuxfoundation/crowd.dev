@@ -36,7 +36,9 @@ activity contributor sync in `security-contacts-worker` reads a commit contribut
 Tinybird (`CROWD_PACKAGES_TB_TOKEN`) before writing to `packages-db`. `scarf-lfx-import` goes the
 other way: it reads Scarf's daily LFX download exports from S3 and replaces each day in the
 `package_downloads_daily_*` Tinybird datasources from Temporal workflows on its own task queue,
-keeping its progress in `packages-db`.
+keeping its progress in `packages-db`. Those datasources are keyed by `ecosystem` and `purl`, with
+no Scarf package ID. A file goes into a `*_import` datasource that keeps it for 6 hours, and a
+materialized view derives both columns from it.
 
 ```mermaid
 flowchart LR
