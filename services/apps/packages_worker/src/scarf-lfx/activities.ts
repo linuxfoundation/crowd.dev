@@ -16,9 +16,21 @@ const log = getServiceChildLogger('scarf-lfx-import')
 
 const JOB_POLL_MS = 5000
 
+const HEARTBEAT_INTERVAL_MS = 10_000
+
 // Imports open at once. The first scan of a full export finds about 2,000; each discovery pass
 // tops the open ones up to this number.
 const MAX_OPEN_IMPORTS = 20
+
+async function withHeartbeats<T>(fn: () => Promise<T>): Promise<T> {
+  heartbeat()
+  const timer = setInterval(() => heartbeat(), HEARTBEAT_INTERVAL_MS)
+  try {
+    return await fn()
+  } finally {
+    clearInterval(timer)
+  }
+}
 
 interface ActivityDeps extends ImportDeps {
   location: S3Location
@@ -79,23 +91,19 @@ export async function scarfLfxClaimRun(key: RunKey): Promise<LedgerRun | null> {
 export async function scarfLfxCheckParquet(run: LedgerRun): Promise<void> {
   const deps = await getDeps()
   try {
-    await precheckParquet(deps.store, run)
+    await withHeartbeats(() => precheckParquet(deps.store, run))
   } catch (err) {
     throw toActivityError(err)
   }
 }
 
-// Activity: start the Tinybird replace and wait for the job. Heartbeats with every status
-// check, so a cancelled workflow or a stopping worker ends the wait within one poll.
+// Activity: start the Tinybird replace and wait for the job. A cancelled workflow or a stopping
+// worker ends the wait with the next status check.
 export async function scarfLfxImportToTinybird(run: LedgerRun): Promise<ImportedJob> {
   const deps = await getDeps()
   const { cancellationSignal } = Context.current()
-  heartbeat()
   try {
-    return await importToTinybird(deps, run, () => {
-      heartbeat()
-      return cancellationSignal.aborted
-    })
+    return await withHeartbeats(() => importToTinybird(deps, run, () => cancellationSignal.aborted))
   } catch (err) {
     if (cancellationSignal.aborted) throw cancellationSignal.reason
     throw toActivityError(err)

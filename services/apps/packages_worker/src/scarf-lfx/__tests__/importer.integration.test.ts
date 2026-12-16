@@ -5,12 +5,19 @@ import { getDbConnection } from '@crowd/database'
 
 import { LostClaimError, VerificationError } from '../errors'
 import { ImportDeps, importToTinybird, precheckParquet, verifyImport } from '../importer'
-import { claimRun, insertDiscoveredRuns, markDone } from '../ledger'
+import {
+  claimRun,
+  insertDiscoveredRuns,
+  listRunsToImport,
+  markDone,
+  markFailed,
+  supersedeOlderPendingRuns,
+} from '../ledger'
 import { ParquetColumns } from '../s3'
 import { TABLE_TARGETS } from '../tables'
 import { DiscoveredRun, LedgerRun, LfxTable } from '../types'
-import { FakeObjectStore, FakeTinybird, fakeObjectStore, fakeTinybird } from './fakes'
-import { FIXTURE_FROM_DAY, discoveredRun } from './fixtures'
+import { FakeObjectStore, FakeParquet, FakeTinybird, fakeObjectStore, fakeTinybird } from './fakes'
+import { FIXTURE_FROM_DAY, discoveredRun, ledgerStatuses } from './fixtures'
 
 // Integration test: hits the running packages-db. Skipped automatically when any of
 // the DB env vars are missing, matching osv/__tests__/reconcileOsvRanges.integration.test.ts.
@@ -22,6 +29,7 @@ const HAVE_DB =
   !!process.env.CROWD_PACKAGES_DB_PASSWORD
 
 const RUN_1 = '20261211T030000Z-aaaa0001'
+const RUN_2 = '20261211T090000Z-bbbb0002'
 
 // 4 rows, 2 purls and 29 downloads, as in discoveredRun.
 const PARQUET_DATA: ParquetColumns = {
@@ -86,17 +94,18 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     table: LfxTable,
     day: string,
     overrides: Partial<DiscoveredRun> = {},
-    parquet: { rows?: number; columns?: string[] } = {},
+    parquet: Partial<FakeParquet> = {},
+    exportId = RUN_1,
   ): Promise<LedgerRun> {
-    const run = discoveredRun(table, day, RUN_1, overrides)
+    const run = discoveredRun(table, day, exportId, overrides)
     await insertDiscoveredRuns(qx, [run])
     store.parquet.set(run.dataUri.replace('s3://', ''), {
       rows: parquet.rows ?? run.rows,
       columns: parquet.columns ?? TABLE_TARGETS[table].columns,
-      data: PARQUET_DATA,
+      data: parquet.data ?? PARQUET_DATA,
     })
     tinybird = fakeTinybird(matching(run))
-    return (await claimRun(qx, { table, day, exportId: RUN_1 })) as LedgerRun
+    return (await claimRun(qx, { table, day, exportId })) as LedgerRun
   }
 
   // The steps importScarfLfxRun runs, one activity each, without the Temporal wrapper.
@@ -222,6 +231,49 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     await expect(importAndVerify(run)).rejects.toThrow(
       new VerificationError('Parquet row count: the file has 5, _SUCCESS says 4'),
     )
+    expect(tinybird.imports).toEqual([])
+  })
+
+  it('rejects a file with two packages for one purl and then imports a newer run of that day', async () => {
+    const day = '2099-01-05'
+    const shared = { ...PARQUET_DATA, lfxPurl: Array(4).fill('pkg:npm/a') }
+    const rejected = await seedRun('versions', day, {}, { data: shared })
+
+    const error = await importAndVerify(rejected).catch((err) => err)
+    expect(error).toEqual(
+      new VerificationError(
+        'The file has more than one Scarf package for 1 purls, for example pkg:npm/a: a and b',
+      ),
+    )
+    expect(tinybird.imports).toEqual([])
+    await markFailed(qx, rejected, error.message)
+    expect(await listRunsToImport(qx, 20)).toEqual([])
+
+    const newer = await seedRun('versions', day, {}, {}, RUN_2)
+    await supersedeOlderPendingRuns(qx, [day])
+    const job = await importToTinybird(deps(), newer, () => false)
+    const verified = await verifyImport(deps(), newer, job)
+    await markDone(qx, newer, { datasource: job.datasource, jobId: job.jobId, ...verified })
+
+    expect(tinybird.imports[0].options.replaceCondition).toBe('toYYYYMMDD(date) = 20990105')
+    expect(await ledgerStatuses(qx)).toEqual({
+      [`versions ${day} ${RUN_1}`]: { status: 'superseded', supersededBy: RUN_2 },
+      [`versions ${day} ${RUN_2}`]: { status: 'done', supersededBy: null },
+    })
+    expect(await listRunsToImport(qx, 20)).toEqual([])
+  })
+
+  it.each([
+    ['distinct purls', { packages: 3 }, 'Parquet distinct purls: the file has 2, _SUCCESS says 3'],
+    [
+      'downloads',
+      { downloadsCount: 30 },
+      'Parquet downloadsCount: the file has 29, _SUCCESS says 30',
+    ],
+  ])('fails before calling Tinybird when the %s differ from _SUCCESS', async (_, counts, error) => {
+    const run = await seedRun('totals', '2099-12-10', counts)
+
+    await expect(importAndVerify(run)).rejects.toThrow(new VerificationError(error))
     expect(tinybird.imports).toEqual([])
   })
 

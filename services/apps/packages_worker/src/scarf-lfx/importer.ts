@@ -4,6 +4,7 @@ import { getServiceChildLogger } from '@crowd/logging'
 
 import { LostClaimError, VerificationError } from './errors'
 import { markImporting, recordTinybirdJob } from './ledger'
+import { countPackages } from './purls'
 import { ObjectStore, parseS3Uri } from './s3'
 import { TABLE_TARGETS, cascadeSql, replaceCondition, verificationSql } from './tables'
 import { ImportedJob, LedgerRun } from './types'
@@ -53,6 +54,7 @@ async function querySingleRow(tinybird: TinybirdApi, sql: string): Promise<Count
   return row
 }
 
+// Runs before the replace, so a file that fails here never touches the loaded day.
 export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promise<void> {
   const { bucket, prefix: key } = parseS3Uri(run.dataUri)
   const parquet = await store.inspectParquet(bucket, key)
@@ -61,6 +63,11 @@ export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promi
     throw new VerificationError(`Parquet file is missing columns: ${missing.join(', ')}`)
   }
   expectEqual('Parquet row count', parquet.rows, run.rows, 'the file')
+
+  if (!TABLE_TARGETS[run.table].hasPackages) return
+  const counts = await countPackages(store, run)
+  expectEqual('Parquet distinct purls', counts.purls, run.packages, 'the file')
+  expectEqual('Parquet downloadsCount', counts.downloadsCount, run.downloadsCount, 'the file')
 }
 
 function verifyAppend(

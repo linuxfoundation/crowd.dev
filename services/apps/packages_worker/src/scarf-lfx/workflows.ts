@@ -17,12 +17,11 @@ import type { RunKey } from './types'
 const {
   scarfLfxDiscoverRuns,
   scarfLfxClaimRun,
-  scarfLfxCheckParquet,
   scarfLfxFinishImport,
   scarfLfxMarkFailed,
   scarfLfxReleaseClaim,
 } = proxyActivities<typeof activities>({
-  // S3 listing, one Parquet footer read, ledger updates and two Tinybird count queries.
+  // S3 listing, ledger updates and two Tinybird count queries.
   startToCloseTimeout: '10 minutes',
   retry: {
     initialInterval: '30 seconds',
@@ -31,11 +30,11 @@ const {
   },
 })
 
-// The activity heartbeats with every 5-second status poll, so one missed minute means the
-// worker is gone and Temporal retries the import elsewhere. Each retry starts a new
-// Tinybird job; the replace condition makes that safe. On cancellation the workflow waits
-// until the activity has stopped waiting before it releases the claim.
-const { scarfLfxImportToTinybird } = proxyActivities<typeof activities>({
+// These activities heartbeat all the time, so one missed minute means the worker is gone and
+// Temporal retries them elsewhere. Each import retry starts a new Tinybird job; the replace
+// condition makes that safe. On cancellation the workflow waits until the activity has stopped
+// before it releases the claim.
+const { scarfLfxCheckParquet, scarfLfxImportToTinybird } = proxyActivities<typeof activities>({
   startToCloseTimeout: IMPORT_ACTIVITY_TIMEOUT_SEC * 1000,
   heartbeatTimeout: '1 minute',
   cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
