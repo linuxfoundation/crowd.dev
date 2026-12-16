@@ -19,7 +19,7 @@ import {
   IMPORT_ACTIVITY_TIMEOUT_SEC,
   LOCAL_ACTIVITY_TIMEOUT_SEC,
 } from './retryPolicy'
-import type { RunKey } from './types'
+import type { DiscoveryOptions, RunKey } from './types'
 
 // Local activities have slots of their own. As normal activities these short steps would wait
 // behind the file checks and imports, which can hold every slot of the worker for many minutes.
@@ -55,8 +55,8 @@ const { scarfLfxCheckParquet, scarfLfxImportToTinybird } = proxyActivities<typeo
 
 // The workflow ID is per table and day, so while one export run of a day is importing, a newer
 // one waits for the next pass.
-export async function discoverScarfLfxRuns(): Promise<void> {
-  const runs = await scarfLfxDiscoverRuns()
+export async function discoverScarfLfxRuns(options: DiscoveryOptions = {}): Promise<void> {
+  const runs = await scarfLfxDiscoverRuns(options)
   let started = 0
   for (const run of runs) {
     try {

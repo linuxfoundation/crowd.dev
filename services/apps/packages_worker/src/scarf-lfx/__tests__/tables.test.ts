@@ -1,6 +1,15 @@
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
+
 import { describe, expect, it } from 'vitest'
 
-import { cascadeSql, replaceCondition, verificationSql } from '../tables'
+import {
+  LANDING_TTL_DAYS,
+  REEXPORT_WINDOW_DAYS,
+  cascadeSql,
+  replaceCondition,
+  verificationSql,
+} from '../tables'
 
 describe('replaceCondition', () => {
   it.each(['totals', 'versions', 'countries', 'companies', 'downloaders'] as const)(
@@ -43,5 +52,19 @@ describe('cascadeSql', () => {
         'FROM package_downloads_daily_uniques_ds WHERE toYYYYMMDD(date) = 20261210 FORMAT JSON',
     )
     expect(cascadeSql('totals', '2026-12-10')).toBeUndefined()
+  })
+})
+
+describe('landing TTL', () => {
+  it('keeps downloaders longer than Scarf may export a day again', () => {
+    const datasource = readFileSync(
+      resolve(
+        __dirname,
+        '../../../../../libs/tinybird/datasources/package_downloaders_daily_landing.datasource',
+      ),
+      'utf8',
+    )
+    expect(datasource).toContain(`toIntervalDay(${LANDING_TTL_DAYS})`)
+    expect(LANDING_TTL_DAYS).toBeGreaterThan(REEXPORT_WINDOW_DAYS)
   })
 })

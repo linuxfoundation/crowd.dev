@@ -1,15 +1,16 @@
 import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
-import { TinybirdClient, TinybirdJobStatus } from '@crowd/database'
+import { TinybirdClient, TinybirdJob, TinybirdJobError, TinybirdJobStatus } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 
-import { LostClaimError, VerificationError } from './errors'
+import { CountMismatchError, LostClaimError, VerificationError } from './errors'
 import {
+  listRecordedJobIds,
   listUnfinishedJobs,
   markImporting,
   markJobEnded,
   ownsClaim,
-  recordTinybirdJob,
-  withImportLock,
+  recordJobId,
+  reserveJobRequest,
 } from './ledger'
 import { countPackages } from './purls'
 import { ObjectStore, ParquetInfo, parseS3Uri } from './s3'
@@ -20,13 +21,13 @@ import {
   requiredColumns,
   verificationSql,
 } from './tables'
-import { ImportedJob, LedgerRun, S3Location } from './types'
+import { ImportedJob, JobRow, LedgerRun, S3Location } from './types'
 
 const log = getServiceChildLogger('scarf-lfx-importer')
 
 export type TinybirdApi = Pick<
   TinybirdClient,
-  'getJob' | 'importDatasourceFromUrl' | 'waitForJobCompletion'
+  'getJob' | 'listJobs' | 'importDatasourceFromUrl' | 'deleteDatasource' | 'waitForJobCompletion'
 >
 
 export type TinybirdQueryApi = Pick<TinybirdClient, 'executeSql'>
@@ -40,6 +41,9 @@ export interface ImportDeps {
   presignTtlSec: number
   jobTimeoutSec: number
   jobPollMs: number
+  // Time between two job requests of all workers, as Tinybird counts them per workspace.
+  startIntervalMs: number
+  requestTimeoutMs: number
 }
 
 interface CountRow {
@@ -52,12 +56,11 @@ function expectEqual(
   what: string,
   actual: number | null,
   expected: number | null,
-  source = 'Tinybird',
+  source: 'Tinybird' | 'the file' = 'Tinybird',
 ): void {
-  if (expected === null) return
-  if (actual !== expected) {
-    throw new VerificationError(`${what}: ${source} has ${actual}, _SUCCESS says ${expected}`)
-  }
+  if (expected === null || actual === expected) return
+  const message = `${what}: ${source} has ${actual}, _SUCCESS says ${expected}`
+  throw source === 'Tinybird' ? new CountMismatchError(message) : new VerificationError(message)
 }
 
 function toNumber(value: number | string | null | undefined): number | null {
@@ -175,11 +178,42 @@ export async function verifyImport(
   return { importedRows, importedDownloadsCount }
 }
 
+const ACTIVE_JOB_STATUSES: TinybirdJobStatus[] = ['waiting', 'working', 'cancelling']
 const FINAL_JOB_STATUSES: TinybirdJobStatus[] = ['done', 'error', 'cancelled']
 
-// A job of an earlier attempt can outlive it. If it ended after the new import, it would replace
-// the day with its own file, so the new import starts only once every earlier job has ended. The
-// list is read again on every poll, so a job another attempt started meanwhile is waited for too.
+// Tinybird can still create the job of a request a little after the client gave up on it.
+const REQUEST_GRACE_MS = 60_000
+const CLOCK_SKEW_MS = 5 * 60_000
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+// The job of a request whose answer never arrived is found by its datasource: a running job there
+// that no row records.
+async function hasUnrecordedJob(deps: ImportDeps, request: JobRow): Promise<boolean> {
+  if (request.ageMs < deps.requestTimeoutMs + REQUEST_GRACE_MS) return true
+  const createdAfter = new Date(request.startedAt.getTime() - CLOCK_SKEW_MS)
+  const jobs = await Promise.all(
+    ACTIVE_JOB_STATUSES.map((status) => deps.tinybird.listJobs({ status, createdAfter })),
+  )
+  const ids = jobs
+    .flat()
+    .filter((job) => job.datasource?.name === request.datasource)
+    .map((job) => job.id)
+  if (ids.length === 0) return false
+  const recorded = await listRecordedJobIds(deps.qx, ids)
+  return ids.some((id) => !recorded.has(id))
+}
+
+async function isRunning(deps: ImportDeps, row: JobRow): Promise<boolean> {
+  if (row.jobId === null) return hasUnrecordedJob(deps, row)
+  const job = await deps.tinybird.getJob(row.jobId)
+  return job !== null && !FINAL_JOB_STATUSES.includes(job.status)
+}
+
+// A job of an earlier attempt that ended after the new one would replace the day with its own
+// file. The list is read again on every poll, so a job started meanwhile is waited for too.
 export async function waitForEarlierJobs(
   deps: ImportDeps,
   run: LedgerRun,
@@ -187,41 +221,166 @@ export async function waitForEarlierJobs(
   deadline = Date.now() + deps.jobTimeoutSec * 1000,
 ): Promise<void> {
   for (;;) {
-    const running: string[] = []
-    for (const jobId of await listUnfinishedJobs(deps.qx, run)) {
-      if (shouldStop()) throw new Error(`Stopped waiting for earlier job ${jobId}`)
-      const job = await deps.tinybird.getJob(jobId)
-      if (!job || FINAL_JOB_STATUSES.includes(job.status)) {
-        await markJobEnded(deps.qx, jobId)
+    const running: JobRow[] = []
+    for (const row of await listUnfinishedJobs(deps.qx, run)) {
+      if (shouldStop()) throw new Error(`Stopped waiting for earlier job ${row.jobId ?? row.id}`)
+      if (await isRunning(deps, row)) {
+        running.push(row)
       } else {
-        running.push(jobId)
+        await markJobEnded(deps.qx, row.id)
       }
     }
     if (running.length === 0) return
     if (Date.now() >= deadline) {
-      throw new Error(`Earlier Tinybird job ${running[0]} is still running`)
+      throw new Error(`Earlier Tinybird job ${running[0].jobId ?? running[0].id} is still running`)
     }
-    await new Promise((resolve) => setTimeout(resolve, deps.jobPollMs))
+    await sleep(deps.jobPollMs)
   }
 }
 
-// Returns null when a job of the day started since the last wait. Under the lock no other attempt
-// can start a job, so the import starts only when none is running and its job row commits with it.
-async function startImportIfIdle(
+async function sleepUnlessStopped(
+  ms: number,
+  shouldStop: () => boolean,
+  pollMs: number,
+): Promise<boolean> {
+  const until = Date.now() + ms
+  while (!shouldStop()) {
+    const left = until - Date.now()
+    if (left <= 0) return true
+    await sleep(Math.min(left, pollMs))
+  }
+  return false
+}
+
+function wasRejected(err: unknown): boolean {
+  const status = (err as { response?: { status?: unknown } } | null)?.response?.status
+  return typeof status === 'number' && status < 500
+}
+
+interface Deadlines {
+  earlierJobs: number
+  ownJobs: number
+}
+
+type SendJob = () => Promise<{ id: string; job_id?: string }>
+
+// Sends one request in the slot reserveJobRequest gave it. Its row stays open when the answer is
+// lost, so later imports wait until Tinybird shows no job of it.
+async function startJob(
   deps: ImportDeps,
   run: LedgerRun,
-): Promise<{ jobId: string; owned: boolean } | null> {
-  const target = TABLE_TARGETS[run.table]
-  return withImportLock(deps.qx, run, async (tx) => {
-    if (!(await ownsClaim(tx, run))) throw new LostClaimError(run)
-    if ((await listUnfinishedJobs(tx, run)).length > 0) return null
+  datasource: string,
+  send: SendJob,
+  shouldStop: () => boolean,
+  deadlines: Deadlines,
+): Promise<{ rowId: string; jobId: string }> {
+  let request = null
+  while (!request) {
+    await waitForEarlierJobs(deps, run, shouldStop, deadlines.earlierJobs)
+    request = await reserveJobRequest(deps.qx, run, datasource, deps.startIntervalMs)
+  }
+  if (Date.now() + request.waitMs > deadlines.earlierJobs) {
+    await markJobEnded(deps.qx, request.id)
+    throw new Error(`No free Tinybird job slot for ${run.table} ${run.day} before the deadline`)
+  }
+  if (!(await sleepUnlessStopped(request.waitMs, shouldStop, deps.jobPollMs))) {
+    await markJobEnded(deps.qx, request.id)
+    throw new Error(`Stopped before importing ${run.table} ${run.day}`)
+  }
+  if (!(await ownsClaim(deps.qx, run))) {
+    await markJobEnded(deps.qx, request.id)
+    throw new LostClaimError(run)
+  }
 
-    const { bucket, prefix: key } = parseS3Uri(run.dataUri)
-    const url = await deps.store.presignGet(bucket, key, deps.presignTtlSec)
-    // Without client retries, so every request to Tinybird goes through waitForStart.
-    const response = await deps.tinybird.importDatasourceFromUrl(
+  let response: Awaited<ReturnType<SendJob>>
+  try {
+    response = await send()
+  } catch (err) {
+    if (wasRejected(err)) await markJobEnded(deps.qx, request.id)
+    throw err
+  }
+  const jobId = response.job_id ?? response.id
+  if (!(await recordJobId(deps.qx, run, request, jobId))) throw new LostClaimError(run)
+  log.info(
+    { table: run.table, day: run.day, exportId: run.exportId, datasource, jobId },
+    'Tinybird job started',
+  )
+  return { rowId: request.id, jobId }
+}
+
+// A job error, such as a Parquet type Tinybird cannot read, comes back with every retry.
+async function runJob(
+  deps: ImportDeps,
+  run: LedgerRun,
+  datasource: string,
+  send: SendJob,
+  shouldStop: () => boolean,
+  deadlines: Deadlines,
+): Promise<{ jobId: string; job: TinybirdJob }> {
+  const { rowId, jobId } = await startJob(deps, run, datasource, send, shouldStop, deadlines)
+  try {
+    const job = await deps.tinybird.waitForJobCompletion(
+      jobId,
+      deps.jobPollMs,
+      Math.max(0, Math.min(deps.jobTimeoutSec * 1000, deadlines.ownJobs - Date.now())),
+      shouldStop,
+    )
+    await markJobEnded(deps.qx, rowId)
+    return { jobId, job }
+  } catch (err) {
+    if (!(err instanceof TinybirdJobError)) throw err
+    await markJobEnded(deps.qx, rowId)
+    throw err.job.status === 'error' ? new VerificationError(err.message) : err
+  }
+}
+
+// An empty file replaces no partition, so the rows of an empty day are deleted instead. Deletes
+// do not reach materialized views, so each datasource that holds the day is cleared.
+async function clearDay(
+  deps: ImportDeps,
+  run: LedgerRun,
+  shouldStop: () => boolean,
+  deadlines: Deadlines,
+): Promise<string | null> {
+  const target = TABLE_TARGETS[run.table]
+  const condition = replaceCondition(run.table, run.day)
+  if (!condition) return null
+  let lastJobId: string | null = null
+  for (const datasource of [target.datasource, target.cascadeDatasource]) {
+    if (!datasource) continue
+    const send = () => deps.tinybird.deleteDatasource(datasource, condition, false)
+    lastJobId = (await runJob(deps, run, datasource, send, shouldStop, deadlines)).jobId
+  }
+  return lastJobId
+}
+
+// Starts the Tinybird import and waits for its job. shouldStop is polled during every wait, and
+// when it returns true the wait stops.
+export async function importToTinybird(
+  deps: ImportDeps,
+  run: LedgerRun,
+  shouldStop: () => boolean,
+): Promise<ImportedJob> {
+  const target = TABLE_TARGETS[run.table]
+  if (!(await markImporting(deps.qx, run, target.datasource))) {
+    throw new LostClaimError(run)
+  }
+
+  const started = Date.now()
+  const deadlines = {
+    earlierJobs: started + deps.jobTimeoutSec * 1000,
+    ownJobs: started + 2 * deps.jobTimeoutSec * 1000,
+  }
+  if (run.rows === 0) {
+    const jobId = await clearDay(deps, run, shouldStop, deadlines)
+    return { datasource: target.datasource, jobId, quarantineRows: 0, invalidLines: 0 }
+  }
+
+  const { bucket, prefix: key } = parseS3Uri(run.dataUri)
+  const send = async () =>
+    deps.tinybird.importDatasourceFromUrl(
       target.importDatasource,
-      url,
+      await deps.store.presignGet(bucket, key, deps.presignTtlSec),
       {
         mode: target.mode,
         format: 'parquet',
@@ -229,53 +388,14 @@ async function startImportIfIdle(
       },
       false,
     )
-    const jobId = response.job_id ?? response.id
-    // The job row commits even when the claim was lost, so a later import waits for this job.
-    return { jobId, owned: await recordTinybirdJob(tx, run, jobId) }
-  })
-}
-
-// Starts the Tinybird import and waits for its job. waitForStart paces the import requests;
-// shouldStop is polled with every status check, and when it returns true the wait stops.
-export async function importToTinybird(
-  deps: ImportDeps,
-  run: LedgerRun,
-  shouldStop: () => boolean,
-  waitForStart: () => Promise<void> = async () => {},
-): Promise<ImportedJob> {
-  const target = TABLE_TARGETS[run.table]
-  if (!(await markImporting(deps.qx, run, target.datasource))) {
-    throw new LostClaimError(run)
-  }
-
-  const deadline = Date.now() + deps.jobTimeoutSec * 1000
-  let started: { jobId: string; owned: boolean } | null = null
-  while (!started) {
-    await waitForEarlierJobs(deps, run, shouldStop, deadline)
-    await waitForStart()
-    if (shouldStop()) throw new Error(`Stopped before importing ${run.table} ${run.day}`)
-    started = await startImportIfIdle(deps, run)
-  }
-  const { jobId } = started
-  if (!started.owned) throw new LostClaimError(run)
-  log.info(
-    {
-      table: run.table,
-      day: run.day,
-      exportId: run.exportId,
-      datasource: target.datasource,
-      jobId,
-    },
-    'Tinybird import started',
-  )
-
-  const job = await deps.tinybird.waitForJobCompletion(
-    jobId,
-    deps.jobPollMs,
-    deps.jobTimeoutSec * 1000,
+  const { jobId, job } = await runJob(
+    deps,
+    run,
+    target.importDatasource,
+    send,
     shouldStop,
+    deadlines,
   )
-  await markJobEnded(deps.qx, jobId)
   return {
     datasource: target.datasource,
     jobId,

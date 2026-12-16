@@ -16,6 +16,11 @@ export function getPackagesTinybirdToken(): string {
   return requireEnv('CROWD_PACKAGES_TB_TOKEN')
 }
 
+// Needs DATASOURCES:CREATE: the Scarf LFX import replaces and deletes days of its datasources.
+export function getScarfTinybirdToken(): string {
+  return requireEnv('CROWD_SCARF_TB_TOKEN')
+}
+
 export function getPackagesDbConfig() {
   return {
     host: requireEnv('CROWD_PACKAGES_DB_WRITE_HOST'),

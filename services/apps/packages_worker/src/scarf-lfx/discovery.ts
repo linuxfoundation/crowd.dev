@@ -81,14 +81,17 @@ export function parseSuccessMarker(
   }
 }
 
+// fromDay null lists every day.
 export async function listRunsWithSuccess(
   store: ObjectStore,
   location: S3Location,
+  fromDay: string | null,
 ): Promise<RunLocation[]> {
   const runs: RunLocation[] = []
   for (const table of LFX_TABLES) {
     const tablePrefix = joinKey(location.prefix, `aggregation=${table}/date=`)
-    for await (const key of store.listKeys(location.bucket, tablePrefix)) {
+    const startAfter = fromDay === null ? undefined : `${tablePrefix}${fromDay}`
+    for await (const key of store.listKeys(location.bucket, tablePrefix, startAfter)) {
       if (!key.endsWith('/_SUCCESS')) continue
       const run = parseSuccessKey(location.prefix, key)
       if (run) runs.push(run)
@@ -101,9 +104,10 @@ export async function discoverRuns(
   qx: QueryExecutor,
   store: ObjectStore,
   location: S3Location,
+  fromDay: string | null,
 ): Promise<DiscoveryResult> {
-  const locations = await listRunsWithSuccess(store, location)
-  const known = await listKnownRuns(qx)
+  const locations = await listRunsWithSuccess(store, location, fromDay)
+  const known = await listKnownRuns(qx, fromDay)
 
   const runs: DiscoveredRun[] = []
   let invalid = 0

@@ -1,16 +1,31 @@
 import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 
+import { LostClaimError } from './errors'
 import { RUN_MAX_ATTEMPTS, RUN_RETRY_FIRST_DELAY_SEC, RUN_RETRY_MAX_DELAY_SEC } from './retryPolicy'
-import { DiscoveredRun, ImportResult, LedgerRun, LedgerStatus, LfxTable, RunKey } from './types'
+import {
+  DiscoveredRun,
+  ImportResult,
+  JobRow,
+  LedgerRun,
+  LedgerStatus,
+  LfxTable,
+  RunKey,
+} from './types'
 
 export function runId({ table, day, exportId }: RunKey): string {
   return `${table}/${day}/${exportId}`
 }
 
-export async function listKnownRuns(qx: QueryExecutor): Promise<Set<string>> {
+// fromDay null lists every run.
+export async function listKnownRuns(
+  qx: QueryExecutor,
+  fromDay: string | null,
+): Promise<Set<string>> {
   const runs: RunKey[] = await qx.select(
     `SELECT day::text AS day, table_name AS "table", export_id AS "exportId"
-     FROM scarf_lfx_import_ledger`,
+     FROM scarf_lfx_import_ledger
+     WHERE $(fromDay)::date IS NULL OR day >= $(fromDay)::date`,
+    { fromDay },
   )
   return new Set(runs.map(runId))
 }
@@ -156,20 +171,6 @@ export async function markImporting(
   return updated === 1
 }
 
-// Serializes the check for running jobs, the import request and its job row per table and day.
-export async function withImportLock<T>(
-  qx: QueryExecutor,
-  run: LedgerRun,
-  fn: (tx: QueryExecutor) => Promise<T>,
-): Promise<T> {
-  return qx.tx(async (tx) => {
-    await tx.select(`SELECT pg_advisory_xact_lock(hashtext($(key)))`, {
-      key: `scarf-lfx-import/${run.table}/${run.day}`,
-    })
-    return fn(tx)
-  })
-}
-
 export async function ownsClaim(qx: QueryExecutor, run: LedgerRun): Promise<boolean> {
   const row = await qx.selectOneOrNone(
     `SELECT 1 FROM scarf_lfx_import_ledger WHERE ${OWNED_BY_CLAIM}`,
@@ -178,19 +179,48 @@ export async function ownsClaim(qx: QueryExecutor, run: LedgerRun): Promise<bool
   return row !== null
 }
 
-// The job is kept even when the claim was lost: a later import must still wait for it to end.
-export async function recordTinybirdJob(
+export interface JobRequest {
+  id: string
+  waitMs: number
+}
+
+// One lock for all tables and days, so each send time is at least intervalMs after the one before.
+// Returns null while a job of the day may still be running.
+export async function reserveJobRequest(
   qx: QueryExecutor,
   run: LedgerRun,
+  datasource: string,
+  intervalMs: number,
+): Promise<JobRequest | null> {
+  return qx.tx(async (tx) => {
+    await tx.select(`SELECT pg_advisory_xact_lock(hashtext('scarf-lfx-import/job-requests'))`)
+    if (!(await ownsClaim(tx, run))) throw new LostClaimError(run)
+    if ((await listUnfinishedJobs(tx, run)).length > 0) return null
+    const row = await tx.selectOne(
+      `INSERT INTO scarf_lfx_import_jobs (day, table_name, export_id, datasource, started_at)
+       SELECT $(day), $(table), $(exportId), $(datasource),
+              GREATEST(clock_timestamp(), MAX(started_at) + make_interval(secs => $(intervalSec)))
+       FROM scarf_lfx_import_jobs
+       RETURNING id::text AS id,
+                 GREATEST(0, EXTRACT(EPOCH FROM started_at - clock_timestamp()) * 1000) AS "waitMs"`,
+      { ...claimParams(run), datasource, intervalSec: intervalMs / 1000 },
+    )
+    return { id: row.id, waitMs: Number(row.waitMs) }
+  })
+}
+
+// The job is kept even when the claim was lost: a later import must still wait for it to end.
+export async function recordJobId(
+  qx: QueryExecutor,
+  run: LedgerRun,
+  request: JobRequest,
   jobId: string,
 ): Promise<boolean> {
   return qx.tx(async (tx) => {
-    await tx.result(
-      `INSERT INTO scarf_lfx_import_jobs (job_id, day, table_name, export_id, started_at)
-       VALUES ($(jobId), $(day), $(table), $(exportId), clock_timestamp())
-       ON CONFLICT (job_id) DO NOTHING`,
-      { ...claimParams(run), jobId },
-    )
+    await tx.result(`UPDATE scarf_lfx_import_jobs SET job_id = $(jobId) WHERE id = $(id)::bigint`, {
+      id: request.id,
+      jobId,
+    })
     const updated = await tx.result(
       `UPDATE scarf_lfx_import_ledger SET tinybird_job_id = $(jobId), updated_at = NOW()
        WHERE ${OWNED_BY_CLAIM}`,
@@ -200,30 +230,52 @@ export async function recordTinybirdJob(
   })
 }
 
-export async function markJobEnded(qx: QueryExecutor, jobId: string): Promise<void> {
+export async function markJobEnded(qx: QueryExecutor, id: string): Promise<void> {
   await qx.result(
-    `UPDATE scarf_lfx_import_jobs SET ended_at = NOW() WHERE job_id = $(jobId) AND ended_at IS NULL`,
-    { jobId },
+    `UPDATE scarf_lfx_import_jobs SET ended_at = NOW() WHERE id = $(id)::bigint AND ended_at IS NULL`,
+    { id },
   )
 }
 
 // Jobs of this day whose end no attempt has seen, also of older runs: they may still be running.
-export async function listUnfinishedJobs(qx: QueryExecutor, run: LedgerRun): Promise<string[]> {
-  const rows: { jobId: string }[] = await qx.select(
-    `SELECT job_id AS "jobId" FROM scarf_lfx_import_jobs
+export async function listUnfinishedJobs(qx: QueryExecutor, run: LedgerRun): Promise<JobRow[]> {
+  const rows: (Omit<JobRow, 'startedAt' | 'ageMs'> & { startedAt: string; ageMs: string })[] =
+    await qx.select(
+      `SELECT id::text AS id, job_id AS "jobId", datasource, started_at AS "startedAt",
+            EXTRACT(EPOCH FROM clock_timestamp() - started_at) * 1000 AS "ageMs"
+     FROM scarf_lfx_import_jobs
      WHERE day = $(day) AND table_name = $(table) AND ended_at IS NULL
-     ORDER BY started_at`,
-    claimParams(run),
+     ORDER BY started_at, id`,
+      claimParams(run),
+    )
+  return rows.map((row) => ({
+    ...row,
+    startedAt: new Date(row.startedAt),
+    ageMs: Number(row.ageMs),
+  }))
+}
+
+export async function listRecordedJobIds(
+  qx: QueryExecutor,
+  jobIds: string[],
+): Promise<Set<string>> {
+  const rows: { jobId: string }[] = await qx.select(
+    `SELECT job_id AS "jobId" FROM scarf_lfx_import_jobs WHERE job_id = ANY($(jobIds)::text[])`,
+    { jobIds },
   )
-  return rows.map(({ jobId }) => jobId)
+  return new Set(rows.map(({ jobId }) => jobId))
 }
 
 // A retry can arrive after the first attempt committed; the row is then done by the same job.
-async function isDoneByJob(qx: QueryExecutor, run: LedgerRun, jobId: string): Promise<boolean> {
+async function isDoneByJob(
+  qx: QueryExecutor,
+  run: LedgerRun,
+  jobId: string | null,
+): Promise<boolean> {
   const row = await qx.selectOneOrNone(
     `SELECT 1 FROM scarf_lfx_import_ledger
      WHERE day = $(day) AND table_name = $(table) AND export_id = $(exportId)
-       AND status = 'done' AND tinybird_job_id = $(jobId)`,
+       AND status = 'done' AND tinybird_job_id IS NOT DISTINCT FROM $(jobId)`,
     { ...claimParams(run), jobId },
   )
   return row !== null

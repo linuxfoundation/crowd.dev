@@ -1,4 +1,9 @@
-import { TinybirdJob, TinybirdJobResponse, TinybirdJobStatus } from '@crowd/database'
+import {
+  TinybirdJob,
+  TinybirdJobError,
+  TinybirdJobResponse,
+  TinybirdJobStatus,
+} from '@crowd/database'
 
 import { TinybirdApi, TinybirdQueryApi } from '../importer'
 import { ObjectStore, ParquetColumns } from '../s3'
@@ -21,11 +26,11 @@ export function fakeObjectStore(): FakeObjectStore {
   return {
     objects,
     parquet,
-    async *listKeys(bucket, prefix) {
+    async *listKeys(bucket, prefix, startAfter = '') {
       const keys = [...objects.keys()]
         .filter((k) => k.startsWith(`${bucket}/`))
         .map((k) => k.slice(bucket.length + 1))
-        .filter((k) => k.startsWith(prefix))
+        .filter((k) => k.startsWith(prefix) && k > startAfter)
         .sort()
       for (const key of keys) yield key
     },
@@ -57,6 +62,12 @@ export interface ImportCall {
   withRetry?: boolean
 }
 
+export interface DeleteCall {
+  name: string
+  condition: string
+  withRetry?: boolean
+}
+
 export interface WaitCall {
   jobId: string
   pollMs: number
@@ -65,18 +76,37 @@ export interface WaitCall {
 
 export interface FakeTinybird extends TinybirdApi, TinybirdQueryApi {
   imports: ImportCall[]
+  deletes: DeleteCall[]
   waits: WaitCall[]
   sql: { sql: string; withRetry?: boolean }[]
+  listed: { status?: TinybirdJobStatus; createdAfter?: Date }[]
   job: TinybirdJob
   earlierJobs: Record<string, TinybirdJobStatus[]>
+  // What GET /v0/jobs returns, filtered by status.
+  workspaceJobs: TinybirdJob[]
+  // Thrown by the next request that would start a job.
+  requestError: unknown
   answer: (sql: string) => Record<string, unknown>[]
 }
 
 export function fakeTinybird(answer: (sql: string) => Record<string, unknown>[]): FakeTinybird {
+  async function startJob(jobId: string) {
+    const error = fake.requestError
+    fake.requestError = undefined
+    if (error) throw error
+    return {
+      id: jobId,
+      job_id: jobId,
+      job_url: `https://tb.test/v0/jobs/${jobId}`,
+      status: 'waiting',
+    }
+  }
   const fake: FakeTinybird = {
     imports: [],
+    deletes: [],
     waits: [],
     sql: [],
+    listed: [],
     job: {
       id: 'job-1',
       status: 'done',
@@ -85,24 +115,32 @@ export function fakeTinybird(answer: (sql: string) => Record<string, unknown>[])
       statistics: { row_count: 4 },
     },
     earlierJobs: {},
+    workspaceJobs: [],
+    requestError: undefined,
     answer,
     async getJob(jobId) {
       const status = fake.earlierJobs[jobId]?.shift()
       return status ? { id: jobId, status } : null
     },
+    async listJobs(filters) {
+      fake.listed.push(filters)
+      return fake.workspaceJobs.filter((job) => !filters.status || job.status === filters.status)
+    },
     async importDatasourceFromUrl(name, url, options, withRetry) {
       fake.imports.push({ name, url, options, withRetry })
-      return {
-        id: 'job-1',
-        job_id: 'job-1',
-        job_url: 'https://tb.test/v0/jobs/job-1',
-        status: 'waiting',
-      } as TinybirdJobResponse
+      return startJob(`job-${fake.imports.length}`) as Promise<TinybirdJobResponse>
+    },
+    async deleteDatasource(name, condition, withRetry) {
+      fake.deletes.push({ name, condition, withRetry })
+      return startJob(`delete-${fake.deletes.length}`) as ReturnType<
+        TinybirdApi['deleteDatasource']
+      >
     },
     async waitForJobCompletion(jobId, pollMs = 5000, timeoutMs = 300000) {
       fake.waits.push({ jobId, pollMs, timeoutMs })
-      if (fake.job.status === 'error') {
-        throw new Error(`Tinybird job ${jobId} failed: ${fake.job.error || 'Unknown error'}`)
+      if (fake.job.status === 'error' || fake.job.status === 'cancelled') {
+        const reason = fake.job.status === 'error' ? `failed: ${fake.job.error}` : 'was cancelled'
+        throw new TinybirdJobError(`Tinybird job ${jobId} ${reason}`, fake.job)
       }
       if (fake.job.status !== 'done') {
         throw new Error(`Timeout waiting for job ${jobId} to complete after ${timeoutMs}ms`)

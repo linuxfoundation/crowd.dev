@@ -57,8 +57,8 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     })
     putRun(store, 'versions', '2099-12-10', RUN_1, { marker: { export_id: RUN_2 } })
 
-    const first = await discoverRuns(qx, store, LOCATION)
-    const second = await discoverRuns(qx, store, LOCATION)
+    const first = await discoverRuns(qx, store, LOCATION, null)
+    const second = await discoverRuns(qx, store, LOCATION, null)
 
     expect(first).toEqual({ found: 3, inserted: 2, superseded: 0, invalid: 1 })
     expect(second).toEqual({ found: 3, inserted: 0, superseded: 0, invalid: 1 })
@@ -72,7 +72,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     putRun(store, 'totals', '2099-02-30', RUN_1)
     putRun(store, 'totals', '2099-12-10', RUN_1)
 
-    expect(await discoverRuns(qx, store, LOCATION)).toEqual({
+    expect(await discoverRuns(qx, store, LOCATION, null)).toEqual({
       found: 2,
       inserted: 1,
       superseded: 0,
@@ -83,10 +83,10 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
 
   it('supersedes the older pending run when a newer run of the same table and day appears', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
-    await discoverRuns(qx, store, LOCATION)
+    await discoverRuns(qx, store, LOCATION, null)
     putRun(store, 'totals', '2099-12-10', RUN_2)
 
-    const result = await discoverRuns(qx, store, LOCATION)
+    const result = await discoverRuns(qx, store, LOCATION, null)
 
     expect(result).toEqual({ found: 2, inserted: 1, superseded: 1, invalid: 0 })
     expect(await ledgerStatuses(qx)).toEqual({
@@ -96,7 +96,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
   })
   it('reads a _SUCCESS marker only until its run is in the ledger', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
-    await discoverRuns(qx, store, LOCATION)
+    await discoverRuns(qx, store, LOCATION, null)
     putRun(store, 'totals', '2099-12-10', RUN_2)
     const read: string[] = []
     const { getText } = store
@@ -105,11 +105,22 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
       return getText(bucket, key)
     }
 
-    await discoverRuns(qx, store, LOCATION)
-    await discoverRuns(qx, store, LOCATION)
+    await discoverRuns(qx, store, LOCATION, null)
+    await discoverRuns(qx, store, LOCATION, null)
 
     expect(read).toEqual([
       `lfx-aggregates/aggregation=totals/date=2099-12-10/run=${RUN_2}/_SUCCESS`,
     ])
+  })
+
+  it('finds a run of an older day only with a full scan', async () => {
+    putRun(store, 'totals', '2099-12-01', RUN_1)
+    putRun(store, 'totals', '2099-12-10', RUN_1)
+
+    const recent = await discoverRuns(qx, store, LOCATION, '2099-12-05')
+    const full = await discoverRuns(qx, store, LOCATION, null)
+
+    expect(recent).toEqual({ found: 1, inserted: 1, superseded: 0, invalid: 0 })
+    expect(full).toEqual({ found: 2, inserted: 1, superseded: 0, invalid: 0 })
   })
 })

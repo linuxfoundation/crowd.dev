@@ -2,8 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { getDbConnection } from '@crowd/database'
+import { TinybirdJob, TinybirdJobError } from '@crowd/database'
 
-import { LostClaimError, VerificationError } from '../errors'
+import { CountMismatchError, LostClaimError, VerificationError } from '../errors'
 import {
   ImportDeps,
   importToTinybird,
@@ -18,7 +19,6 @@ import {
   listUnfinishedJobs,
   markDone,
   markFailed,
-  recordTinybirdJob,
   retryLater,
   supersedeOlderPendingRuns,
 } from '../ledger'
@@ -102,7 +102,33 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       presignTtlSec: 7200,
       jobTimeoutSec: 60,
       jobPollMs: 5000,
+      startIntervalMs: 0,
+      requestTimeoutMs: 60_000,
     }
+  }
+
+  async function insertJobRow(
+    run: LedgerRun,
+    jobId: string | null,
+    { ageSec = 0, ended = false, datasource = 'package_downloads_daily_totals_import' } = {},
+  ): Promise<void> {
+    await qx.result(
+      `INSERT INTO scarf_lfx_import_jobs
+         (day, table_name, export_id, job_id, datasource, started_at, ended_at)
+       VALUES ($(day), $(table), $(exportId), $(jobId), $(datasource),
+               NOW() - make_interval(secs => $(ageSec)), CASE WHEN $(ended) THEN NOW() END)`,
+      { ...run, jobId, datasource, ageSec, ended },
+    )
+  }
+
+  async function unfinishedJobIds(run: LedgerRun): Promise<(string | null)[]> {
+    return (await listUnfinishedJobs(qx, run)).map((row) => row.jobId)
+  }
+
+  // A request of another table that was sent ms from now, so the next one waits for its slot.
+  async function occupySlot(ms: number): Promise<void> {
+    const other = await seedRun('countries', '2099-12-31')
+    await insertJobRow(other, 'slot-job', { ageSec: -ms / 1000, ended: true })
   }
 
   async function seedRun(
@@ -204,7 +230,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     const day = '2099-12-10'
 
     async function newerRunAfter(older: LedgerRun): Promise<LedgerRun> {
-      await recordTinybirdJob(qx, older, 'old-job')
+      await insertJobRow(older, 'old-job')
       await retryLater(qx, older, 'Timeout waiting for job old-job')
       return seedRun('totals', day, {}, {}, RUN_2)
     }
@@ -224,7 +250,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       const getJob = tinybird.getJob
       tinybird.getJob = async (jobId) => {
         if (!tinybird.earlierJobs['late-job']) {
-          await recordTinybirdJob(qx, run, 'late-job')
+          await insertJobRow(run, 'late-job')
           tinybird.earlierJobs['late-job'] = ['working', 'done']
         }
         return getJob(jobId)
@@ -255,16 +281,73 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       }
 
       await expect(importToTinybird(deps(), stale, () => false)).rejects.toThrow(LostClaimError)
-      expect(await newer).toMatchObject({ jobId: 'job-1' })
+      expect(await newer).toMatchObject({ jobId: 'job-2' })
 
       expect(events).toEqual(['stale import sent', 'newer import sent'])
       expect(tinybird.earlierJobs['stale-job']).toEqual([])
       expect(await listUnfinishedJobs(qx, stale)).toEqual([])
     })
 
+    it('waits for a request that is still being sent', async () => {
+      const run = await seedRun('totals', day)
+      await insertJobRow(run, null)
+
+      await expect(
+        waitForEarlierJobs({ ...deps(), jobTimeoutSec: 0 }, run, () => false),
+      ).rejects.toThrow('is still running')
+      expect(tinybird.listed).toEqual([])
+    })
+
+    it('finds the job of a request whose answer was lost by its datasource', async () => {
+      const run = await seedRun('totals', day)
+      await insertJobRow(run, null, { ageSec: 300 })
+      const lost: TinybirdJob = {
+        id: 'lost-job',
+        status: 'working',
+        datasource: { id: 't_1', name: 'package_downloads_daily_totals_import' },
+      }
+      let polls = 0
+      tinybird.listJobs = async ({ status }) => {
+        if (status === 'waiting') polls++
+        return polls === 1 && status === 'working' ? [lost] : []
+      }
+
+      await waitForEarlierJobs({ ...deps(), jobPollMs: 1 }, run, () => false)
+
+      expect(polls).toBe(2)
+      expect(await listUnfinishedJobs(qx, run)).toEqual([])
+    })
+
+    it('ends a lost request when only recorded jobs or other datasources are running', async () => {
+      const run = await seedRun('totals', day)
+      await insertJobRow(run, null, { ageSec: 300 })
+      await insertJobRow(run, 'known-job', { ended: true })
+      tinybird.workspaceJobs = [
+        {
+          id: 'known-job',
+          status: 'working',
+          datasource: { id: 't_1', name: 'package_downloads_daily_totals_import' },
+        },
+        {
+          id: 'other-job',
+          status: 'waiting',
+          datasource: { id: 't_2', name: 'package_downloads_daily_versions_import' },
+        },
+      ]
+
+      await waitForEarlierJobs(deps(), run, () => false)
+
+      expect(tinybird.listed.map(({ status }) => status)).toEqual([
+        'waiting',
+        'working',
+        'cancelling',
+      ])
+      expect(await listUnfinishedJobs(qx, run)).toEqual([])
+    })
+
     it('waits for the job of an earlier attempt of the same run', async () => {
       const run = await seedRun('totals', day)
-      await recordTinybirdJob(qx, run, 'old-job')
+      await insertJobRow(run, 'old-job')
       tinybird.earlierJobs['old-job'] = ['working', 'cancelled', 'cancelled']
 
       await waitForEarlierJobs({ ...deps(), jobPollMs: 1 }, run, () => false)
@@ -281,7 +364,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
         importedDownloadsCount: 29,
       })
       const run = await seedRun('totals', day, {}, {}, RUN_2)
-      await recordTinybirdJob(qx, run, 'forgotten-job')
+      await insertJobRow(run, 'forgotten-job')
       tinybird.earlierJobs['done-job'] = ['working']
 
       await waitForEarlierJobs(deps(), run, () => false)
@@ -292,8 +375,8 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
 
     it('waits for every job an earlier attempt of the same claim started', async () => {
       const run = await seedRun('totals', day)
-      await recordTinybirdJob(qx, run, 'retry-job')
-      await recordTinybirdJob(qx, run, 'late-job')
+      await insertJobRow(run, 'retry-job')
+      await insertJobRow(run, 'late-job')
       tinybird.earlierJobs['retry-job'] = ['working', 'done']
       tinybird.earlierJobs['late-job'] = ['working', 'done']
 
@@ -334,16 +417,18 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
   })
 
   it('does not start a Tinybird job when the claim is taken over during the pacing wait', async () => {
+    await occupySlot(300)
     const stale = await seedRun('totals', '2099-12-10')
-    const takeOver = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 5))
-      await claimRun(qx, { table: 'totals', day: '2099-12-10', exportId: RUN_1 })
-    }
-
-    await expect(importToTinybird(deps(), stale, () => false, takeOver)).rejects.toThrow(
-      LostClaimError,
+    const takeOver = new Promise((resolve) => setTimeout(resolve, 50)).then(() =>
+      claimRun(qx, { table: 'totals', day: '2099-12-10', exportId: RUN_1 }),
     )
+
+    await expect(
+      importToTinybird({ ...deps(), startIntervalMs: 0, jobPollMs: 10 }, stale, () => false),
+    ).rejects.toThrow(LostClaimError)
+    await takeOver
     expect(tinybird.imports).toEqual([])
+    expect(await listUnfinishedJobs(qx, stale)).toEqual([])
   })
 
   it('keeps the job of a newer claim when a stale import returns late', async () => {
@@ -352,49 +437,110 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     let current: LedgerRun | undefined
     tinybird.importDatasourceFromUrl = async (...args) => {
       current = (await claimRun(qx, { table: 'totals', day: '2099-12-10', exportId: RUN_1 }))!
-      await recordTinybirdJob(qx, current, 'job-2')
+      await insertJobRow(current, 'job-2')
       return { ...(await original(...args)), id: 'stale-job', job_id: 'stale-job' }
     }
     await new Promise((resolve) => setTimeout(resolve, 5))
 
     await expect(importToTinybird(deps(), stale, () => false)).rejects.toThrow(LostClaimError)
-    expect(await ledgerRow()).toMatchObject({ status: 'claimed', jobId: 'job-2' })
-    expect(await listUnfinishedJobs(qx, current as LedgerRun)).toEqual(['job-2', 'stale-job'])
+    expect(await ledgerRow()).toMatchObject({ status: 'claimed', jobId: null })
+    expect(await unfinishedJobIds(current as LedgerRun)).toEqual(['stale-job', 'job-2'])
   })
 
-  it('paces the import request after the ledger update and before presigning', async () => {
-    const run = await seedRun('totals', '2099-12-10')
-    const events: string[] = []
+  it('spaces job requests of all workers by the start interval, presigning right before each', async () => {
+    const first = await seedRun('totals', '2099-12-10')
+    const second = await seedRun('versions', '2099-12-10')
+    const sent: { url: string; at: number }[] = []
+    const original = tinybird.importDatasourceFromUrl
+    tinybird.importDatasourceFromUrl = async (name, url, ...rest) => {
+      sent.push({ url, at: Date.now() })
+      return original(name, url, ...rest)
+    }
+    const presigned: number[] = []
     const presign = store.presignGet
     store.presignGet = async (...args) => {
-      events.push('presign')
+      presigned.push(Date.now())
       return presign(...args)
     }
-    const waitForStart = async () => {
-      events.push(`wait ${(await ledgerRow()).status}`)
-    }
+    const paced = { ...deps(), startIntervalMs: 300 }
 
-    await importToTinybird(deps(), run, () => false, waitForStart)
+    await Promise.all([
+      importToTinybird(paced, first, () => false),
+      importToTinybird(paced, second, () => false),
+    ])
 
-    expect(events).toEqual(['wait importing', 'presign'])
-    expect(tinybird.imports).toHaveLength(1)
+    expect(sent).toHaveLength(2)
+    expect(sent[1].at - sent[0].at).toBeGreaterThanOrEqual(250)
+    expect(presigned[1]).toBeGreaterThanOrEqual(sent[0].at + 250)
   })
 
   it('does not send the import when the activity is cancelled during the pacing wait', async () => {
+    await occupySlot(300)
     const run = await seedRun('totals', '2099-12-10')
-    let stopped = false
+    const stopAt = Date.now() + 50
 
     await expect(
-      importToTinybird(
-        deps(),
-        run,
-        () => stopped,
-        async () => {
-          stopped = true
-        },
-      ),
+      importToTinybird({ ...deps(), jobPollMs: 10 }, run, () => Date.now() >= stopAt),
     ).rejects.toThrow('Stopped before importing totals 2099-12-10')
     expect(tinybird.imports).toEqual([])
+    expect(await listUnfinishedJobs(qx, run)).toEqual([])
+  })
+
+  it.each([
+    ['keeps the request open when the answer was lost', { response: { status: 503 } }, [null]],
+    ['ends the request when Tinybird refused it', { response: { status: 429 } }, []],
+  ])('%s', async (_, error, unfinished) => {
+    const run = await seedRun('totals', '2099-12-10')
+    tinybird.requestError = error
+
+    await expect(importToTinybird(deps(), run, () => false)).rejects.toBe(error)
+    expect(await unfinishedJobIds(run)).toEqual(unfinished)
+  })
+
+  it('deletes an empty day from the datasource and the uniques rollup instead of importing', async () => {
+    const run = await seedRun('downloaders', '2099-12-10', {
+      rows: 0,
+      downloadsCount: null,
+      packages: 0,
+    })
+    tinybird.answer = () => [{ rows: 0, downloadsCount: null, purls: 0 }]
+
+    const job = await importToTinybird(deps(), run, () => false)
+    const verified = await verifyImport(deps(), run, job)
+    await markDone(qx, run, { datasource: job.datasource, jobId: job.jobId, ...verified })
+
+    expect(tinybird.imports).toEqual([])
+    expect(tinybird.deletes).toEqual([
+      {
+        name: 'package_downloaders_daily_landing',
+        condition: 'toYYYYMMDD(date) = 20991210',
+        withRetry: false,
+      },
+      {
+        name: 'package_downloads_daily_uniques_ds',
+        condition: 'toYYYYMMDD(date) = 20991210',
+        withRetry: false,
+      },
+    ])
+    expect(tinybird.waits.map(({ jobId }) => jobId)).toEqual(['delete-1', 'delete-2'])
+    expect(await ledgerRow()).toMatchObject({ status: 'done', jobId: 'delete-2', importedRows: 0 })
+    expect(await listUnfinishedJobs(qx, run)).toEqual([])
+  })
+
+  it('sends nothing for an empty append', async () => {
+    const run = await seedRun('company_attributes', '2099-12-10', {
+      rows: 0,
+      downloadsCount: null,
+      packages: null,
+    })
+
+    const job = await importToTinybird(deps(), run, () => false)
+    const verified = await verifyImport(deps(), run, job)
+    await markDone(qx, run, { datasource: job.datasource, jobId: job.jobId, ...verified })
+
+    expect(job.jobId).toBeNull()
+    expect([...tinybird.imports, ...tinybird.deletes]).toEqual([])
+    expect(await ledgerRow()).toMatchObject({ status: 'done', jobId: null })
   })
 
   it('runs the count queries on the query client and without client retries', async () => {
@@ -408,14 +554,15 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     expect(queries.sql).toEqual([expect.objectContaining({ withRetry: false })])
   })
 
-  it('fails the check when Tinybird has fewer downloads than _SUCCESS', async () => {
+  it('reports a count mismatch in Tinybird apart from a failed check, so it can be retried', async () => {
     const run = await seedRun('countries', '2099-12-10')
     tinybird.answer = () => [{ rows: run.rows, downloadsCount: 28, purls: run.packages }]
 
-    await expect(importAndVerify(run)).rejects.toThrow(
-      new VerificationError(
-        'package_downloads_daily_countries downloadsCount: Tinybird has 28, _SUCCESS says 29',
-      ),
+    const error = await importAndVerify(run).catch((err) => err)
+
+    expect(error).toBeInstanceOf(CountMismatchError)
+    expect(error.message).toBe(
+      'package_downloads_daily_countries downloadsCount: Tinybird has 28, _SUCCESS says 29',
     )
   })
 
@@ -428,13 +575,25 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     )
   })
 
-  it('fails the import when the Tinybird job errors', async () => {
+  it('fails the check when the Tinybird job ends with an error', async () => {
     const run = await seedRun('totals', '2099-12-10')
     tinybird.job = { id: 'job-1', status: 'error', error: 'replace_condition is invalid' }
 
     await expect(importAndVerify(run)).rejects.toThrow(
-      'Tinybird job job-1 failed: replace_condition is invalid',
+      new VerificationError('Tinybird job job-1 failed: replace_condition is invalid'),
     )
+    expect(await listUnfinishedJobs(qx, run)).toEqual([])
+  })
+
+  it('leaves a cancelled Tinybird job retryable', async () => {
+    const run = await seedRun('totals', '2099-12-10')
+    tinybird.job = { id: 'job-1', status: 'cancelled' }
+
+    const error = await importAndVerify(run).catch((err) => err)
+
+    expect(error).toBeInstanceOf(TinybirdJobError)
+    expect(error).not.toBeInstanceOf(VerificationError)
+    expect(await listUnfinishedJobs(qx, run)).toEqual([])
   })
 
   it('fails the import when the Tinybird job outlives the timeout', async () => {
@@ -560,7 +719,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
         : [{ rows: run.rows, downloadsCount: null, purls: run.packages }]
 
     await expect(importAndVerify(run)).rejects.toThrow(
-      new VerificationError(
+      new CountMismatchError(
         'package_downloads_daily_uniques_ds distinct purls: Tinybird has 1, _SUCCESS says 2',
       ),
     )

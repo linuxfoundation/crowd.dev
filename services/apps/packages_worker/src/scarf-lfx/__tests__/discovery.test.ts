@@ -141,7 +141,7 @@ describe('listRunsWithSuccess', () => {
       '{}',
     )
 
-    const runs = await listRunsWithSuccess(store, LOCATION)
+    const runs = await listRunsWithSuccess(store, LOCATION, null)
 
     expect(runs).toEqual([
       runAt('totals', '2021-01-05', RUN_1),
@@ -150,6 +150,21 @@ describe('listRunsWithSuccess', () => {
       runAt('downloaders', '2026-12-10', RUN_2),
     ])
   })
+  it('lists only the days from fromDay on', async () => {
+    const store = fakeObjectStore()
+    putRun(store, 'totals', '2026-12-01', RUN_1)
+    putRun(store, 'totals', '2026-12-02', RUN_1)
+    putRun(store, 'downloaders', '2026-12-03', RUN_2)
+    putRun(store, 'downloaders', '2026-11-30', RUN_2)
+
+    const runs = await listRunsWithSuccess(store, LOCATION, '2026-12-02')
+
+    expect(runs).toEqual([
+      runAt('totals', '2026-12-02', RUN_1),
+      runAt('downloaders', '2026-12-03', RUN_2),
+    ])
+  })
+
   it.each([
     ['a bare bucket', 's3://lfx-test', 'lfx-test'],
     ['a sub-prefix', 's3://lfx-test/exports/v2/', 'lfx-test/exports/v2'],
@@ -158,7 +173,7 @@ describe('listRunsWithSuccess', () => {
     putRun(store, 'versions', '2026-12-10', RUN_1, { root })
 
     const location = parseS3Uri(uri)
-    const [run] = await listRunsWithSuccess(store, location)
+    const [run] = await listRunsWithSuccess(store, location, null)
 
     const key = `aggregation=versions/date=2026-12-10/run=${RUN_1}`
     expect(

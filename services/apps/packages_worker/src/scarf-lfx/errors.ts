@@ -15,3 +15,11 @@ export class VerificationError extends Error {
     this.name = 'VerificationError'
   }
 }
+
+// Tinybird can answer a count before a finished job's parts are all visible, so a retry may pass.
+export class CountMismatchError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CountMismatchError'
+  }
+}

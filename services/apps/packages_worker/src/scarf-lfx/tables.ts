@@ -1,5 +1,10 @@
 import { LfxTable } from './types'
 
+// Scarf re-exports a day for up to this long after it. The landing TTL in Tinybird must be longer.
+export const REEXPORT_WINDOW_DAYS = 7
+export const LANDING_TTL_DAYS = REEXPORT_WINDOW_DAYS * 2
+export const DISCOVERY_WINDOW_DAYS = REEXPORT_WINDOW_DAYS * 2
+
 export const PACKAGE_COLUMNS = ['packageId', 'lfxPurl', 'lfxRepoDocker']
 
 export interface TableTarget {

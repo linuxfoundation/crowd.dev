@@ -2,7 +2,7 @@ import { Config } from '@crowd/archetype-standard'
 import { Options, ServiceWorker } from '@crowd/archetype-worker'
 import { SlackChannel } from '@crowd/slack'
 
-import { getPackagesTinybirdToken, getScarfLfxImportConfig } from '../config'
+import { getPackagesTinybirdToken, getScarfLfxImportConfig, getScarfTinybirdToken } from '../config'
 import { scheduleScarfLfxDiscovery } from '../scarf-lfx/schedule'
 
 // Own ServiceWorker, because the activity cap is the import concurrency: each file check and
@@ -32,6 +32,7 @@ setImmediate(async () => {
   // Fail at startup, not on the first activity, when the S3 or Tinybird env is missing.
   getScarfLfxImportConfig()
   getPackagesTinybirdToken()
+  getScarfTinybirdToken()
   await svc.init()
   await scheduleScarfLfxDiscovery(svc)
   await svc.start()

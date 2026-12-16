@@ -1,8 +1,8 @@
 import { ApplicationFailure } from '@temporalio/activity'
 import { describe, expect, it } from 'vitest'
 
-import { toActivityError } from '../activities'
-import { LostClaimError, VerificationError } from '../errors'
+import { discoveryStartDay, toActivityError } from '../activities'
+import { CountMismatchError, LostClaimError, VerificationError } from '../errors'
 import { LedgerRun } from '../types'
 
 const RUN = {
@@ -34,5 +34,23 @@ describe('toActivityError', () => {
     const err = new Error('socket hang up')
 
     expect(toActivityError(err)).toBe(err)
+  })
+
+  it('retries a count mismatch until the last attempt', () => {
+    const err = new CountMismatchError('package_downloads_daily_totals rows: Tinybird has 3')
+
+    expect(toActivityError(err, 1)).toBe(err)
+    expect(toActivityError(err, 2)).toBe(err)
+    expect(toActivityError(err, 3)).toMatchObject({
+      nonRetryable: true,
+      type: 'SCARF_LFX_VERIFICATION_FAILED',
+      message: err.message,
+    })
+  })
+})
+
+describe('discoveryStartDay', () => {
+  it('starts discovery twice the re-export window before today', () => {
+    expect(discoveryStartDay(new Date('2026-12-16T00:10:00Z'))).toBe('2026-12-02')
   })
 })

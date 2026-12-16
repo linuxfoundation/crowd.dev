@@ -55,6 +55,10 @@ export interface DiscoveredRun {
   exportedAt: string
 }
 
+export interface DiscoveryOptions {
+  fullScan?: boolean
+}
+
 export interface RunKey {
   day: string
   table: LfxTable
@@ -75,19 +79,29 @@ export interface LedgerRun {
   processingStartedAt: string
 }
 
-// The parts of a finished Tinybird job that verifyImport reads.
+// The parts of a finished Tinybird job that verifyImport reads. jobId is null when a run had
+// nothing to send, an empty append.
 export interface ImportedJob {
   datasource: string
-  jobId: string
+  jobId: string | null
   quarantineRows: number
   invalidLines: number
 }
 
 export interface ImportResult {
   datasource: string
-  jobId: string
+  jobId: string | null
   importedRows: number | null
   importedDownloadsCount: number | null
+}
+
+// A row of scarf_lfx_import_jobs. jobId is null until Tinybird answered the request.
+export interface JobRow {
+  id: string
+  jobId: string | null
+  datasource: string | null
+  startedAt: Date
+  ageMs: number
 }
 
 export interface S3Location {
