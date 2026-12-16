@@ -74,16 +74,6 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
     await cleanupFixtures(qx)
   })
 
-  describe('daily partitions', () => {
-    it('is managed by pg_partman with daily partitions and keeps every day', async () => {
-      const config = await qx.selectOne(
-        `SELECT partition_interval AS interval, retention
-         FROM partman.part_config WHERE parent_table = 'public.scarf_lfx_import_ledger'`,
-      )
-      expect(config).toEqual({ interval: '1 day', retention: null })
-    })
-  })
-
   describe('insertDiscoveredRuns', () => {
     it('records each table, day and run once', async () => {
       const run = discoveredRun('totals', '2099-12-10', RUN_1)

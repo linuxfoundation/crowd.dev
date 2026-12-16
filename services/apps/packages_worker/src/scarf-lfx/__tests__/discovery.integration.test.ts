@@ -68,27 +68,6 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     })
   })
 
-  it('stores each run in the daily partition of its export day', async () => {
-    const day = new Date().toISOString().slice(0, 10)
-    const exportId = `${RUN_1}-partition-check`
-    putRun(store, 'totals', day, exportId)
-
-    try {
-      await discoverRuns(qx, store, LOCATION)
-
-      const row = await qx.selectOne(
-        `SELECT tableoid::regclass::text AS partition FROM scarf_lfx_import_ledger
-         WHERE day = $(day) AND export_id = $(exportId)`,
-        { day, exportId },
-      )
-      expect(row).toEqual({ partition: `scarf_lfx_import_ledger_p${day.replaceAll('-', '')}` })
-    } finally {
-      await qx.result(`DELETE FROM scarf_lfx_import_ledger WHERE export_id = $(exportId)`, {
-        exportId,
-      })
-    }
-  })
-
   it('supersedes the older pending run when a newer run of the same table and day appears', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
     await discoverRuns(qx, store, LOCATION)

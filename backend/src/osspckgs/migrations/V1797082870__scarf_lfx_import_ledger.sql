@@ -1,10 +1,5 @@
--- scarf-lfx-import
---
--- One row per (day, table, export run) of the Scarf LFX aggregates export, tracked by the
--- scarf-lfx-import Temporal workflows (services/apps/packages_worker/src/scarf-lfx).
---
--- Partitioned daily via pg_partman (extension + schema already created in
--- V1780231200__npm_worker.sql). Days before the first partition land in the default partition.
+-- One row per export run of the Scarf LFX aggregates, tracked by scarf-lfx-import
+-- (services/apps/packages_worker/src/scarf-lfx). Rows are kept, so a run is imported only once.
 CREATE TABLE IF NOT EXISTS scarf_lfx_import_ledger (
     day                       DATE NOT NULL,
     table_name                TEXT NOT NULL CHECK (table_name IN (
@@ -36,27 +31,8 @@ CREATE TABLE IF NOT EXISTS scarf_lfx_import_ledger (
     updated_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     completed_at              TIMESTAMPTZ,
     PRIMARY KEY (day, table_name, export_id)
-)
-PARTITION BY RANGE (day);
+);
 
 CREATE INDEX IF NOT EXISTS scarf_lfx_import_ledger_importable_idx
     ON scarf_lfx_import_ledger (status, day)
     WHERE status IN ('pending', 'claimed', 'importing');
-
--- No retention: discovery scans all export days and imports again what is not in the ledger.
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM partman.part_config
-    WHERE parent_table = 'public.scarf_lfx_import_ledger'
-  ) THEN
-    PERFORM partman.create_parent(
-      p_parent_table    => 'public.scarf_lfx_import_ledger',
-      p_control         => 'day',
-      p_interval        => '1 day',
-      p_premake         => 7,
-      p_start_partition => (CURRENT_DATE - 30)::text
-    );
-  END IF;
-END
-$$;

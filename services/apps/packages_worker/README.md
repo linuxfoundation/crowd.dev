@@ -74,9 +74,9 @@ its workflow code. Of the contributor syncs, the git activity sync keeps
 progress in `repo_contributors_sync_state`, the GitHub sync records `github_contributors_checked_at`
 on `repos`, and the governance file sync keeps no progress and rescans on each run. Bootstrap runs
 are tracked in `osspckgs_ingest_jobs`. `scarf-lfx-import` records every export run it finds, and
-whether it was imported, superseded or failed, in `scarf_lfx_import_ledger`, partitioned by day
-with pg_partman (all days kept). The ledger, not Temporal history, decides which run of a day is
-imported; the workflows only carry the run's table, day and export ID.
+whether it was imported, superseded or failed, in `scarf_lfx_import_ledger`. Rows are never deleted.
+The ledger, not Temporal history, decides which run of a day is imported; the workflows only carry
+the run's table, day and export ID.
 
 Each discovery pass lists all export days, reads only the `_SUCCESS` markers of runs that are not in
 the ledger, and keeps at most 20 imports open, newest days first. The newest run of a table and day
