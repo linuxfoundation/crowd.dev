@@ -133,8 +133,7 @@ export async function scarfLfxImportToTinybird(run: LedgerRun): Promise<Imported
     return await withHeartbeats(async () => {
       const shouldStop = () => cancellationSignal.aborted
       await waitForEarlierJobs(deps, run, shouldStop)
-      await waitForImportStart()
-      return importToTinybird(deps, run, shouldStop)
+      return importToTinybird(deps, run, shouldStop, waitForImportStart)
     })
   } catch (err) {
     if (cancellationSignal.aborted) throw cancellationSignal.reason

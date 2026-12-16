@@ -54,6 +54,7 @@ export interface ImportCall {
   name: string
   url: string
   options: { mode: 'append' | 'replace'; format?: string; replaceCondition?: string }
+  withRetry?: boolean
 }
 
 export interface WaitCall {
@@ -89,8 +90,8 @@ export function fakeTinybird(answer: (sql: string) => Record<string, unknown>[])
       const status = fake.earlierJobs[jobId]?.shift()
       return status ? { id: jobId, status } : null
     },
-    async importDatasourceFromUrl(name, url, options) {
-      fake.imports.push({ name, url, options })
+    async importDatasourceFromUrl(name, url, options, withRetry) {
+      fake.imports.push({ name, url, options, withRetry })
       return {
         id: 'job-1',
         job_id: 'job-1',

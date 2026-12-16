@@ -3,7 +3,7 @@ import { TinybirdClient, TinybirdJobStatus } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 
 import { LostClaimError, VerificationError } from './errors'
-import { listUnfinishedJobs, markImporting, recordTinybirdJob } from './ledger'
+import { listUnfinishedJobs, markImporting, markJobEnded, recordTinybirdJob } from './ledger'
 import { countPackages } from './purls'
 import { ObjectStore, ParquetInfo, parseS3Uri } from './s3'
 import {
@@ -177,36 +177,48 @@ export async function waitForEarlierJobs(
     for (;;) {
       if (shouldStop()) throw new Error(`Stopped waiting for earlier job ${jobId}`)
       const job = await deps.tinybird.getJob(jobId)
-      if (!job || FINAL_JOB_STATUSES.includes(job.status)) break
+      if (!job || FINAL_JOB_STATUSES.includes(job.status)) {
+        await markJobEnded(deps.qx, jobId)
+        break
+      }
       if (Date.now() >= deadline) throw new Error(`Earlier Tinybird job ${jobId} is still running`)
       await new Promise((resolve) => setTimeout(resolve, deps.jobPollMs))
     }
   }
 }
 
-// Starts the Tinybird replace and waits for the job. shouldStop is polled with every status
-// check; when it returns true the wait stops with an error.
+// Starts the Tinybird import and waits for its job. waitForStart paces the import requests;
+// shouldStop is polled with every status check, and when it returns true the wait stops.
 export async function importToTinybird(
   deps: ImportDeps,
   run: LedgerRun,
   shouldStop: () => boolean,
+  waitForStart: () => Promise<void> = async () => {},
 ): Promise<ImportedJob> {
   const target = TABLE_TARGETS[run.table]
-  const { bucket, prefix: key } = parseS3Uri(run.dataUri)
-  const url = await deps.store.presignGet(bucket, key, deps.presignTtlSec)
-  const condition = replaceCondition(run.table, run.day)
-
   if (!(await markImporting(deps.qx, run, target.datasource))) {
     throw new LostClaimError(run)
   }
 
-  const response = await deps.tinybird.importDatasourceFromUrl(target.importDatasource, url, {
-    mode: target.mode,
-    format: 'parquet',
-    replaceCondition: condition,
-  })
+  await waitForStart()
+  if (shouldStop()) throw new Error(`Stopped before importing ${run.table} ${run.day}`)
+  const { bucket, prefix: key } = parseS3Uri(run.dataUri)
+  const url = await deps.store.presignGet(bucket, key, deps.presignTtlSec)
+  // Without client retries, so every request to Tinybird goes through waitForStart.
+  const response = await deps.tinybird.importDatasourceFromUrl(
+    target.importDatasource,
+    url,
+    {
+      mode: target.mode,
+      format: 'parquet',
+      replaceCondition: replaceCondition(run.table, run.day),
+    },
+    false,
+  )
   const jobId = response.job_id ?? response.id
-  await recordTinybirdJob(deps.qx, run, jobId)
+  if (!(await recordTinybirdJob(deps.qx, run, jobId))) {
+    throw new LostClaimError(run)
+  }
   log.info(
     {
       table: run.table,
@@ -224,6 +236,7 @@ export async function importToTinybird(
     deps.jobTimeoutSec * 1000,
     shouldStop,
   )
+  await markJobEnded(deps.qx, jobId)
   return {
     datasource: target.datasource,
     jobId,

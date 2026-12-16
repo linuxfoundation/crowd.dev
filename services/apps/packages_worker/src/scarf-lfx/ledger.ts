@@ -151,25 +151,41 @@ export async function markImporting(
   return updated === 1
 }
 
+// The job is kept even when the claim was lost: a later import must still wait for it to end.
 export async function recordTinybirdJob(
   qx: QueryExecutor,
   run: LedgerRun,
   jobId: string,
-): Promise<void> {
+): Promise<boolean> {
+  return qx.tx(async (tx) => {
+    await tx.result(
+      `INSERT INTO scarf_lfx_import_jobs (job_id, day, table_name, export_id)
+       VALUES ($(jobId), $(day), $(table), $(exportId))
+       ON CONFLICT (job_id) DO NOTHING`,
+      { ...claimParams(run), jobId },
+    )
+    const updated = await tx.result(
+      `UPDATE scarf_lfx_import_ledger SET tinybird_job_id = $(jobId), updated_at = NOW()
+       WHERE ${OWNED_BY_CLAIM}`,
+      { ...claimParams(run), jobId },
+    )
+    return updated === 1
+  })
+}
+
+export async function markJobEnded(qx: QueryExecutor, jobId: string): Promise<void> {
   await qx.result(
-    `UPDATE scarf_lfx_import_ledger SET tinybird_job_id = $(jobId), updated_at = NOW()
-     WHERE day = $(day) AND table_name = $(table) AND export_id = $(exportId)`,
-    { ...claimParams(run), jobId },
+    `UPDATE scarf_lfx_import_jobs SET ended_at = NOW() WHERE job_id = $(jobId) AND ended_at IS NULL`,
+    { jobId },
   )
 }
 
 // Jobs of this day whose end no attempt has seen, also of older runs: they may still be running.
 export async function listUnfinishedJobs(qx: QueryExecutor, run: LedgerRun): Promise<string[]> {
   const rows: { jobId: string }[] = await qx.select(
-    `SELECT tinybird_job_id AS "jobId" FROM scarf_lfx_import_ledger
-     WHERE day = $(day) AND table_name = $(table)
-       AND tinybird_job_id IS NOT NULL AND completed_at IS NULL
-     ORDER BY exported_at`,
+    `SELECT job_id AS "jobId" FROM scarf_lfx_import_jobs
+     WHERE day = $(day) AND table_name = $(table) AND ended_at IS NULL
+     ORDER BY started_at`,
     claimParams(run),
   )
   return rows.map(({ jobId }) => jobId)

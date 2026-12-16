@@ -15,6 +15,7 @@ import {
   claimRun,
   insertDiscoveredRuns,
   listRunsToImport,
+  listUnfinishedJobs,
   markDone,
   markFailed,
   recordTinybirdJob,
@@ -161,6 +162,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
           format: 'parquet',
           replaceCondition: 'toYYYYMMDD(date) = 20991210',
         },
+        withRetry: false,
       },
     ])
     expect(await ledgerRow()).toEqual({
@@ -189,7 +191,9 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       throw new Error('shouldStop was not passed through')
     }
 
-    await expect(importToTinybird(deps(), run, () => true)).rejects.toThrow(
+    const cancelledAfterStart = () => tinybird.imports.length > 0
+
+    await expect(importToTinybird(deps(), run, cancelledAfterStart)).rejects.toThrow(
       'Stopped waiting for job job-1',
     )
     expect(await ledgerRow()).toMatchObject({ status: 'importing', jobId: 'job-1' })
@@ -238,6 +242,28 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       await waitForEarlierJobs(deps(), run, () => false)
 
       expect(tinybird.earlierJobs['done-job']).toEqual(['working'])
+      expect(await listUnfinishedJobs(qx, run)).toEqual([])
+    })
+
+    it('waits for every job an earlier attempt of the same claim started', async () => {
+      const run = await seedRun('totals', day)
+      await recordTinybirdJob(qx, run, 'retry-job')
+      await recordTinybirdJob(qx, run, 'late-job')
+      tinybird.earlierJobs['retry-job'] = ['working', 'done']
+      tinybird.earlierJobs['late-job'] = ['working', 'done']
+
+      await waitForEarlierJobs({ ...deps(), jobPollMs: 1 }, run, () => false)
+
+      expect(tinybird.earlierJobs).toEqual({ 'retry-job': [], 'late-job': [] })
+      expect(await listUnfinishedJobs(qx, run)).toEqual([])
+    })
+
+    it('does not wait again for a job its own attempt saw end', async () => {
+      const run = await seedRun('totals', day)
+
+      await importToTinybird(deps(), run, () => false)
+
+      expect(await listUnfinishedJobs(qx, run)).toEqual([])
     })
 
     it('gives up when the earlier job outlives the timeout or the activity is cancelled', async () => {
@@ -259,6 +285,57 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     await claimRun(qx, { table: 'totals', day: '2099-12-10', exportId: RUN_1 })
 
     await expect(importToTinybird(deps(), stale, () => false)).rejects.toThrow(LostClaimError)
+    expect(tinybird.imports).toEqual([])
+  })
+
+  it('keeps the job of a newer claim when a stale import returns late', async () => {
+    const stale = await seedRun('totals', '2099-12-10')
+    const original = tinybird.importDatasourceFromUrl
+    let current: LedgerRun | undefined
+    tinybird.importDatasourceFromUrl = async (...args) => {
+      current = (await claimRun(qx, { table: 'totals', day: '2099-12-10', exportId: RUN_1 }))!
+      await recordTinybirdJob(qx, current, 'job-2')
+      return { ...(await original(...args)), id: 'stale-job', job_id: 'stale-job' }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5))
+
+    await expect(importToTinybird(deps(), stale, () => false)).rejects.toThrow(LostClaimError)
+    expect(await ledgerRow()).toMatchObject({ status: 'claimed', jobId: 'job-2' })
+    expect(await listUnfinishedJobs(qx, current as LedgerRun)).toEqual(['job-2', 'stale-job'])
+  })
+
+  it('paces the import request after the ledger update and before presigning', async () => {
+    const run = await seedRun('totals', '2099-12-10')
+    const events: string[] = []
+    const presign = store.presignGet
+    store.presignGet = async (...args) => {
+      events.push('presign')
+      return presign(...args)
+    }
+    const waitForStart = async () => {
+      events.push(`wait ${(await ledgerRow()).status}`)
+    }
+
+    await importToTinybird(deps(), run, () => false, waitForStart)
+
+    expect(events).toEqual(['wait importing', 'presign'])
+    expect(tinybird.imports).toHaveLength(1)
+  })
+
+  it('does not send the import when the activity is cancelled during the pacing wait', async () => {
+    const run = await seedRun('totals', '2099-12-10')
+    let stopped = false
+
+    await expect(
+      importToTinybird(
+        deps(),
+        run,
+        () => stopped,
+        async () => {
+          stopped = true
+        },
+      ),
+    ).rejects.toThrow('Stopped before importing totals 2099-12-10')
     expect(tinybird.imports).toEqual([])
   })
 
