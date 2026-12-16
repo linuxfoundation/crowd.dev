@@ -3,9 +3,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { ParquetReader, ParquetSchema, ParquetWriter } from '@dsnp/parquetjs'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { readColumns } from '../s3'
+import { ParquetColumns, readColumns } from '../s3'
+
+// 300 rows of packages pkg-0 to pkg-2, 100 each, written by DuckDB with ZSTD and dictionaries, which
+// parquetjs cannot write. pkg-1 has no lfxPurl.
+const DICTIONARY_FILE = Buffer.from(
+  'UEFSMRUEFTYVOEwVBhUAAAAotS/9IBudAABYBQAAAHBrZy0wMTICAIAIEuUIFQAVIhU0LBXYBBUEFQYVBgAAKLUv' +
+    '/SARiQAAAwAAANgEAQLIAQDIAQHIAQIVBBU0FTpMFQQVAAAAKLUv/SAapQAAcAkAAABwa2c6bnBtLzAyAQDAzS8V' +
+    'ABUoFTosFdgEFQQVBhUGAAAotS/9IBShAAAJAAAAyAEByAEAyAEBAsgBAMgBARVAHBwAABwcAAAcHAAAAAEAAAMA' +
+    'AApAgAAQIAAlAAAACAAhAEAAKAIECAAAAQAiFUAcHAAAHBwAABwcAAAAAIAgAEIAAAACAAACBAABAAAAIBACAgAA' +
+    'AYAAAAAACIAVAhk8NQAYDWR1Y2tkYl9zY2hlbWEVBAAVDCUCGAlwYWNrYWdlSWQlAAAVDCUCGAdsZnhQdXJsJQAA' +
+    'FtgEGRwZLCYAHBUMGRUEGRgJcGFja2FnZUlkFQwW2AQWlgEWqgEmWiYIHBgFcGtnLTIYBXBrZy0wFgAWBhgFcGtn' +
+    'LTIYBXBrZy0wEREAJuQCFV4AACYAHBUMGRUEGRgHbGZ4UHVybBUMFtgEFpoBFrIBJoYCJrIBHBgJcGtnOm5wbS8y' +
+    'GAlwa2c6bnBtLzAWyAEWBBgJcGtnOm5wbS8yGAlwa2c6bnBtLzAREQAmwgMVXgAAFrACFtgEJggW3AIAKChEdWNr' +
+    'REIgdmVyc2lvbiB2MS41LjUgKGJ1aWxkIGQ4Y2RhYTMzZmQpGSwcAAAcAAAALQEAAFBBUjE=',
+  'base64',
+)
+
+const text = (value: unknown) => value && String(value)
 
 describe('readColumns', () => {
   let dir: string
@@ -49,6 +66,34 @@ describe('readColumns', () => {
     expect(batches).toEqual([
       { packageId: ['a', 'b', 'c'], lfxPurl: [null, 'pkg:npm/b', null] },
       { packageId: ['d'], lfxPurl: ['pkg:npm/d'] },
+    ])
+  })
+
+  it('reads dictionary columns with one exact read each', async () => {
+    const reader = await ParquetReader.openBuffer(DICTIONARY_FILE)
+    const read = vi.spyOn(
+      reader.envelopeReader as NonNullable<typeof reader.envelopeReader>,
+      'read',
+    )
+
+    const batches: ParquetColumns[] = []
+    for await (const columns of readColumns(reader, ['packageId', 'lfxPurl'])) batches.push(columns)
+
+    expect(batches).toHaveLength(1)
+    const [batch] = batches
+    expect(
+      [0, 99, 100, 200, 299].map((i) => [batch.packageId[i], batch.lfxPurl[i]].map(text)),
+    ).toEqual([
+      ['pkg-0', 'pkg:npm/0'],
+      ['pkg-0', 'pkg:npm/0'],
+      ['pkg-1', null],
+      ['pkg-2', 'pkg:npm/2'],
+      ['pkg-2', 'pkg:npm/2'],
+    ])
+    expect(batch.packageId).toHaveLength(300)
+    expect(read.mock.calls.map(([offset, length]) => [offset, length])).toEqual([
+      [4, 85],
+      [89, 89],
     ])
   })
 })

@@ -4,6 +4,7 @@ import { GetObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/clien
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { ParquetReader } from '@dsnp/parquetjs'
 import { PARQUET_COMPRESSION_METHODS } from '@dsnp/parquetjs/dist/lib/compression'
+import { ColumnChunkExt } from '@dsnp/parquetjs/dist/lib/declare'
 
 import { S3Location, ScarfLfxS3Config } from './types'
 
@@ -43,23 +44,42 @@ export function createS3Client(config: ScarfLfxS3Config): S3Client {
   })
 }
 
+// A column chunk starts with its dictionary. parquetjs reads that on its own and always asks for
+// 10 MB, so the whole chunk is declared as data pages, which makes it one read of the exact size.
+function withDictionaryInline(chunk: ColumnChunkExt): ColumnChunkExt {
+  const meta = chunk.meta_data
+  if (!meta || !Number(meta.dictionary_page_offset ?? 0)) return chunk
+  return {
+    ...chunk,
+    meta_data: {
+      ...meta,
+      data_page_offset: meta.dictionary_page_offset,
+      dictionary_page_offset: undefined,
+    },
+  } as ColumnChunkExt
+}
+
 // Parquet stores no value for a null, only a definition level below the column's maximum.
 export async function* readColumns(
   reader: ParquetReader,
   columns: string[],
 ): AsyncGenerator<ParquetColumns> {
   const schema = reader.getSchema()
-  for (const rowGroup of reader.metadata?.row_groups ?? []) {
-    const group = await reader.envelopeReader?.readRowGroup(
-      schema,
-      rowGroup,
-      columns.map((column) => [column]),
+  const { envelopeReader, metadata } = reader
+  if (!envelopeReader || !metadata) throw new Error('Parquet reader is not open')
+  for (let rowGroup = 0; rowGroup < metadata.row_groups.length; rowGroup++) {
+    const data = await Promise.all(
+      columns.map((column) =>
+        envelopeReader.readColumnChunk(
+          schema,
+          withDictionaryInline(envelopeReader.getColumn(column, rowGroup)),
+        ),
+      ),
     )
     yield Object.fromEntries(
-      columns.map((column) => {
-        const data = group?.columnData[column]
-        if (!data?.values || !data.dlevels) throw new Error(`Parquet column ${column} is missing`)
-        const { values, dlevels } = data
+      columns.map((column, i) => {
+        const { values, dlevels } = data[i]
+        if (!values || !dlevels) throw new Error(`Parquet column ${column} is missing`)
         const { dLevelMax } = schema.findField(column)
         let next = 0
         return [column, dlevels.map((level) => (level === dLevelMax ? values[next++] : null))]
