@@ -114,6 +114,25 @@ export class TinybirdClient {
   }
 
   /**
+   * Get a job, or null when Tinybird does not know it
+   * @param jobId - The job ID to look up
+   */
+  async getJob(jobId: string): Promise<TinybirdJob | null> {
+    try {
+      const result = await this.withRetry(async () =>
+        axios.get<TinybirdJob>(`${this.host}/v0/jobs/${encodeURIComponent(jobId)}`, {
+          headers: this.getHeaders(),
+          httpsAgent: TinybirdClient.httpsAgent,
+        }),
+      )
+      return result.data
+    } catch (error) {
+      if (error?.response?.status === 404) return null
+      throw error
+    }
+  }
+
+  /**
    * Wait for a specific job to complete
    * @param jobId - The job ID to wait for
    * @param pollInterval - How often to check job status in ms (default: 5000)
@@ -152,6 +171,9 @@ export class TinybirdClient {
           const errorMsg = jobData.error || 'Unknown error'
           log.error(`Job ${jobId} failed with error: ${errorMsg}`)
           throw new Error(`Tinybird job ${jobId} failed: ${errorMsg}`)
+        } else if (status === 'cancelled') {
+          log.error(`Job ${jobId} was cancelled`)
+          throw new Error(`Tinybird job ${jobId} was cancelled`)
         }
 
         log.info(`Job ${jobId} status: ${status}. Waiting ${pollInterval}ms...`)

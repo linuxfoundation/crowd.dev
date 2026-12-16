@@ -4,13 +4,21 @@ import { QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor
 import { getDbConnection } from '@crowd/database'
 
 import { LostClaimError, VerificationError } from '../errors'
-import { ImportDeps, importToTinybird, precheckParquet, verifyImport } from '../importer'
+import {
+  ImportDeps,
+  importToTinybird,
+  precheckParquet,
+  verifyImport,
+  waitForEarlierJobs,
+} from '../importer'
 import {
   claimRun,
   insertDiscoveredRuns,
   listRunsToImport,
   markDone,
   markFailed,
+  recordTinybirdJob,
+  retryLater,
   supersedeOlderPendingRuns,
 } from '../ledger'
 import { ParquetColumns } from '../s3'
@@ -180,6 +188,64 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       'Stopped waiting for job job-1',
     )
     expect(await ledgerRow()).toMatchObject({ status: 'importing', jobId: 'job-1' })
+  })
+
+  describe('earlier jobs of the same day', () => {
+    const day = '2099-12-10'
+
+    async function newerRunAfter(older: LedgerRun): Promise<LedgerRun> {
+      await recordTinybirdJob(qx, older, 'old-job')
+      await retryLater(qx, older, 'Timeout waiting for job old-job')
+      return seedRun('totals', day, {}, {}, RUN_2)
+    }
+
+    it('waits until the job of an older run has ended', async () => {
+      const run = await newerRunAfter(await seedRun('totals', day))
+      tinybird.earlierJobs['old-job'] = ['waiting', 'working', 'done', 'done']
+
+      await waitForEarlierJobs({ ...deps(), jobPollMs: 1 }, run, () => false)
+
+      expect(tinybird.earlierJobs['old-job']).toEqual(['done'])
+    })
+
+    it('waits for the job of an earlier attempt of the same run', async () => {
+      const run = await seedRun('totals', day)
+      await recordTinybirdJob(qx, run, 'old-job')
+      tinybird.earlierJobs['old-job'] = ['working', 'cancelled', 'cancelled']
+
+      await waitForEarlierJobs({ ...deps(), jobPollMs: 1 }, run, () => false)
+
+      expect(tinybird.earlierJobs['old-job']).toEqual(['cancelled'])
+    })
+
+    it('does not wait for a job that Tinybird no longer knows or a run that is done', async () => {
+      const older = await seedRun('totals', day)
+      await markDone(qx, older, {
+        datasource: 'package_downloads_daily_totals',
+        jobId: 'done-job',
+        importedRows: 4,
+        importedDownloadsCount: 29,
+      })
+      const run = await seedRun('totals', day, {}, {}, RUN_2)
+      await recordTinybirdJob(qx, run, 'forgotten-job')
+      tinybird.earlierJobs['done-job'] = ['working']
+
+      await waitForEarlierJobs(deps(), run, () => false)
+
+      expect(tinybird.earlierJobs['done-job']).toEqual(['working'])
+    })
+
+    it('gives up when the earlier job outlives the timeout or the activity is cancelled', async () => {
+      const run = await newerRunAfter(await seedRun('totals', day))
+      tinybird.earlierJobs['old-job'] = ['working']
+
+      await expect(
+        waitForEarlierJobs({ ...deps(), jobTimeoutSec: 0 }, run, () => false),
+      ).rejects.toThrow('Earlier Tinybird job old-job is still running')
+      await expect(waitForEarlierJobs(deps(), run, () => true)).rejects.toThrow(
+        'Stopped waiting for earlier job old-job',
+      )
+    })
   })
 
   it('does not start a Tinybird job once the claim was taken over', async () => {

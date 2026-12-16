@@ -1,4 +1,4 @@
-import { TinybirdJob, TinybirdJobResponse } from '@crowd/database'
+import { TinybirdJob, TinybirdJobResponse, TinybirdJobStatus } from '@crowd/database'
 
 import { TinybirdApi } from '../importer'
 import { ObjectStore, ParquetColumns } from '../s3'
@@ -67,6 +67,7 @@ export interface FakeTinybird extends TinybirdApi {
   waits: WaitCall[]
   sql: string[]
   job: TinybirdJob
+  earlierJobs: Record<string, TinybirdJobStatus[]>
   answer: (sql: string) => Record<string, unknown>[]
 }
 
@@ -82,7 +83,12 @@ export function fakeTinybird(answer: (sql: string) => Record<string, unknown>[])
       invalid_lines: 0,
       statistics: { row_count: 4 },
     },
+    earlierJobs: {},
     answer,
+    async getJob(jobId) {
+      const status = fake.earlierJobs[jobId]?.shift()
+      return status ? { id: jobId, status } : null
+    },
     async importDatasourceFromUrl(name, url, options) {
       fake.imports.push({ name, url, options })
       return {

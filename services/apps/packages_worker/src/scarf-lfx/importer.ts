@@ -1,9 +1,9 @@
 import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
-import { TinybirdClient } from '@crowd/database'
+import { TinybirdClient, TinybirdJobStatus } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 
 import { LostClaimError, VerificationError } from './errors'
-import { markImporting, recordTinybirdJob } from './ledger'
+import { listUnfinishedJobs, markImporting, recordTinybirdJob } from './ledger'
 import { countPackages } from './purls'
 import { ObjectStore, ParquetInfo, parseS3Uri } from './s3'
 import {
@@ -19,7 +19,7 @@ const log = getServiceChildLogger('scarf-lfx-importer')
 
 export type TinybirdApi = Pick<
   TinybirdClient,
-  'importDatasourceFromUrl' | 'waitForJobCompletion' | 'executeSql'
+  'getJob' | 'importDatasourceFromUrl' | 'waitForJobCompletion' | 'executeSql'
 >
 
 export interface ImportDeps {
@@ -148,6 +148,27 @@ export async function verifyImport(
   }
 
   return { importedRows, importedDownloadsCount }
+}
+
+const FINAL_JOB_STATUSES: TinybirdJobStatus[] = ['done', 'error', 'cancelled']
+
+// A job of an earlier attempt can outlive it. If it ended after the new import, it would replace
+// the day with its own file, so the new import starts only once every earlier job has ended.
+export async function waitForEarlierJobs(
+  deps: ImportDeps,
+  run: LedgerRun,
+  shouldStop: () => boolean,
+): Promise<void> {
+  const deadline = Date.now() + deps.jobTimeoutSec * 1000
+  for (const jobId of await listUnfinishedJobs(deps.qx, run)) {
+    for (;;) {
+      if (shouldStop()) throw new Error(`Stopped waiting for earlier job ${jobId}`)
+      const job = await deps.tinybird.getJob(jobId)
+      if (!job || FINAL_JOB_STATUSES.includes(job.status)) break
+      if (Date.now() >= deadline) throw new Error(`Earlier Tinybird job ${jobId} is still running`)
+      await new Promise((resolve) => setTimeout(resolve, deps.jobPollMs))
+    }
+  }
 }
 
 // Starts the Tinybird replace and waits for the job. shouldStop is polled with every status

@@ -1,6 +1,6 @@
 import { LlmModelType } from '@crowd/types'
 
-import { IMPORT_ACTIVITY_TIMEOUT_SEC } from './scarf-lfx/retryPolicy'
+import { MAX_JOB_TIMEOUT_SEC } from './scarf-lfx/retryPolicy'
 
 function requireEnv(name: string): string {
   const val = process.env[name]
@@ -176,10 +176,9 @@ export function getScarfLfxImportConfig() {
     },
     jobTimeoutSec: requireEnvInt('SCARF_LFX_JOB_TIMEOUT_SEC'),
   }
-  // Leaves 5 minutes of the import activity for the presign, the import call and the last poll.
-  if (config.jobTimeoutSec > IMPORT_ACTIVITY_TIMEOUT_SEC - 300) {
+  if (config.jobTimeoutSec > MAX_JOB_TIMEOUT_SEC) {
     throw new Error(
-      `SCARF_LFX_JOB_TIMEOUT_SEC must be at most ${IMPORT_ACTIVITY_TIMEOUT_SEC - 300} ` +
+      `SCARF_LFX_JOB_TIMEOUT_SEC must be at most ${MAX_JOB_TIMEOUT_SEC} ` +
         'so the import activity does not time out first',
     )
   }

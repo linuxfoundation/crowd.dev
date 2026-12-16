@@ -90,6 +90,9 @@ that Tinybird requires has an empty value. After the import it compares the day 
 When the check after the import fails, the day in Tinybird can be incomplete until then; nothing
 restores it.
 
+An import that stopped waiting can leave its Tinybird job running. The next import of that table and
+day waits until every such job has ended, so an old job cannot overwrite newer data.
+
 After any other error, such as a Tinybird outage, the run goes back to `pending` and a later pass
 tries it again: after 5 minutes at first, then with a doubling delay of at most 6 hours. The tenth
 failed attempt, about 22 hours after the first, makes it `failed` too. To try a `failed` run again

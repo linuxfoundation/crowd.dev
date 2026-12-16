@@ -7,7 +7,13 @@ import { getPackagesTinybirdToken, getScarfLfxImportConfig } from '../config'
 import { getPackagesDb } from '../db'
 import { discoverRuns } from './discovery'
 import { LostClaimError, VERIFICATION_FAILED, VerificationError } from './errors'
-import { ImportDeps, importToTinybird, precheckParquet, verifyImport } from './importer'
+import {
+  ImportDeps,
+  importToTinybird,
+  precheckParquet,
+  verifyImport,
+  waitForEarlierJobs,
+} from './importer'
 import {
   claimRun,
   listRunsToImport,
@@ -114,15 +120,17 @@ export async function scarfLfxCheckParquet(run: LedgerRun): Promise<void> {
   }
 }
 
-// Activity: start the Tinybird replace and wait for the job. A cancelled workflow or a stopping
+// Activity: wait for earlier jobs of the day, start the Tinybird replace and wait for its job. A cancelled workflow or a stopping
 // worker ends the wait with the next status check.
 export async function scarfLfxImportToTinybird(run: LedgerRun): Promise<ImportedJob> {
   const deps = await getDeps()
   const { cancellationSignal } = Context.current()
   try {
     return await withHeartbeats(async () => {
+      const shouldStop = () => cancellationSignal.aborted
+      await waitForEarlierJobs(deps, run, shouldStop)
       await waitForImportStart()
-      return importToTinybird(deps, run, () => cancellationSignal.aborted)
+      return importToTinybird(deps, run, shouldStop)
     })
   } catch (err) {
     if (cancellationSignal.aborted) throw cancellationSignal.reason

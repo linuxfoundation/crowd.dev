@@ -163,6 +163,18 @@ export async function recordTinybirdJob(
   )
 }
 
+// Jobs of this day whose end no attempt has seen, also of older runs: they may still be running.
+export async function listUnfinishedJobs(qx: QueryExecutor, run: LedgerRun): Promise<string[]> {
+  const rows: { jobId: string }[] = await qx.select(
+    `SELECT tinybird_job_id AS "jobId" FROM scarf_lfx_import_ledger
+     WHERE day = $(day) AND table_name = $(table)
+       AND tinybird_job_id IS NOT NULL AND completed_at IS NULL
+     ORDER BY exported_at`,
+    claimParams(run),
+  )
+  return rows.map(({ jobId }) => jobId)
+}
+
 // A retry can arrive after the first attempt committed; the row is then done by the same job.
 async function isDoneByJob(qx: QueryExecutor, run: LedgerRun, jobId: string): Promise<boolean> {
   const row = await qx.selectOneOrNone(

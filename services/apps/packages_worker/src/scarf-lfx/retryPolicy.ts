@@ -1,6 +1,7 @@
-// Shared with config.ts, so SCARF_LFX_JOB_TIMEOUT_SEC always leaves room for the presign, the
-// import call and the last poll inside one attempt of scarfLfxImportToTinybird.
-export const IMPORT_ACTIVITY_TIMEOUT_SEC = 2 * 60 * 60
+// One attempt of scarfLfxImportToTinybird can wait for an earlier job and then for its own, each up
+// to SCARF_LFX_JOB_TIMEOUT_SEC. The 10 minutes left are for the import slot, presign and last poll.
+export const IMPORT_ACTIVITY_TIMEOUT_SEC = 4 * 60 * 60
+export const MAX_JOB_TIMEOUT_SEC = (IMPORT_ACTIVITY_TIMEOUT_SEC - 10 * 60) / 2
 
 export const ACTIVITY_MAX_ATTEMPTS = 3
 
