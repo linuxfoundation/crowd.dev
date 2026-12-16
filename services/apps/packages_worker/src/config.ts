@@ -176,6 +176,14 @@ export function getScarfLfxImportConfig() {
     },
     jobTimeoutSec: requireEnvInt('SCARF_LFX_JOB_TIMEOUT_SEC'),
   }
+  for (const [name, value] of [
+    ['SCARF_LFX_PRESIGN_TTL_SEC', config.s3.presignTtlSec],
+    ['SCARF_LFX_JOB_TIMEOUT_SEC', config.jobTimeoutSec],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new Error(`${name} must be a positive number of seconds`)
+    }
+  }
   if (config.jobTimeoutSec > MAX_JOB_TIMEOUT_SEC) {
     throw new Error(
       `SCARF_LFX_JOB_TIMEOUT_SEC must be at most ${MAX_JOB_TIMEOUT_SEC} ` +
