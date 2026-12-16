@@ -304,5 +304,20 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
         `totals 2099-12-09 ${RUN_1}`,
       ])
     })
+
+    it('counts a table and day whose older run is still importing before newer days', async () => {
+      await insertDiscoveredRuns(qx, [
+        discoveredRun('totals', '2099-01-01', RUN_1),
+        discoveredRun('totals', '2099-12-09', RUN_1),
+        discoveredRun('totals', '2099-12-10', RUN_1),
+      ])
+      await claimRun(qx, key('totals', '2099-01-01', RUN_1))
+      await insertDiscoveredRuns(qx, [discoveredRun('totals', '2099-01-01', RUN_2)])
+
+      expect(keys(await listRunsToImport(qx, 2))).toEqual([
+        `totals 2099-01-01 ${RUN_2}`,
+        `totals 2099-12-10 ${RUN_1}`,
+      ])
+    })
   })
 })
