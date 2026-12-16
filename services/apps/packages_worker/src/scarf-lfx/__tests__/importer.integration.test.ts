@@ -98,6 +98,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       qx,
       store,
       tinybird,
+      tinybirdQueries: tinybird,
       presignTtlSec: 7200,
       jobTimeoutSec: 60,
       jobPollMs: 5000,
@@ -337,6 +338,17 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       ),
     ).rejects.toThrow('Stopped before importing totals 2099-12-10')
     expect(tinybird.imports).toEqual([])
+  })
+
+  it('runs the count queries on the query client and without client retries', async () => {
+    const run = await seedRun('totals', '2099-12-10')
+    const job = await importToTinybird(deps(), run, () => false)
+    const queries = fakeTinybird(matching(discoveredRun('totals', '2099-12-10', RUN_1)))
+
+    await verifyImport({ ...deps(), tinybirdQueries: queries }, run, job)
+
+    expect(tinybird.sql).toEqual([])
+    expect(queries.sql).toEqual([expect.objectContaining({ withRetry: false })])
   })
 
   it('fails the check when Tinybird has fewer downloads than _SUCCESS', async () => {

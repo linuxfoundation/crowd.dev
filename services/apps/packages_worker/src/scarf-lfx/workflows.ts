@@ -14,7 +14,11 @@ import {
 
 import type * as activities from './activities'
 import { VERIFICATION_FAILED } from './errors'
-import { ACTIVITY_MAX_ATTEMPTS, IMPORT_ACTIVITY_TIMEOUT_SEC } from './retryPolicy'
+import {
+  ACTIVITY_MAX_ATTEMPTS,
+  IMPORT_ACTIVITY_TIMEOUT_SEC,
+  LOCAL_ACTIVITY_TIMEOUT_SEC,
+} from './retryPolicy'
 import type { RunKey } from './types'
 
 // Local activities have slots of their own. As normal activities these short steps would wait
@@ -28,7 +32,7 @@ const {
   scarfLfxRetryLater,
 } = proxyLocalActivities<typeof activities>({
   // S3 listing, ledger updates and two Tinybird count queries.
-  startToCloseTimeout: '10 minutes',
+  startToCloseTimeout: LOCAL_ACTIVITY_TIMEOUT_SEC * 1000,
   retry: {
     initialInterval: '30 seconds',
     backoffCoefficient: 2,

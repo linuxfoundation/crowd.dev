@@ -19,13 +19,17 @@ const log = getServiceChildLogger('scarf-lfx-importer')
 
 export type TinybirdApi = Pick<
   TinybirdClient,
-  'getJob' | 'importDatasourceFromUrl' | 'waitForJobCompletion' | 'executeSql'
+  'getJob' | 'importDatasourceFromUrl' | 'waitForJobCompletion'
 >
+
+export type TinybirdQueryApi = Pick<TinybirdClient, 'executeSql'>
 
 export interface ImportDeps {
   qx: QueryExecutor
   store: ObjectStore
   tinybird: TinybirdApi
+  // Has a timeout of its own: a count over a whole day can take longer than an API request.
+  tinybirdQueries: TinybirdQueryApi
   presignTtlSec: number
   jobTimeoutSec: number
   jobPollMs: number
@@ -53,8 +57,9 @@ function toNumber(value: number | string | null | undefined): number | null {
   return value === null || value === undefined ? null : Number(value)
 }
 
-async function querySingleRow(tinybird: TinybirdApi, sql: string): Promise<CountRow> {
-  const result = await tinybird.executeSql<{ data: CountRow[] }>(sql)
+// Without client retries, so both queries fit in the finish activity; the activity retries instead.
+async function querySingleRow(tinybird: TinybirdQueryApi, sql: string): Promise<CountRow> {
+  const result = await tinybird.executeSql<{ data: CountRow[] }>(sql, undefined, false)
   const row = result?.data?.[0]
   if (!row) throw new Error(`Tinybird returned no rows for: ${sql}`)
   return row
@@ -142,7 +147,7 @@ export async function verifyImport(
   }
 
   const target = TABLE_TARGETS[run.table]
-  const counts = await querySingleRow(deps.tinybird, verificationSql(run.table, run.day))
+  const counts = await querySingleRow(deps.tinybirdQueries, verificationSql(run.table, run.day))
   const importedRows = Number(counts.rows)
   const importedDownloadsCount = toNumber(counts.downloadsCount)
 
@@ -156,7 +161,7 @@ export async function verifyImport(
 
   const cascade = cascadeSql(run.table, run.day)
   if (cascade && target.cascadeDatasource) {
-    const uniques = await querySingleRow(deps.tinybird, cascade)
+    const uniques = await querySingleRow(deps.tinybirdQueries, cascade)
     expectEqual(`${target.cascadeDatasource} distinct purls`, toNumber(uniques.purls), run.packages)
   }
 

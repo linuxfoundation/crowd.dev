@@ -1,6 +1,6 @@
 import { TinybirdJob, TinybirdJobResponse, TinybirdJobStatus } from '@crowd/database'
 
-import { TinybirdApi } from '../importer'
+import { TinybirdApi, TinybirdQueryApi } from '../importer'
 import { ObjectStore, ParquetColumns } from '../s3'
 
 export interface FakeParquet {
@@ -63,10 +63,10 @@ export interface WaitCall {
   timeoutMs: number
 }
 
-export interface FakeTinybird extends TinybirdApi {
+export interface FakeTinybird extends TinybirdApi, TinybirdQueryApi {
   imports: ImportCall[]
   waits: WaitCall[]
-  sql: string[]
+  sql: { sql: string; withRetry?: boolean }[]
   job: TinybirdJob
   earlierJobs: Record<string, TinybirdJobStatus[]>
   answer: (sql: string) => Record<string, unknown>[]
@@ -109,8 +109,12 @@ export function fakeTinybird(answer: (sql: string) => Record<string, unknown>[])
       }
       return fake.job
     },
-    async executeSql<T>(sql: string): Promise<T> {
-      fake.sql.push(sql)
+    async executeSql<T>(
+      sql: string,
+      _params?: Record<string, unknown>,
+      withRetry?: boolean,
+    ): Promise<T> {
+      fake.sql.push({ sql, withRetry })
       return { data: fake.answer(sql) } as T
     },
   }

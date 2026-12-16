@@ -1,6 +1,6 @@
 import { LlmModelType } from '@crowd/types'
 
-import { MAX_JOB_TIMEOUT_SEC } from './scarf-lfx/retryPolicy'
+import { MAX_JOB_TIMEOUT_SEC, MAX_VERIFY_TIMEOUT_SEC } from './scarf-lfx/retryPolicy'
 
 function requireEnv(name: string): string {
   const val = process.env[name]
@@ -175,10 +175,12 @@ export function getScarfLfxImportConfig() {
       presignTtlSec: requireEnvInt('SCARF_LFX_PRESIGN_TTL_SEC'),
     },
     jobTimeoutSec: requireEnvInt('SCARF_LFX_JOB_TIMEOUT_SEC'),
+    verifyTimeoutSec: requireEnvInt('SCARF_LFX_VERIFY_TIMEOUT_SEC'),
   }
   for (const [name, value] of [
     ['SCARF_LFX_PRESIGN_TTL_SEC', config.s3.presignTtlSec],
     ['SCARF_LFX_JOB_TIMEOUT_SEC', config.jobTimeoutSec],
+    ['SCARF_LFX_VERIFY_TIMEOUT_SEC', config.verifyTimeoutSec],
   ] as const) {
     if (!Number.isSafeInteger(value) || value <= 0) {
       throw new Error(`${name} must be a positive number of seconds`)
@@ -188,6 +190,12 @@ export function getScarfLfxImportConfig() {
     throw new Error(
       `SCARF_LFX_JOB_TIMEOUT_SEC must be at most ${MAX_JOB_TIMEOUT_SEC} ` +
         'so the import activity does not time out first',
+    )
+  }
+  if (config.verifyTimeoutSec > MAX_VERIFY_TIMEOUT_SEC) {
+    throw new Error(
+      `SCARF_LFX_VERIFY_TIMEOUT_SEC must be at most ${MAX_VERIFY_TIMEOUT_SEC} ` +
+        'so the finish activity does not time out first',
     )
   }
   if (config.s3.presignTtlSec <= config.jobTimeoutSec) {

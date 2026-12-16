@@ -10,6 +10,7 @@ describe('getScarfLfxImportConfig', () => {
     vi.stubEnv('CROWD_SCARF_S3_SECRET_ACCESS_KEY', 'secret')
     vi.stubEnv('SCARF_LFX_PRESIGN_TTL_SEC', '7200')
     vi.stubEnv('SCARF_LFX_JOB_TIMEOUT_SEC', '3600')
+    vi.stubEnv('SCARF_LFX_VERIFY_TIMEOUT_SEC', '180')
   })
 
   afterEach(() => {
@@ -20,6 +21,7 @@ describe('getScarfLfxImportConfig', () => {
     expect(getScarfLfxImportConfig()).toMatchObject({
       s3: { presignTtlSec: 7200 },
       jobTimeoutSec: 3600,
+      verifyTimeoutSec: 180,
     })
   })
 
@@ -29,9 +31,19 @@ describe('getScarfLfxImportConfig', () => {
     ['SCARF_LFX_JOB_TIMEOUT_SEC', 'one hour'],
     ['SCARF_LFX_PRESIGN_TTL_SEC', '0'],
     ['SCARF_LFX_PRESIGN_TTL_SEC', 'two hours'],
+    ['SCARF_LFX_VERIFY_TIMEOUT_SEC', '0'],
+    ['SCARF_LFX_VERIFY_TIMEOUT_SEC', 'three minutes'],
   ])('rejects %s=%s', (name, value) => {
     vi.stubEnv(name, value)
 
     expect(() => getScarfLfxImportConfig()).toThrow(`${name} must be a positive number of seconds`)
+  })
+
+  it('rejects a verify timeout that does not fit twice into the finish activity', () => {
+    vi.stubEnv('SCARF_LFX_VERIFY_TIMEOUT_SEC', '241')
+
+    expect(() => getScarfLfxImportConfig()).toThrow(
+      'SCARF_LFX_VERIFY_TIMEOUT_SEC must be at most 240',
+    )
   })
 })

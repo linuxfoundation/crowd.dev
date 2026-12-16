@@ -69,12 +69,12 @@ function getDeps(): Promise<ActivityDeps> {
   if (!depsPromise) {
     depsPromise = (async () => {
       const config = getScarfLfxImportConfig()
+      const token = getPackagesTinybirdToken()
       return {
         qx: await getPackagesDb(),
         store: createObjectStore(createS3Client(config.s3)),
-        tinybird: new TinybirdClient(getPackagesTinybirdToken(), {
-          timeoutMs: TINYBIRD_REQUEST_TIMEOUT_MS,
-        }),
+        tinybird: new TinybirdClient(token, { timeoutMs: TINYBIRD_REQUEST_TIMEOUT_MS }),
+        tinybirdQueries: new TinybirdClient(token, { timeoutMs: config.verifyTimeoutSec * 1000 }),
         location: parseS3Uri(config.s3.uri),
         presignTtlSec: config.s3.presignTtlSec,
         jobTimeoutSec: config.jobTimeoutSec,

@@ -10,6 +10,7 @@ x-env-args: &env-args
   SUPPRESS_NO_CONFIG_WARNING: "true"
   SCARF_LFX_PRESIGN_TTL_SEC: "7200"
   SCARF_LFX_JOB_TIMEOUT_SEC: "3600"
+  SCARF_LFX_VERIFY_TIMEOUT_SEC: "180"
 
 services:
   scarf-lfx-import:

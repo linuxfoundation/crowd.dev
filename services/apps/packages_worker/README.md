@@ -114,6 +114,10 @@ key signs the presigned GetObject URLs that Tinybird downloads.
 The four variables other than `CROWD_SCARF_S3_ENDPOINT` are required at startup. The key needs only
 `s3:ListBucket` on the bucket and `s3:GetObject` on its objects.
 
+Three timeouts, in seconds, are required too: `SCARF_LFX_PRESIGN_TTL_SEC` for the presigned URLs,
+`SCARF_LFX_JOB_TIMEOUT_SEC` for each Tinybird import job, and `SCARF_LFX_VERIFY_TIMEOUT_SEC`, at most
+240, for each count query that checks an import.
+
 ## Running locally
 
 Follow the [`packages-worker-setup`](../../../.claude/skills/packages-worker-setup/SKILL.md) skill:
