@@ -6,6 +6,7 @@ import { ObjectStore, ParquetColumns } from '../s3'
 export interface FakeParquet {
   rows: number
   columns: string[]
+  nullCounts: Record<string, number | null>
   data: ParquetColumns
 }
 
@@ -39,7 +40,7 @@ export function fakeObjectStore(): FakeObjectStore {
     async inspectParquet(bucket, key) {
       const file = parquet.get(`${bucket}/${key}`)
       if (!file) throw new Error(`NoSuchKey: ${bucket}/${key}`)
-      return { rows: file.rows, columns: file.columns }
+      return { rows: file.rows, columns: file.columns, nullCounts: file.nullCounts }
     },
     async *readParquetColumns(bucket, key) {
       const file = parquet.get(`${bucket}/${key}`)

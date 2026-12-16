@@ -65,6 +65,11 @@ export const TABLE_TARGETS: Record<LfxTable, TableTarget> = {
   },
 }
 
+// Every column but the package IDs, which have a default in Tinybird.
+export function requiredColumns(table: LfxTable): string[] {
+  return TABLE_TARGETS[table].columns.filter((column) => !PACKAGE_COLUMNS.includes(column))
+}
+
 export function dayKey(day: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`Invalid day: ${day}`)
   return day.replace(/-/g, '')

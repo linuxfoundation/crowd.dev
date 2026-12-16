@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { ParquetReader, ParquetSchema, ParquetWriter } from '@dsnp/parquetjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ParquetColumns, readColumns } from '../s3'
+import { ParquetColumns, inspectFooter, readColumns } from '../s3'
 
 // 300 rows of packages pkg-0 to pkg-2, 100 each, written by DuckDB with ZSTD and dictionaries, which
 // parquetjs cannot write. pkg-1 has no lfxPurl.
@@ -95,5 +95,27 @@ describe('readColumns', () => {
       [4, 85],
       [89, 89],
     ])
+  })
+})
+
+describe('inspectFooter', () => {
+  it('reads the rows, columns and null counts without reading the data', async () => {
+    const reader = await ParquetReader.openBuffer(DICTIONARY_FILE)
+
+    expect(inspectFooter(reader)).toEqual({
+      rows: 300,
+      columns: ['packageId', 'lfxPurl'],
+      nullCounts: { packageId: 0, lfxPurl: 100 },
+    })
+  })
+
+  it('reports an unknown null count only for columns that can hold nulls', async () => {
+    const reader = await ParquetReader.openBuffer(DICTIONARY_FILE)
+    for (const { meta_data: meta } of reader.metadata?.row_groups[0].columns ?? []) {
+      if (meta) meta.statistics = undefined
+    }
+    reader.getSchema().findField('packageId').dLevelMax = 0
+
+    expect(inspectFooter(reader).nullCounts).toEqual({ packageId: 0, lfxPurl: null })
   })
 })

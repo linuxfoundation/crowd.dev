@@ -2,6 +2,7 @@ DESCRIPTION >
     - `package_downloads_daily_companies` holds Scarf package downloads per package, company and day.
     - Filled by `package_downloads_daily_companies_MV` from `package_downloads_daily_companies_import`, which the packages_worker `scarf-lfx-import` worker loads from the Scarf LFX aggregates export (table `companies`).
     - Each export day is replaced as a whole through `package_downloads_daily_companies_import`, so the partition key must stay daily.
+    - A day is confirmed complete only when its newest run in the packages-db table `scarf_lfx_import_ledger` is `done`. A day whose newest run is `failed` can hold incomplete data until a newer export of that day arrives; nothing restores it.
     - `ecosystem` is the purl type in CDP's naming, for example `go` for `pkg:golang/...`.
     - `purl` is the package purl as exported, including qualifiers; `pkg:docker/<image>` when the export has only a Docker image.
     - `date` is the UTC download day.

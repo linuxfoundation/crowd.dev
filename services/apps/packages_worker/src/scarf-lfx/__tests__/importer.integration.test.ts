@@ -102,6 +102,10 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     store.parquet.set(run.dataUri.replace('s3://', ''), {
       rows: parquet.rows ?? run.rows,
       columns: parquet.columns ?? TABLE_TARGETS[table].columns,
+      nullCounts: {
+        ...Object.fromEntries(TABLE_TARGETS[table].columns.map((column) => [column, 0])),
+        ...parquet.nullCounts,
+      },
       data: parquet.data ?? PARQUET_DATA,
     })
     tinybird = fakeTinybird(matching(run))
@@ -289,6 +293,34 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       new VerificationError('Parquet file is missing columns: companyId, domain'),
     )
     expect(tinybird.imports).toEqual([])
+  })
+
+  it.each([
+    ['the footer counts empty values', { nullCounts: { date: 1 } }],
+    [
+      'the footer has no count and the column has empty values',
+      { nullCounts: { date: null }, data: { ...PARQUET_DATA, date: [1, null, 1, 1] } },
+    ],
+  ])('fails before calling Tinybird when %s', async (_, parquet) => {
+    const run = await seedRun('totals', '2099-12-10', {}, parquet)
+
+    await expect(importAndVerify(run)).rejects.toThrow(
+      new VerificationError('Parquet column date has empty values'),
+    )
+    expect(tinybird.imports).toEqual([])
+  })
+
+  it('imports a file without null counts when every required value is set', async () => {
+    const run = await seedRun(
+      'totals',
+      '2099-12-10',
+      {},
+      { nullCounts: { date: null, lfxPurl: 2 }, data: { ...PARQUET_DATA, date: [1, 1, 1, 1] } },
+    )
+
+    await importAndVerify(run)
+
+    expect(tinybird.imports).toHaveLength(1)
   })
 
   it('checks the uniques rollup after replacing downloaders', async () => {

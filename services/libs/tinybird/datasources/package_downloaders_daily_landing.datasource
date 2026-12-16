@@ -3,6 +3,7 @@ DESCRIPTION >
     - Filled by `package_downloaders_daily_landing_MV` from `package_downloaders_daily_import`, which the packages_worker `scarf-lfx-import` worker loads from the Scarf LFX aggregates export (table `downloaders`).
     - Each export day is replaced as a whole through `package_downloaders_daily_import`; the replace cascades through `package_downloads_daily_uniques_MV`, which needs the same partition key in `package_downloads_daily_uniques_ds`.
     - Rows expire 7 days after `date`, but never within 6 hours of the import, so a replace of an older day still reaches the sketches complete; `package_downloads_daily_uniques_ds` keeps the sketches.
+    - A day is confirmed complete only when its newest run in the packages-db table `scarf_lfx_import_ledger` is `done`. A day whose newest run is `failed` can hold incomplete data until a newer export of that day arrives; nothing restores it.
     - `ecosystem` is the purl type in CDP's naming, for example `go` for `pkg:golang/...`.
     - `purl` is the package purl as exported, including qualifiers; `pkg:docker/<image>` when the export has only a Docker image.
     - `date` is the UTC download day.

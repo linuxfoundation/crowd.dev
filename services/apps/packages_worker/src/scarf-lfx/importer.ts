@@ -5,9 +5,15 @@ import { getServiceChildLogger } from '@crowd/logging'
 import { LostClaimError, VerificationError } from './errors'
 import { markImporting, recordTinybirdJob } from './ledger'
 import { countPackages } from './purls'
-import { ObjectStore, parseS3Uri } from './s3'
-import { TABLE_TARGETS, cascadeSql, replaceCondition, verificationSql } from './tables'
-import { ImportedJob, LedgerRun } from './types'
+import { ObjectStore, ParquetInfo, parseS3Uri } from './s3'
+import {
+  TABLE_TARGETS,
+  cascadeSql,
+  replaceCondition,
+  requiredColumns,
+  verificationSql,
+} from './tables'
+import { ImportedJob, LedgerRun, S3Location } from './types'
 
 const log = getServiceChildLogger('scarf-lfx-importer')
 
@@ -54,6 +60,30 @@ async function querySingleRow(tinybird: TinybirdApi, sql: string): Promise<Count
   return row
 }
 
+async function hasNulls(
+  store: ObjectStore,
+  { bucket, prefix: key }: S3Location,
+  column: string,
+): Promise<boolean> {
+  for await (const columns of store.readParquetColumns(bucket, key, [column])) {
+    if (columns[column].includes(null)) return true
+  }
+  return false
+}
+
+// Tinybird quarantines rows with a null in these columns, and only after it replaced the day.
+async function checkRequiredColumns(
+  store: ObjectStore,
+  run: LedgerRun,
+  nullCounts: ParquetInfo['nullCounts'],
+): Promise<void> {
+  const file = parseS3Uri(run.dataUri)
+  for (const column of requiredColumns(run.table)) {
+    const nulls = nullCounts[column] ?? (await hasNulls(store, file, column))
+    if (nulls) throw new VerificationError(`Parquet column ${column} has empty values`)
+  }
+}
+
 // Runs before the replace, so a file that fails here never touches the loaded day.
 export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promise<void> {
   const { bucket, prefix: key } = parseS3Uri(run.dataUri)
@@ -63,6 +93,7 @@ export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promi
     throw new VerificationError(`Parquet file is missing columns: ${missing.join(', ')}`)
   }
   expectEqual('Parquet row count', parquet.rows, run.rows, 'the file')
+  await checkRequiredColumns(store, run, parquet.nullCounts)
 
   if (!TABLE_TARGETS[run.table].hasPackages) return
   const counts = await countPackages(store, run)

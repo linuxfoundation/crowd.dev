@@ -16,11 +16,18 @@ PARQUET_COMPRESSION_METHODS.ZSTD = {
 
 export type ParquetColumns = Record<string, unknown[]>
 
+export interface ParquetInfo {
+  rows: number
+  columns: string[]
+  // Null when the file has no null count for the column.
+  nullCounts: Record<string, number | null>
+}
+
 export interface ObjectStore {
   listKeys(bucket: string, prefix: string): AsyncGenerator<string>
   getText(bucket: string, key: string): Promise<string>
   presignGet(bucket: string, key: string, ttlSec: number): Promise<string>
-  inspectParquet(bucket: string, key: string): Promise<{ rows: number; columns: string[] }>
+  inspectParquet(bucket: string, key: string): Promise<ParquetInfo>
   // Yields the columns of one row group at a time, with null for missing values.
   readParquetColumns(bucket: string, key: string, columns: string[]): AsyncGenerator<ParquetColumns>
 }
@@ -57,6 +64,28 @@ function withDictionaryInline(chunk: ColumnChunkExt): ColumnChunkExt {
       dictionary_page_offset: undefined,
     },
   } as ColumnChunkExt
+}
+
+export function inspectFooter(reader: ParquetReader): ParquetInfo {
+  const schema = reader.getSchema()
+  const columns = Object.keys(schema.fields)
+  const rowGroups = reader.metadata?.row_groups ?? []
+  const countNulls = (column: string): number | null => {
+    if (schema.findField(column).dLevelMax === 0) return 0
+    let nulls = 0
+    for (const { columns: chunks } of rowGroups) {
+      const meta = chunks.find((c) => c.meta_data?.path_in_schema.join('.') === column)?.meta_data
+      const count = meta?.statistics?.null_count
+      if (count === undefined || count === null) return null
+      nulls += Number(count)
+    }
+    return nulls
+  }
+  return {
+    rows: Number(reader.getRowCount()),
+    columns,
+    nullCounts: Object.fromEntries(columns.map((column) => [column, countNulls(column)])),
+  }
 }
 
 // Parquet stores no value for a null, only a definition level below the column's maximum.
@@ -122,10 +151,7 @@ export function createObjectStore(s3: S3Client): ObjectStore {
     async inspectParquet(bucket, key) {
       const reader = await ParquetReader.openS3(s3, { Bucket: bucket, Key: key })
       try {
-        return {
-          rows: Number(reader.getRowCount()),
-          columns: Object.keys(reader.getSchema().fields),
-        }
+        return inspectFooter(reader)
       } finally {
         await reader.close()
       }
