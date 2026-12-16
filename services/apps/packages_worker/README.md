@@ -82,7 +82,11 @@ Each discovery pass lists all export days, reads only the `_SUCCESS` markers of 
 the ledger, and keeps at most 20 imports open, newest days first. The newest run of a table and day
 replaces that day, however old it is. Before Tinybird is called, the import reads the file's package
 columns and fails when the rows, purls or downloads differ from `_SUCCESS`, or when two Scarf
-packages share a purl. A failed run stays failed until a newer run of that day arrives. Tinybird
+packages share a purl. Such a run is `failed` and stays that way until a newer run of that day arrives. After any
+other error, such as a Tinybird outage, the run goes back to `pending` and a later pass tries it
+again: after 5 minutes at first, then with a doubling delay of at most 6 hours. The tenth failed
+attempt, about 22 hours after the first, makes it `failed` too. To try a `failed` run again by hand,
+set its `status` to `pending` and its `attempts` to 0. Tinybird
 accepts 5 URL imports a minute per workspace, so a full export of about 2,000 table-days takes at
 least 8 hours.
 

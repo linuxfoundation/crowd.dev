@@ -1,5 +1,6 @@
 import {
   ActivityCancellationType,
+  ActivityFailure,
   ApplicationFailure,
   CancellationScope,
   ParentClosePolicy,
@@ -12,6 +13,7 @@ import {
 } from '@temporalio/workflow'
 
 import type * as activities from './activities'
+import { VERIFICATION_FAILED } from './errors'
 import { ACTIVITY_MAX_ATTEMPTS, IMPORT_ACTIVITY_TIMEOUT_SEC } from './retryPolicy'
 import type { RunKey } from './types'
 
@@ -23,6 +25,7 @@ const {
   scarfLfxFinishImport,
   scarfLfxMarkFailed,
   scarfLfxReleaseClaim,
+  scarfLfxRetryLater,
 } = proxyLocalActivities<typeof activities>({
   // S3 listing, ledger updates and two Tinybird count queries.
   startToCloseTimeout: '10 minutes',
@@ -69,6 +72,11 @@ export async function discoverScarfLfxRuns(): Promise<void> {
   log.info('discoverScarfLfxRuns finished', { runs: runs.length, started })
 }
 
+function isVerificationFailure(err: unknown): boolean {
+  const cause = err instanceof ActivityFailure ? err.cause : err
+  return cause instanceof ApplicationFailure && cause.type === VERIFICATION_FAILED
+}
+
 // Imports one export run of one table and day. The ledger stays the source of truth: the
 // claim is refused when the run is no longer the newest, and markDone supersedes older runs.
 export async function importScarfLfxRun(key: RunKey): Promise<'done' | 'skipped'> {
@@ -92,7 +100,11 @@ export async function importScarfLfxRun(key: RunKey): Promise<'done' | 'skipped'
     }
     // rootCause unwraps Temporal's ActivityFailure down to the error that broke the import.
     const errorMessage = rootCause(err) ?? (err instanceof Error ? err.message : String(err))
-    await scarfLfxMarkFailed(run, errorMessage)
+    if (isVerificationFailure(err)) {
+      await scarfLfxMarkFailed(run, errorMessage)
+    } else {
+      await scarfLfxRetryLater(run, errorMessage)
+    }
     throw ApplicationFailure.nonRetryable(errorMessage, 'SCARF_LFX_IMPORT_FAILED')
   }
 }

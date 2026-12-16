@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 
-import { Client, Connection } from '@temporalio/client'
+import { ApplicationFailure, Client, Connection } from '@temporalio/client'
 import { DefaultLogger, NativeConnection, Runtime, Worker } from '@temporalio/worker'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { VERIFICATION_FAILED } from '../errors'
 import { LedgerRun, RunKey } from '../types'
 import type { importScarfLfxRun } from '../workflows'
 
@@ -20,8 +21,8 @@ function gate() {
   return { open, opened }
 }
 
-describe.skipIf(!ADDRESS)('importScarfLfxRun slots', () => {
-  const taskQueue = `scarf-lfx-slots-${randomUUID()}`
+describe.skipIf(!ADDRESS)('importScarfLfxRun', () => {
+  const taskQueue = `scarf-lfx-${randomUUID()}`
   let connection: Connection
   let workerConnection: NativeConnection
 
@@ -103,5 +104,40 @@ describe.skipIf(!ADDRESS)('importScarfLfxRun slots', () => {
       }
     })
     expect(finished).toHaveLength(4)
+  }, 60_000)
+
+  it('fails a run for good only when its data is wrong', async () => {
+    const outcomes: string[] = []
+    const worker = await Worker.create({
+      connection: workerConnection,
+      taskQueue,
+      workflowsPath: resolve(__dirname, '../workflows.ts'),
+      activities: {
+        scarfLfxClaimRun: async (key: RunKey) => key,
+        scarfLfxCheckParquet: async ({ day }: LedgerRun) => {
+          const type = day === 'wrong' ? VERIFICATION_FAILED : 'TIMEOUT'
+          throw ApplicationFailure.nonRetryable(`${day} file`, type)
+        },
+        scarfLfxMarkFailed: async (_: LedgerRun, error: string) => {
+          outcomes.push(`failed: ${error}`)
+        },
+        scarfLfxRetryLater: async (_: LedgerRun, error: string) => {
+          outcomes.push(`retry later: ${error}`)
+        },
+      },
+    })
+    const { workflow } = new Client({ connection })
+
+    await worker.runUntil(async () => {
+      for (const day of ['wrong', 'slow']) {
+        const run = workflow.execute<typeof importScarfLfxRun>('importScarfLfxRun', {
+          taskQueue,
+          workflowId: `${taskQueue}-${day}`,
+          args: [{ table: 'totals', day, exportId: 'export' }],
+        })
+        await expect(run).rejects.toThrow()
+      }
+    })
+    expect(outcomes).toEqual(['failed: wrong file', 'retry later: slow file'])
   }, 60_000)
 })

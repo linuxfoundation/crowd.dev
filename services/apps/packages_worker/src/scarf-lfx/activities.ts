@@ -6,9 +6,16 @@ import { getServiceChildLogger } from '@crowd/logging'
 import { getPackagesTinybirdToken, getScarfLfxImportConfig } from '../config'
 import { getPackagesDb } from '../db'
 import { discoverRuns } from './discovery'
-import { LostClaimError, VerificationError } from './errors'
+import { LostClaimError, VERIFICATION_FAILED, VerificationError } from './errors'
 import { ImportDeps, importToTinybird, precheckParquet, verifyImport } from './importer'
-import { claimRun, listRunsToImport, markDone, markFailed, releaseClaim } from './ledger'
+import {
+  claimRun,
+  listRunsToImport,
+  markDone,
+  markFailed,
+  releaseClaim,
+  retryLater,
+} from './ledger'
 import { createObjectStore, createS3Client, parseS3Uri } from './s3'
 import { ImportResult, ImportedJob, LedgerRun, RunKey, S3Location } from './types'
 
@@ -74,7 +81,7 @@ function getDeps(): Promise<ActivityDeps> {
 // Retrying a failed check or a lost claim gives the same answer, so Temporal stops at once.
 export function toActivityError(err: unknown): unknown {
   if (err instanceof VerificationError) {
-    return ApplicationFailure.nonRetryable(err.message, 'SCARF_LFX_VERIFICATION_FAILED')
+    return ApplicationFailure.nonRetryable(err.message, VERIFICATION_FAILED)
   }
   if (err instanceof LostClaimError) {
     return ApplicationFailure.nonRetryable(err.message, 'SCARF_LFX_CLAIM_LOST')
@@ -144,6 +151,12 @@ export async function scarfLfxFinishImport(
 export async function scarfLfxMarkFailed(run: LedgerRun, error: string): Promise<void> {
   const deps = await getDeps()
   await markFailed(deps.qx, run, error)
+}
+
+export async function scarfLfxRetryLater(run: LedgerRun, error: string): Promise<void> {
+  const deps = await getDeps()
+  const status = await retryLater(deps.qx, run, error)
+  log.warn({ ...run, status, error }, 'Import did not finish')
 }
 
 export async function scarfLfxReleaseClaim(run: LedgerRun): Promise<void> {

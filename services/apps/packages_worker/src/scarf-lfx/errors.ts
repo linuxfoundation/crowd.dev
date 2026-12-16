@@ -1,5 +1,7 @@
 import { LedgerRun } from './types'
 
+export const VERIFICATION_FAILED = 'SCARF_LFX_VERIFICATION_FAILED'
+
 export class LostClaimError extends Error {
   constructor(run: LedgerRun) {
     super(`Claim on ${run.table} ${run.day} ${run.exportId} was taken over by another worker`)

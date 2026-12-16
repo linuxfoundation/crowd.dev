@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS scarf_lfx_import_ledger (
     exported_at               TIMESTAMPTZ NOT NULL,
     attempts                  INTEGER NOT NULL DEFAULT 0,
     processing_started_at     TIMESTAMPTZ,
+    retry_at                  TIMESTAMPTZ,
     tinybird_datasource       TEXT,
     tinybird_job_id           TEXT,
     imported_rows             BIGINT,

@@ -1,6 +1,7 @@
 import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 
-import { DiscoveredRun, ImportResult, LedgerRun, LfxTable, RunKey } from './types'
+import { RUN_MAX_ATTEMPTS, RUN_RETRY_FIRST_DELAY_SEC, RUN_RETRY_MAX_DELAY_SEC } from './retryPolicy'
+import { DiscoveredRun, ImportResult, LedgerRun, LedgerStatus, LfxTable, RunKey } from './types'
 
 export function runId({ table, day, exportId }: RunKey): string {
   return `${table}/${day}/${exportId}`
@@ -65,6 +66,7 @@ export async function listRunsToImport(qx: QueryExecutor, limit: number): Promis
     `SELECT c.day::text AS day, c.table_name AS "table", c.export_id AS "exportId"
      FROM scarf_lfx_import_ledger c
      WHERE c.status IN ('pending', 'claimed', 'importing')
+       AND (c.retry_at IS NULL OR c.retry_at <= NOW())
        AND NOT EXISTS (
          SELECT 1 FROM scarf_lfx_import_ledger n
          WHERE n.day = c.day AND n.table_name = c.table_name
@@ -76,17 +78,19 @@ export async function listRunsToImport(qx: QueryExecutor, limit: number): Promis
   )
 }
 
-// Returns null when the run is done, superseded, failed or no longer the newest of its day.
+// Returns null when the run is done, superseded, failed, not due yet or not the newest of its day.
 export async function claimRun(qx: QueryExecutor, key: RunKey): Promise<LedgerRun | null> {
   const row = await qx.selectOneOrNone(
     `UPDATE scarf_lfx_import_ledger l
      SET status = 'claimed',
          processing_started_at = date_trunc('milliseconds', NOW()),
          attempts = l.attempts + 1,
+         retry_at = NULL,
          error = NULL,
          updated_at = NOW()
      WHERE l.day = $(day) AND l.table_name = $(table) AND l.export_id = $(exportId)
        AND l.status IN ('pending', 'claimed', 'importing')
+       AND (l.retry_at IS NULL OR l.retry_at <= NOW())
        AND NOT EXISTS (
          SELECT 1 FROM scarf_lfx_import_ledger n
          WHERE n.day = l.day AND n.table_name = l.table_name
@@ -219,6 +223,33 @@ export async function markFailed(
     { ...claimParams(run), error: JSON.stringify(serializeImportError(err)) },
   )
   return updated === 1
+}
+
+// For errors that may pass: back to pending with a growing delay, or failed after the last attempt.
+export async function retryLater(
+  qx: QueryExecutor,
+  run: LedgerRun,
+  err: unknown,
+): Promise<LedgerStatus | null> {
+  const row = await qx.selectOneOrNone(
+    `UPDATE scarf_lfx_import_ledger
+     SET status = CASE WHEN attempts < $(maxAttempts) THEN 'pending' ELSE 'failed' END,
+         retry_at = CASE WHEN attempts < $(maxAttempts)
+           THEN NOW() + make_interval(
+             secs => LEAST($(firstDelaySec) * 2.0 ^ (attempts - 1), $(maxDelaySec)))
+         END,
+         error = $(error)::jsonb, updated_at = NOW()
+     WHERE ${OWNED_BY_CLAIM}
+     RETURNING status`,
+    {
+      ...claimParams(run),
+      maxAttempts: RUN_MAX_ATTEMPTS,
+      firstDelaySec: RUN_RETRY_FIRST_DELAY_SEC,
+      maxDelaySec: RUN_RETRY_MAX_DELAY_SEC,
+      error: JSON.stringify(serializeImportError(err)),
+    },
+  )
+  return row?.status ?? null
 }
 
 export async function releaseClaim(qx: QueryExecutor, run: LedgerRun): Promise<boolean> {

@@ -11,8 +11,10 @@ import {
   markFailed,
   markImporting,
   releaseClaim,
+  retryLater,
   supersedeOlderPendingRuns,
 } from '../ledger'
+import { RUN_MAX_ATTEMPTS } from '../retryPolicy'
 import { LedgerRun, LfxTable, RunKey } from '../types'
 import { FIXTURE_FROM_DAY, discoveredRun, ledgerStatuses } from './fixtures'
 
@@ -226,6 +228,46 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
         { from: FIXTURE_FROM_DAY },
       )
       expect(row).toEqual({ status: 'failed', attempts: 1, message: 'rate limited' })
+    })
+
+    it('tries a run again after a growing delay and fails it after the last attempt', async () => {
+      await insertDiscoveredRuns(qx, [discoveredRun('totals', '2099-12-10', RUN_1)])
+      const runKey = key('totals', '2099-12-10', RUN_1)
+      const delays: (number | null)[] = []
+      const statuses: (string | null)[] = []
+
+      for (let attempt = 1; attempt <= RUN_MAX_ATTEMPTS; attempt++) {
+        const run = (await claimRun(qx, runKey)) as LedgerRun
+        statuses.push(await retryLater(qx, run, 'Tinybird down'))
+        const { delay } = await qx.selectOne(
+          `SELECT round(extract(epoch FROM retry_at - NOW()) / 60)::int AS delay
+           FROM scarf_lfx_import_ledger WHERE day >= $(from)`,
+          { from: FIXTURE_FROM_DAY },
+        )
+        delays.push(delay)
+
+        expect(await listRunsToImport(qx, LIMIT)).toEqual([])
+        expect(await claimRun(qx, runKey)).toBeNull()
+        await qx.result(
+          `UPDATE scarf_lfx_import_ledger SET retry_at = NOW()
+           WHERE day >= $(from) AND retry_at IS NOT NULL`,
+          { from: FIXTURE_FROM_DAY },
+        )
+      }
+
+      expect(delays).toEqual([5, 10, 20, 40, 80, 160, 320, 360, 360, null])
+      expect(statuses).toEqual([...Array(RUN_MAX_ATTEMPTS - 1).fill('pending'), 'failed'])
+      expect(await listRunsToImport(qx, LIMIT)).toEqual([])
+    })
+
+    it('does not touch a run that another claim took over', async () => {
+      await insertDiscoveredRuns(qx, [discoveredRun('totals', '2099-12-10', RUN_1)])
+      const stale = (await claimRun(qx, key('totals', '2099-12-10', RUN_1))) as LedgerRun
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      await claimRun(qx, key('totals', '2099-12-10', RUN_1))
+
+      expect(await retryLater(qx, stale, 'Tinybird down')).toBeNull()
+      expect((await ledgerStatuses(qx))[`totals 2099-12-10 ${RUN_1}`].status).toBe('claimed')
     })
 
     it('puts a cancelled run back to pending without counting the attempt', async () => {

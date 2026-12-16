@@ -50,7 +50,7 @@ function toNumber(value: number | string | null | undefined): number | null {
 async function querySingleRow(tinybird: TinybirdApi, sql: string): Promise<CountRow> {
   const result = await tinybird.executeSql<{ data: CountRow[] }>(sql)
   const row = result?.data?.[0]
-  if (!row) throw new VerificationError(`Tinybird returned no rows for: ${sql}`)
+  if (!row) throw new Error(`Tinybird returned no rows for: ${sql}`)
   return row
 }
 
