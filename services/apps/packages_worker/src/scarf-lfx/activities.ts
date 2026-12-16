@@ -6,14 +6,8 @@ import { getServiceChildLogger } from '@crowd/logging'
 import { getPackagesTinybirdToken, getScarfLfxImportConfig } from '../config'
 import { getPackagesDb } from '../db'
 import { discoverRuns, subtractDays } from './discovery'
-import {
-  ImportDeps,
-  LostClaimError,
-  VerificationError,
-  importToTinybird,
-  precheckParquet,
-  verifyImport,
-} from './importer'
+import { LostClaimError, VerificationError } from './errors'
+import { ImportDeps, importToTinybird, precheckParquet, verifyImport } from './importer'
 import { claimRun, listRunsToImport, markDone, markFailed, releaseClaim } from './ledger'
 import { createObjectStore, createS3Client, parseS3Uri } from './s3'
 import { ImportResult, ImportedJob, LedgerRun, RunKey, S3Location } from './types'

@@ -2,7 +2,7 @@ import { ApplicationFailure } from '@temporalio/activity'
 import { describe, expect, it } from 'vitest'
 
 import { toActivityError } from '../activities'
-import { LostClaimError, VerificationError } from '../importer'
+import { LostClaimError, VerificationError } from '../errors'
 import { LedgerRun } from '../types'
 
 const RUN = {

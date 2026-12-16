@@ -2,6 +2,7 @@ import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import { TinybirdClient } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 
+import { LostClaimError, VerificationError } from './errors'
 import { markImporting, recordTinybirdJob } from './ledger'
 import { ObjectStore, parseS3Uri } from './s3'
 import { TABLE_TARGETS, cascadeSql, isWithinTtl, replaceCondition, verificationSql } from './tables'
@@ -22,20 +23,6 @@ export interface ImportDeps {
   jobTimeoutSec: number
   jobPollMs: number
   now: () => Date
-}
-
-export class LostClaimError extends Error {
-  constructor(run: LedgerRun) {
-    super(`Claim on ${run.table} ${run.day} ${run.exportId} was taken over by another worker`)
-    this.name = 'LostClaimError'
-  }
-}
-
-export class VerificationError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'VerificationError'
-  }
 }
 
 interface CountRow {

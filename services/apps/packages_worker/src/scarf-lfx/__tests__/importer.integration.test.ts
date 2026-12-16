@@ -3,14 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { getDbConnection } from '@crowd/database'
 
-import {
-  ImportDeps,
-  LostClaimError,
-  VerificationError,
-  importToTinybird,
-  precheckParquet,
-  verifyImport,
-} from '../importer'
+import { LostClaimError, VerificationError } from '../errors'
+import { ImportDeps, importToTinybird, precheckParquet, verifyImport } from '../importer'
 import { claimRun, insertDiscoveredRuns, markDone } from '../ledger'
 import { TABLE_TARGETS } from '../tables'
 import { DiscoveredRun, LedgerRun, LfxTable } from '../types'
