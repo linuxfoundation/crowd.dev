@@ -5,9 +5,8 @@ import { SlackChannel } from '@crowd/slack'
 import { getPackagesTinybirdToken, getScarfLfxImportConfig } from '../config'
 import { scheduleScarfLfxDiscovery } from '../scarf-lfx/schedule'
 
-// Own ServiceWorker rather than the shared one in ../service, like blast-radius-worker: the
-// activity cap is the import concurrency. Each file check and each Tinybird job holds one slot,
-// so 3 allows 3 of them at once. The short steps are local activities and need none of these.
+// Own ServiceWorker, because the activity cap is the import concurrency: each file check and
+// each Tinybird job holds one slot. The short steps are local activities and need none.
 const config: Config = {
   envvars: [],
   producer: { enabled: false },

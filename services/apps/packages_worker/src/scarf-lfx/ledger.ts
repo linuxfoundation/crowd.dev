@@ -58,10 +58,8 @@ export async function supersedeOlderPendingRuns(
   )
 }
 
-// Newest pending or in-flight run per table and day. In-flight runs are listed too, so a run
-// whose workflow died mid-import is picked up again; the per-table-and-day workflow ID keeps
-// a live import from being started twice. They come first and count against the limit, so at
-// most limit imports are open at once.
+// In-flight runs are listed too, so a run whose workflow died is picked up again; the workflow ID
+// stops a second start of a live one. They come first, so at most limit imports are open at once.
 export async function listRunsToImport(qx: QueryExecutor, limit: number): Promise<RunKey[]> {
   return qx.select(
     `SELECT c.day::text AS day, c.table_name AS "table", c.export_id AS "exportId"

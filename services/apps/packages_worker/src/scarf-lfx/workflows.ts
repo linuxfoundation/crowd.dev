@@ -33,10 +33,8 @@ const {
   },
 })
 
-// These activities heartbeat all the time, so one missed minute means the worker is gone and
-// Temporal retries them elsewhere. Each import retry starts a new Tinybird job; the replace
-// condition makes that safe. On cancellation the workflow waits until the activity has stopped
-// before it releases the claim.
+// These activities heartbeat all the time, so one missed minute means the worker is gone. On
+// cancellation the workflow waits until the activity has stopped before it releases the claim.
 const { scarfLfxCheckParquet, scarfLfxImportToTinybird } = proxyActivities<typeof activities>({
   startToCloseTimeout: IMPORT_ACTIVITY_TIMEOUT_SEC * 1000,
   heartbeatTimeout: '1 minute',
@@ -48,9 +46,8 @@ const { scarfLfxCheckParquet, scarfLfxImportToTinybird } = proxyActivities<typeo
   },
 })
 
-// The schedule (see schedule.ts) fires this every 5 minutes. It records new export runs in
-// the ledger and starts one import per runnable run. The workflow ID is per table and day,
-// so while one export run of a day is importing, a newer one waits for the next pass.
+// The workflow ID is per table and day, so while one export run of a day is importing, a newer
+// one waits for the next pass.
 export async function discoverScarfLfxRuns(): Promise<void> {
   const runs = await scarfLfxDiscoverRuns()
   let started = 0
