@@ -64,6 +64,16 @@ export type TinybirdJob = {
   datasource?: { id: string; name: string }
 }
 
+export class TinybirdJobError extends Error {
+  constructor(
+    message: string,
+    readonly job: TinybirdJob,
+  ) {
+    super(message)
+    this.name = 'TinybirdJobError'
+  }
+}
+
 export type TinybirdJobResponse = {
   id: string
   job_id: string
@@ -137,6 +147,28 @@ export class TinybirdClient {
   }
 
   /**
+   * List the jobs of the last 48 hours, at most 100, see:
+   * https://www.tinybird.co/docs/api-reference/jobs-api
+   * @param filters - Only jobs with this status, created after this time
+   */
+  async listJobs(filters: {
+    status?: TinybirdJobStatus
+    createdAfter?: Date
+  }): Promise<TinybirdJob[]> {
+    const query = new URLSearchParams()
+    if (filters.status) query.set('status', filters.status)
+    if (filters.createdAfter) query.set('created_after', filters.createdAfter.toISOString())
+    const result = await this.withRetry(async () =>
+      axios.get<{ jobs: TinybirdJob[] }>(`${this.host}/v0/jobs?${query}`, {
+        headers: this.getHeaders(),
+        httpsAgent: TinybirdClient.httpsAgent,
+        timeout: this.timeoutMs,
+      }),
+    )
+    return result.data.jobs ?? []
+  }
+
+  /**
    * Wait for a specific job to complete
    * @param jobId - The job ID to wait for
    * @param pollInterval - How often to check job status in ms (default: 5000)
@@ -173,19 +205,18 @@ export class TinybirdClient {
           log.info(`Job ${jobId} completed successfully`)
           return jobData
         } else if (status === 'error') {
-          const errorMsg = jobData.error || 'Unknown error'
+          const errorMsg = jobData.error || jobData.errors?.join('; ') || 'Unknown error'
           log.error(`Job ${jobId} failed with error: ${errorMsg}`)
-          throw new Error(`Tinybird job ${jobId} failed: ${errorMsg}`)
+          throw new TinybirdJobError(`Tinybird job ${jobId} failed: ${errorMsg}`, jobData)
         } else if (status === 'cancelled') {
           log.error(`Job ${jobId} was cancelled`)
-          throw new Error(`Tinybird job ${jobId} was cancelled`)
+          throw new TinybirdJobError(`Tinybird job ${jobId} was cancelled`, jobData)
         }
 
         log.info(`Job ${jobId} status: ${status}. Waiting ${pollInterval}ms...`)
         await this.sleep(pollInterval)
       } catch (error) {
-        // If it's our thrown error about job failure, re-throw it
-        if (error.message?.includes('Tinybird job')) {
+        if (error instanceof TinybirdJobError) {
           throw error
         }
         log.warn(`Failed to check job ${jobId} status: ${error.message}`)
