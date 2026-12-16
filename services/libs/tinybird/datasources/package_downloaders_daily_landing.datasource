@@ -1,18 +1,22 @@
 DESCRIPTION >
     - `package_downloaders_daily_landing` holds one row per hashed downloader, package and day.
-    - Loaded by the packages_worker `scarf-lfx-import` worker from the Scarf LFX aggregates export (table `downloaders`).
-    - Each export day is replaced with `replace_condition=toYYYYMMDD(date) = YYYYMMDD`; the replace cascades through `package_downloads_daily_uniques_MV`, which needs the same partition key in `package_downloads_daily_uniques_ds`.
-    - Rows expire after 7 days; `package_downloads_daily_uniques_ds` keeps the sketches.
-    - `packageId` is the Scarf package ID.
+    - Filled by `package_downloaders_daily_landing_MV` from `package_downloaders_daily_import`, which the packages_worker `scarf-lfx-import` worker loads from the Scarf LFX aggregates export (table `downloaders`).
+    - Each export day is replaced as a whole through `package_downloaders_daily_import`; the replace cascades through `package_downloads_daily_uniques_MV`, which needs the same partition key in `package_downloads_daily_uniques_ds`.
+    - Rows expire 7 days after `date`, but never within 6 hours of the import, so a replace of an older day still reaches the sketches complete; `package_downloads_daily_uniques_ds` keeps the sketches.
+    - `ecosystem` is the purl type in CDP's naming, for example `go` for `pkg:golang/...`.
+    - `purl` is the package purl as exported, including qualifiers; `pkg:docker/<image>` when the export has only a Docker image.
     - `date` is the UTC download day.
     - `downloaderKey` is a hash of the downloader identity.
+    - `importedAt` is when the file was loaded.
 
 SCHEMA >
-    `packageId` UUID `json:$.packageId`,
-    `date` Date `json:$.date`,
-    `downloaderKey` UInt64 `json:$.downloaderKey`
+    `ecosystem` LowCardinality(String),
+    `purl` String,
+    `date` Date,
+    `downloaderKey` UInt64,
+    `importedAt` DateTime
 
 ENGINE MergeTree
 ENGINE_PARTITION_KEY toYYYYMMDD(date)
-ENGINE_SORTING_KEY packageId, date
-ENGINE_TTL date + toIntervalDay(7)
+ENGINE_SORTING_KEY ecosystem, purl, date
+ENGINE_TTL greatest(toDateTime(date) + toIntervalDay(7), importedAt + toIntervalHour(6))

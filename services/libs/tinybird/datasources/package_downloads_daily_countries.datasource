@@ -1,18 +1,20 @@
 DESCRIPTION >
     - `package_downloads_daily_countries` holds Scarf package downloads per package, country and day.
-    - Loaded by the packages_worker `scarf-lfx-import` worker from the Scarf LFX aggregates export (table `countries`).
-    - Each export day is replaced as a whole with `replace_condition=toYYYYMMDD(date) = YYYYMMDD`, so the partition key must stay daily.
-    - `packageId` is the Scarf package ID.
+    - Filled by `package_downloads_daily_countries_MV` from `package_downloads_daily_countries_import`, which the packages_worker `scarf-lfx-import` worker loads from the Scarf LFX aggregates export (table `countries`).
+    - Each export day is replaced as a whole through `package_downloads_daily_countries_import`, so the partition key must stay daily.
+    - `ecosystem` is the purl type in CDP's naming, for example `go` for `pkg:golang/...`.
+    - `purl` is the package purl as exported, including qualifiers; `pkg:docker/<image>` when the export has only a Docker image.
     - `date` is the UTC download day.
     - `country` is the downloader country code as exported by Scarf.
     - `downloadsCount` is the number of downloads that day.
 
 SCHEMA >
-    `packageId` UUID `json:$.packageId`,
-    `date` Date `json:$.date`,
-    `country` LowCardinality(String) `json:$.country`,
-    `downloadsCount` SimpleAggregateFunction(sum, UInt64) `json:$.downloadsCount`
+    `ecosystem` LowCardinality(String),
+    `purl` String,
+    `date` Date,
+    `country` LowCardinality(String),
+    `downloadsCount` UInt64
 
-ENGINE AggregatingMergeTree
+ENGINE MergeTree
 ENGINE_PARTITION_KEY toYYYYMMDD(date)
-ENGINE_SORTING_KEY packageId, country, date
+ENGINE_SORTING_KEY ecosystem, purl, country, date

@@ -3,9 +3,9 @@ DESCRIPTION >
 
 NODE package_downloads_daily_uniques_MV_rows
 SQL >
-    SELECT packageId, date, uniqCombinedState(14)(downloaderKey) AS downloadersUniqState
+    SELECT ecosystem, purl, date, uniqCombinedState(14)(downloaderKey) AS downloadersUniqState
     FROM package_downloaders_daily_landing
-    GROUP BY packageId, date
+    GROUP BY ecosystem, purl, date
 
 TYPE MATERIALIZED
 DATASOURCE package_downloads_daily_uniques_ds
