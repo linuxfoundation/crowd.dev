@@ -193,6 +193,15 @@ describe.skipIf(!HAVE_DB)('scarf_lfx_import_ledger', () => {
       expect(await markDone(qx, reclaimed, importResult)).toBe(true)
     })
 
+    it('accepts a second markDone of the same job but not of another one', async () => {
+      await insertDiscoveredRuns(qx, [discoveredRun('totals', '2099-12-10', RUN_1)])
+      const run = (await claimRun(qx, key('totals', '2099-12-10', RUN_1))) as LedgerRun
+      await markDone(qx, run, importResult)
+
+      expect(await markDone(qx, run, importResult)).toBe(true)
+      expect(await markDone(qx, run, { ...importResult, jobId: 'job-2' })).toBe(false)
+    })
+
     it('keeps ownership after the run passes through a Temporal payload', async () => {
       await insertDiscoveredRuns(qx, [discoveredRun('totals', '2099-12-10', RUN_1)])
       const run = (await claimRun(qx, key('totals', '2099-12-10', RUN_1))) as LedgerRun

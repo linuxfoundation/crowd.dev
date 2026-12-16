@@ -159,6 +159,17 @@ export async function recordTinybirdJob(
   )
 }
 
+// A retry can arrive after the first attempt committed; the row is then done by the same job.
+async function isDoneByJob(qx: QueryExecutor, run: LedgerRun, jobId: string): Promise<boolean> {
+  const row = await qx.selectOneOrNone(
+    `SELECT 1 FROM scarf_lfx_import_ledger
+     WHERE day = $(day) AND table_name = $(table) AND export_id = $(exportId)
+       AND status = 'done' AND tinybird_job_id = $(jobId)`,
+    { ...claimParams(run), jobId },
+  )
+  return row !== null
+}
+
 export async function markDone(
   qx: QueryExecutor,
   run: LedgerRun,
@@ -173,7 +184,7 @@ export async function markDone(
        WHERE ${OWNED_BY_CLAIM}`,
       { ...claimParams(run), ...result },
     )
-    if (updated !== 1) return false
+    if (updated !== 1) return isDoneByJob(tx, run, result.jobId)
 
     await tx.result(
       `UPDATE scarf_lfx_import_ledger
