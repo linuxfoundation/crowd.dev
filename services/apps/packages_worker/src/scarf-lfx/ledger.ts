@@ -156,6 +156,28 @@ export async function markImporting(
   return updated === 1
 }
 
+// Serializes the check for running jobs, the import request and its job row per table and day.
+export async function withImportLock<T>(
+  qx: QueryExecutor,
+  run: LedgerRun,
+  fn: (tx: QueryExecutor) => Promise<T>,
+): Promise<T> {
+  return qx.tx(async (tx) => {
+    await tx.select(`SELECT pg_advisory_xact_lock(hashtext($(key)))`, {
+      key: `scarf-lfx-import/${run.table}/${run.day}`,
+    })
+    return fn(tx)
+  })
+}
+
+export async function ownsClaim(qx: QueryExecutor, run: LedgerRun): Promise<boolean> {
+  const row = await qx.selectOneOrNone(
+    `SELECT 1 FROM scarf_lfx_import_ledger WHERE ${OWNED_BY_CLAIM}`,
+    claimParams(run),
+  )
+  return row !== null
+}
+
 // The job is kept even when the claim was lost: a later import must still wait for it to end.
 export async function recordTinybirdJob(
   qx: QueryExecutor,
@@ -164,8 +186,8 @@ export async function recordTinybirdJob(
 ): Promise<boolean> {
   return qx.tx(async (tx) => {
     await tx.result(
-      `INSERT INTO scarf_lfx_import_jobs (job_id, day, table_name, export_id)
-       VALUES ($(jobId), $(day), $(table), $(exportId))
+      `INSERT INTO scarf_lfx_import_jobs (job_id, day, table_name, export_id, started_at)
+       VALUES ($(jobId), $(day), $(table), $(exportId), clock_timestamp())
        ON CONFLICT (job_id) DO NOTHING`,
       { ...claimParams(run), jobId },
     )

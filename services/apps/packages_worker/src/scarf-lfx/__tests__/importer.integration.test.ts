@@ -24,7 +24,7 @@ import {
 } from '../ledger'
 import { ParquetColumns } from '../s3'
 import { TABLE_TARGETS } from '../tables'
-import { DiscoveredRun, LedgerRun, LfxTable } from '../types'
+import { DiscoveredRun, ImportedJob, LedgerRun, LfxTable } from '../types'
 import { FakeObjectStore, FakeParquet, FakeTinybird, fakeObjectStore, fakeTinybird } from './fakes'
 import { FIXTURE_FROM_DAY, discoveredRun, ledgerStatuses } from './fixtures'
 
@@ -218,6 +218,50 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
       expect(tinybird.earlierJobs['old-job']).toEqual(['done'])
     })
 
+    it('waits for a job that another attempt starts while it polls', async () => {
+      const run = await newerRunAfter(await seedRun('totals', day))
+      tinybird.earlierJobs['old-job'] = ['working', 'done']
+      const getJob = tinybird.getJob
+      tinybird.getJob = async (jobId) => {
+        if (!tinybird.earlierJobs['late-job']) {
+          await recordTinybirdJob(qx, run, 'late-job')
+          tinybird.earlierJobs['late-job'] = ['working', 'done']
+        }
+        return getJob(jobId)
+      }
+
+      await waitForEarlierJobs({ ...deps(), jobPollMs: 1 }, run, () => false)
+
+      expect(tinybird.earlierJobs).toEqual({ 'old-job': [], 'late-job': [] })
+    })
+
+    it('starts its import only after the job of a stale attempt that was sending one', async () => {
+      const stale = await seedRun('totals', day)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      const events: string[] = []
+      const original = tinybird.importDatasourceFromUrl
+      let newer: Promise<ImportedJob> | undefined
+      tinybird.importDatasourceFromUrl = async (...args) => {
+        if (newer) {
+          events.push('newer import sent')
+          return original(...args)
+        }
+        const current = (await claimRun(qx, { table: 'totals', day, exportId: RUN_1 }))!
+        newer = importToTinybird({ ...deps(), jobPollMs: 1 }, current, () => false)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        tinybird.earlierJobs['stale-job'] = ['working', 'done']
+        events.push('stale import sent')
+        return { ...(await original(...args)), id: 'stale-job', job_id: 'stale-job' }
+      }
+
+      await expect(importToTinybird(deps(), stale, () => false)).rejects.toThrow(LostClaimError)
+      expect(await newer).toMatchObject({ jobId: 'job-1' })
+
+      expect(events).toEqual(['stale import sent', 'newer import sent'])
+      expect(tinybird.earlierJobs['stale-job']).toEqual([])
+      expect(await listUnfinishedJobs(qx, stale)).toEqual([])
+    })
+
     it('waits for the job of an earlier attempt of the same run', async () => {
       const run = await seedRun('totals', day)
       await recordTinybirdJob(qx, run, 'old-job')
@@ -286,6 +330,19 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     await claimRun(qx, { table: 'totals', day: '2099-12-10', exportId: RUN_1 })
 
     await expect(importToTinybird(deps(), stale, () => false)).rejects.toThrow(LostClaimError)
+    expect(tinybird.imports).toEqual([])
+  })
+
+  it('does not start a Tinybird job when the claim is taken over during the pacing wait', async () => {
+    const stale = await seedRun('totals', '2099-12-10')
+    const takeOver = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      await claimRun(qx, { table: 'totals', day: '2099-12-10', exportId: RUN_1 })
+    }
+
+    await expect(importToTinybird(deps(), stale, () => false, takeOver)).rejects.toThrow(
+      LostClaimError,
+    )
     expect(tinybird.imports).toEqual([])
   })
 
