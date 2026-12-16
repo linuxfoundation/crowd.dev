@@ -23,6 +23,7 @@ export interface IOrganization {
   revenueRangeMin?: number
   revenueRangeMax?: number
   source?: OrganizationSource
+  title?: string
   employeeChurnRate12Month?: number
   employeeGrowthRate12Month?: number
 
@@ -164,6 +165,7 @@ export interface IOrganizationMergeSuggestion {
 export interface IOrganizationIdSource {
   id: string
   source: string
+  title?: string
 }
 
 export interface IOrganizationRevenueRange {

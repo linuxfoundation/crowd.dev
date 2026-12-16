@@ -7,9 +7,11 @@ DESCRIPTION >
     percentile-ranking logic, unchanged.
     - Join path: `repositories` (project's own repos, filtered `enabled = true AND excluded = false`,
     matching the population convention used by `project_insights_copy.pipe`'s health-v2 rollup) ->
-    `repos` (matched on URL, since `packageRepos.repoId` references `repos.id`, NOT
-    `repositories.id` — these are two different tables/id-spaces) -> `packageRepos` (the verified
-    package<->repo provenance mapping) -> `ossPackages_enriched_ds` (the 4 raw metrics). This
+    `repositories_to_repos_ds` (the shared CDP repo -> packages-db repo mapping, needed because
+    `packageRepos.repoId` references `repos.id`, NOT `repositories.id` — two different
+    tables/id-spaces; it matches declared URLs and renamed repos, lfx-cdp-insights-ops#1301) ->
+    `packageRepos` (the verified package<->repo provenance mapping) -> `ossPackages_enriched_ds`
+    (the 4 raw metrics). This
     mirrors the exact join `health_score_v2_impact.pipe` already uses for its per-repo
     `impactScore = MAX(packages.impact)` computation — deliberately NOT a naive URL/string LIKE
     match against `purl`/`repositoryUrl`, which was confirmed to return false-positive matches
@@ -59,17 +61,18 @@ DESCRIPTION >
     value — the UI should render this as "no data", not "Top 100%" or similar.
     - Schedule chosen to run after its slowest upstream dependency: `ossPackages_enriched.pipe`
     (populates `ossPackages_enriched_ds`, the source of all 4 raw metrics) runs at `30 2 * * *`.
-    `insightsProjects`, `repositories`, `repos`, and `packageRepos` are all Sequin CDC-replicated
-    datasources (near-live, not scheduled batch copies), so `ossPackages_enriched_ds` is the only
-    real staleness-race dependency. `40 2 * * *` gives a 10-minute buffer after that job and runs
-    before `project_insights_copy.pipe`'s `0 3 * * *`, matching the existing convention of chaining
+    `insightsProjects`, `repositories` and `packageRepos` are Sequin CDC-replicated datasources
+    (near-live, not scheduled batch copies), and `repositories_to_repos_ds` is refreshed at 00:15
+    UTC, so `ossPackages_enriched_ds` is the only real staleness-race dependency. `40 2 * * *`
+    gives a 10-minute buffer after that job and runs before `project_insights_copy.pipe`'s `0 3 * * *`, matching the existing convention of chaining
     same-window dependent jobs (e.g. `health_score_v2_sink.pipe`'s 03:30 UTC chosen to run after
     `project_insights_copy_ds`'s 03:00 refresh).
 
 NODE project_impact_raw
 DESCRIPTION >
-    Project-level raw metric rollup from linked packages, via repositories -> repos ->
-    packageRepos -> ossPackages_enriched_ds (same join mechanism as health_score_v2_impact.pipe).
+    Project-level raw metric rollup from linked packages, via repositories ->
+    repositories_to_repos_ds -> packageRepos -> ossPackages_enriched_ds (same join mechanism as
+    health_score_v2_impact.pipe).
     Population matches project_insights_copy.pipe's repo filter: enabled, non-excluded repos only.
     The chain is LEFT JOINed from `insightsProjects` all the way through so every project is
     present in the output — a project with zero enabled/non-excluded repos, or repos with zero
@@ -99,13 +102,10 @@ SQL >
                 AND rep.enabled = true
                 AND rep.excluded = false
                 AND rep.deletedAt IS NULL
-            LEFT JOIN
-                repos r
-                ON if(lower(domain(r.url)) IN ('github.com', 'gitlab.com'), lower(r.url), r.url)
-                = if(lower(domain(rep.url)) IN ('github.com', 'gitlab.com'), lower(rep.url), rep.url)
+            LEFT JOIN repositories_to_repos_ds m ON m.cdpRepoUrl = rep.url
             LEFT JOIN
                 (SELECT packageId, repoId FROM packageRepos FINAL WHERE isNull (deletedAt)) pr
-                ON pr.repoId = r.id
+                ON pr.repoId = m.repoId
         ) AS project_packages
     LEFT JOIN ossPackages_enriched_ds pk ON pk.id = project_packages.packageId
     GROUP BY project_packages.projectId, project_packages.slug, project_packages.name

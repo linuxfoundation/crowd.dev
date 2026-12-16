@@ -317,13 +317,14 @@ export async function addOrgsToMember(
     const org = orgs[i]
     parameters[`orgId_${i}`] = org.id
     parameters[`source_${i}`] = org.source
-    valueStrings.push(`($(orgId_${i}), $(memberId), now(), now(), $(source_${i}))`)
+    parameters[`title_${i}`] = org.title ?? null
+    valueStrings.push(`($(orgId_${i}), $(memberId), now(), now(), $(source_${i}), $(title_${i}))`)
   }
 
   const valueString = valueStrings.join(',')
 
   const query = `
-  insert into "memberOrganizations"("organizationId", "memberId", "createdAt", "updatedAt", "source")
+  insert into "memberOrganizations"("organizationId", "memberId", "createdAt", "updatedAt", "source", "title")
   values ${valueString}
   on conflict do nothing
   returning id, "organizationId";
