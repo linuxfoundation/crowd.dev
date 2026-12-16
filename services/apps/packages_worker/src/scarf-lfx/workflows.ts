@@ -6,6 +6,7 @@ import {
   isCancellation,
   log,
   proxyActivities,
+  proxyLocalActivities,
   rootCause,
   startChild,
 } from '@temporalio/workflow'
@@ -14,13 +15,15 @@ import type * as activities from './activities'
 import { ACTIVITY_MAX_ATTEMPTS, IMPORT_ACTIVITY_TIMEOUT_SEC } from './retryPolicy'
 import type { RunKey } from './types'
 
+// Local activities have slots of their own. As normal activities these short steps would wait
+// behind the file checks and imports, which can hold every slot of the worker for many minutes.
 const {
   scarfLfxDiscoverRuns,
   scarfLfxClaimRun,
   scarfLfxFinishImport,
   scarfLfxMarkFailed,
   scarfLfxReleaseClaim,
-} = proxyActivities<typeof activities>({
+} = proxyLocalActivities<typeof activities>({
   // S3 listing, ledger updates and two Tinybird count queries.
   startToCloseTimeout: '10 minutes',
   retry: {

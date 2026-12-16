@@ -116,6 +116,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@temporalio/worker": "catalog:",
     "@types/js-yaml": "^4.0.9",
     "@types/jsonwebtoken": "^9.0.0",
     "@types/node": "catalog:",

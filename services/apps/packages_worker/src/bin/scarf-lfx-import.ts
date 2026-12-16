@@ -6,8 +6,8 @@ import { getPackagesTinybirdToken, getScarfLfxImportConfig } from '../config'
 import { scheduleScarfLfxDiscovery } from '../scarf-lfx/schedule'
 
 // Own ServiceWorker rather than the shared one in ../service, like blast-radius-worker: the
-// activity cap is the import concurrency. Each running import holds one slot for the whole
-// Tinybird job, so 3 allows 3 Tinybird jobs at once, or 2 plus a discovery pass.
+// activity cap is the import concurrency. Each file check and each Tinybird job holds one slot,
+// so 3 allows 3 of them at once. The short steps are local activities and need none of these.
 const config: Config = {
   envvars: [],
   producer: { enabled: false },
