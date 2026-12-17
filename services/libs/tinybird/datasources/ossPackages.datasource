@@ -36,6 +36,8 @@ DESCRIPTION >
     - `lastSyncedAt` is when the row was last written by any worker — serves as the updated_at watermark for sync.
     - `createdAt` is the row-insert timestamp — set once on first insert, never updated.
     - `deletedAt` is set when Postgres soft-deletes the package; NULL means live. No writer sets it yet. `ossPackages_enriched_ds` carries it through. Deleting a package also soft-deletes its `packageRepos` links (see ADR-0041).
+    - `republishedBy` is 'webjars' or 'mvnpm' when the package is a Maven Central copy of a package from another registry (NULL otherwise). Such a copy is linked to the original's repo, so it counts toward that project a second time; filter on it to count each original once (lfx-cdp-insights-ops#1290).
+    - `republishedFromPurl` is the npm purl of the original for a republished package whose coordinates encode it (`org.webjars.npm`, `org.mvnpm`, `org.mvnpm.at.*`); NULL otherwise, including WebJars from Bower, GitHub or classic `org.webjars`.
 
 SCHEMA >
     `id` UInt64 `json:$.record.id`,
@@ -73,7 +75,9 @@ SCHEMA >
     `ingestionSource` Nullable(String) `json:$.record.ingestion_source`,
     `lastSyncedAt` DateTime64(3) `json:$.record.last_synced_at`,
     `createdAt` DateTime64(3) `json:$.record.created_at`,
-    `deletedAt` Nullable(DateTime64(3)) `json:$.record.deleted_at`
+    `deletedAt` Nullable(DateTime64(3)) `json:$.record.deleted_at`,
+    `republishedBy` Nullable(String) `json:$.record.republished_by`,
+    `republishedFromPurl` Nullable(String) `json:$.record.republished_from_purl`
 
 ENGINE ReplacingMergeTree
 ENGINE_PARTITION_KEY toYear(createdAt)

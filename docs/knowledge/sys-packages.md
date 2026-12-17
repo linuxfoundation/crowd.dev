@@ -94,6 +94,13 @@ Temporal namespace, so the API starts these workflows with a separate client
   never sees a hard delete. Readers filter `deleted_at IS NULL` inline, and deleting a package or
   repo soft-deletes its links too. Only `package_repos` is soft-deleted today
   ([ADR-0041](../adr/0041-packages-db-soft-delete.md)).
+- WebJars and mvnpm republish npm (and Bower, GitHub) packages on Maven Central. Each copy is its
+  own `packages` row linked to the original's repo, so it counts toward that project twice.
+  `packages.republished_by` (`webjars` | `mvnpm`) flags them, and `republished_from_purl` holds the
+  original npm purl where the Maven coordinates encode it. SQL functions
+  `package_republished_by()` and `package_republished_from_purl()` hold the rules; writers set both
+  on insert, and `backfill:republished-maven` fills older rows. Nothing excludes them yet: whether
+  they count is a product decision (lfx-cdp-insights-ops#1290).
 - Member contributor reports work out each contributor's organization from CDP's affiliations
   (read from the CDP database), the email domain and the GitHub company field, keep the best match,
   and cache it per identity in `packages-db` (`identity_affiliations`, a derived cache, not CDP
