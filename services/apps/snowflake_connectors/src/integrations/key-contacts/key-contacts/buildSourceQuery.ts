@@ -1,6 +1,7 @@
 import { IS_PROD_ENV } from '@crowd/common'
 
 import { personalEmailCondition } from '../../../core/personalEmail'
+import { personContactCondition } from './sharedContact'
 
 const NON_PROD_PROJECT_SLUG = 'cncf'
 
@@ -30,6 +31,12 @@ const LF_USERNAMES = `
     GROUP BY LOWER(EMAIL)
     HAVING COUNT(DISTINCT LF_USERNAME) = 1
   )`
+
+const REMOVED_ROLE = `(
+          COALESCE(pr.IS_DELETED, FALSE)
+          OR COALESCE(pr._FIVETRAN_DELETED, FALSE)
+          OR LOWER(TRIM(pr.STATUS_C)) = 'inactive'
+        )`
 
 // The exporter pages this query with LIMIT and OFFSET, one execution per page, so without a
 // total order a role could fall in no page
@@ -75,7 +82,8 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
     ON pr.ACCOUNT_C = org.account_id
   WHERE pr.CREATED_DATE IS NOT NULL
     AND pr.LAST_MODIFIED_DATE IS NOT NULL
-    AND ${personalEmailCondition('ct.EMAIL')}`
+    AND ${personalEmailCondition('ct.EMAIL')}
+    AND ${personContactCondition('ct.EMAIL', 'ct.NAME')}`
 
   if (!IS_PROD_ENV) {
     select += ` AND p.project_slug = '${NON_PROD_PROJECT_SLUG}'`
@@ -108,12 +116,17 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
       AND s.SOURCE_ID IS NOT NULL
   )
 
-  -- Fivetran can load a row long after its LAST_MODIFIED_DATE, so the sync time is the cursor.
-  -- The one-day overlap covers a row stamped before the last export but committed after it.
+  -- Fivetran can load a row long after its LAST_MODIFIED_DATE, so the sync time is the cursor, with
+  -- a one-day overlap. A removed role is dated by its term end, so it returns when that date passes.
   ${select}
     AND (
       pr._FIVETRAN_SYNCED > DATEADD(day, -1, '${sinceTimestamp}'::TIMESTAMP_TZ)
       OR ct._FIVETRAN_SYNCED > DATEADD(day, -1, '${sinceTimestamp}'::TIMESTAMP_TZ)
+      OR (
+        ${REMOVED_ROLE}
+        AND pr.END_DATE_C >= DATEADD(day, -1, '${sinceTimestamp}'::TIMESTAMP_TZ)::DATE
+        AND pr.END_DATE_C <= SYSDATE()::DATE
+      )
     )
   ${dedup}
 

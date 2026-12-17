@@ -120,13 +120,16 @@ The `key-contacts` source reads one Salesforce row per key contact role and memb
 
 - Every role gives an `added-to-key-contact-role` activity dated by the creation of the row.
 - A deleted role, or one with status `Inactive`, also gives a `removed-from-key-contact-role` activity. It is dated by
-  the end date of the term, because the data sink matches an activity by timestamp and an ordinary edit of the role
-  must not move it. A role that is deactivated early is therefore dated at the end of its term.
+  the end date of the term, because the data sink matches an activity by timestamp, and an ordinary edit or the
+  deletion of the role must not move it. A role that is deactivated or deleted early is therefore dated at the end of
+  its term.
+- A removed activity is never dated in the future. A removed role whose term has not ended gives only the added
+  activity, with a warning in the log. The incremental export selects the role again when the end date passes, and the
+  removed activity is stored then.
 - A removed activity is never dated before the added activity: a term that ended before the row was created is dated
   by the creation of the row.
-- A deleted role is dated by its last modification when it has no end date or was deleted before the end of its term.
-- An `Inactive` role without an end date, or with an end date in the future, gives only the added activity, with a
-  warning in the log. The removed activity follows when a later export selects the role after that date.
+- A deleted role without an end date is dated by its last modification. An `Inactive` role without an end date gives
+  only the added activity, with a warning in the log.
 - If the end date of a removed role is edited, the next export stores a second removed activity with the new date.
 - A term that ends while the status stays `Active` gives no removed activity: nothing changes on the row. The start
   date, end date and status are activity attributes, so a consumer can tell.
@@ -137,6 +140,11 @@ The `key-contacts` source reads one Salesforce row per key contact role and memb
 - The contact name loses a company suffix such as `Jane Doe @ Acme`. The contact title is not stored when it is a
   salutation, a placeholder, a role name, an email address, or a copy of the contact or company name.
 - A company without a website is kept when it has alias domains.
+- A role is not exported when its contact is a shared mailbox such as `ap@` or "Accounts Payable", a test record, or
+  has a placeholder name. The lists are in `key-contacts/key-contacts/sharedContact.ts`. A role that was exported
+  before its contact became one of these keeps its activities and gets no removed activity.
+- The activity is keyed by the role. If the contact of a role row is replaced, the activities move to the new contact.
+- A later change of the LF account or of the company website alone does not select a role again.
 
 ## Tables
 

@@ -116,14 +116,14 @@ describe('KeyContactsKeyContactsTransformer', () => {
       '2025-12-31T00:00:00.000Z',
     ],
     [
-      'a deleted role with a text end date before its deletion',
+      'a deleted role with a text end date',
       { ROLE_DELETED: true, END_DATE_C: '2025-05-31' },
       '2025-05-31T00:00:00.000Z',
     ],
     [
-      'a role deleted before its term end, dated by its last edit',
-      { ROLE_DELETED: true, END_DATE_C: '2028-11-30' },
-      '2025-06-01T09:30:00.000Z',
+      'an inactive role that was deleted later, with the same date',
+      { STATUS_C: 'Inactive', ROLE_DELETED: true },
+      '2025-12-31T00:00:00.000Z',
     ],
     [
       'a term end earlier than the creation, dated by the creation',
@@ -154,6 +154,10 @@ describe('KeyContactsKeyContactsTransformer', () => {
   it.each([
     ['a placeholder email', { EMAIL: 'n/a' }],
     ['a missing contact name', { CONTACT_NAME: ' ' }],
+    ['a shared mailbox email', { EMAIL: 'Accounts.Payable@acme.io' }],
+    ['a department as contact name', { CONTACT_NAME: 'Accounts Payable Team @ Acme' }],
+    ['a placeholder contact name', { CONTACT_NAME: '[Unknown] [Unknown]' }],
+    ['a department name split by a tab', { CONTACT_NAME: 'Billing\tDepartment ' }],
     ['a missing role id', { ID: null }],
     ['a missing created date', { CREATED_DATE: null }],
     ['a missing project slug', { PROJECT_SLUG: null }],
@@ -162,10 +166,11 @@ describe('KeyContactsKeyContactsTransformer', () => {
   })
 
   it.each([
-    ['without an end date', null],
-    ['with an end date in the future', '2999-12-31'],
-  ])('emits only the added activity for an inactive role %s', (_name, endDate) => {
-    const result = transform({ STATUS_C: 'Inactive', END_DATE_C: endDate })
+    ['without an end date', null, false],
+    ['with an end date in the future', '2999-12-31', false],
+    ['that is deleted before its end date', '2999-12-31', true],
+  ])('emits only the added activity for an inactive role %s', (_name, endDate, deleted) => {
+    const result = transform({ STATUS_C: 'Inactive', END_DATE_C: endDate, ROLE_DELETED: deleted })
 
     expect(result.map(({ activity }) => activity.type)).toEqual(['added-to-key-contact-role'])
   })
@@ -186,6 +191,15 @@ describe('KeyContactsKeyContactsTransformer', () => {
     expect(activity.member.organizations).toEqual([
       expect.not.objectContaining({ title: expect.anything() }),
     ])
+  })
+
+  it.each([
+    ['a function word in a person name', { CONTACT_NAME: 'Jane Sales' }],
+    ['a name that only looks like function words joined', { CONTACT_NAME: 'Nana Arna' }],
+    ['a mailbox word inside the email', { EMAIL: 'jane.billing@acme.io' }],
+    ['a department name the query does not match', { CONTACT_NAME: 'Billing\u00a0Team' }],
+  ])('keeps a contact with %s', (_name, overrides) => {
+    expect(transform(overrides)).toHaveLength(1)
   })
 
   it('uses the email as username without an LF username and sends no organization without a domain', () => {

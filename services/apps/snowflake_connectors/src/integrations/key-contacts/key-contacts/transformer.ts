@@ -14,6 +14,7 @@ import {
   TransformerBase,
   cleanIdentityValue,
 } from '../../../core/transformerBase'
+import { isSharedContact } from './sharedContact'
 
 const log = getServiceChildLogger('keyContactsKeyContactsTransformer')
 
@@ -78,6 +79,11 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
         },
         'Skipping row: missing role id, email, contact name or created date',
       )
+      return null
+    }
+
+    if (isSharedContact(String(row.EMAIL), String(row.CONTACT_NAME))) {
+      log.warn({ segmentSlug }, 'Skipping row: shared mailbox or test contact')
       return null
     }
 
@@ -153,16 +159,14 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
   }
 
   // The sink matches an activity by timestamp, so the removal is dated by the term end, which an
-  // ordinary edit of the role does not move. A deleted row is frozen, so its last edit serves too
+  // ordinary edit or the deletion of the role does not move. Only a role without it uses its last edit
   private buildRemovedAt(
     row: Record<string, unknown>,
     deleted: boolean,
     addedAt: string,
   ): string | null {
-    const termEnd = toIsoTimestamp(row.END_DATE_C)
-    const deletedAt = deleted ? toIsoTimestamp(row.LAST_MODIFIED_DATE) : null
     const removedAt =
-      termEnd && deletedAt && deletedAt < termEnd ? deletedAt : (termEnd ?? deletedAt)
+      toIsoTimestamp(row.END_DATE_C) ?? (deleted ? toIsoTimestamp(row.LAST_MODIFIED_DATE) : null)
     if (!removedAt || removedAt > new Date().toISOString()) {
       return null
     }
