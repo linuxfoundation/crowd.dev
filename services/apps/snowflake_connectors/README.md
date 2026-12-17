@@ -121,16 +121,22 @@ The `key-contacts` source reads one Salesforce row per key contact role and memb
 - Every role gives an `added-to-key-contact-role` activity dated by the creation of the row.
 - A deleted role, or one with status `Inactive`, also gives a `removed-from-key-contact-role` activity. It is dated by
   the end date of the term, because the data sink matches an activity by timestamp and an ordinary edit of the role
-  must not move it. A role that is deactivated early is therefore dated at the end of its term, and a role created
-  after its term ended is removed before it is added.
-- A deleted role without an end date is dated by its last modification. An `Inactive` role without an end date gives
-  only the added activity, with a warning in the log.
+  must not move it. A role that is deactivated early is therefore dated at the end of its term.
+- A removed activity is never dated before the added activity: a term that ended before the row was created is dated
+  by the creation of the row.
+- A deleted role is dated by its last modification when it has no end date or was deleted before the end of its term.
+- An `Inactive` role without an end date, or with an end date in the future, gives only the added activity, with a
+  warning in the log. The removed activity follows when a later export selects the role after that date.
 - If the end date of a removed role is edited, the next export stores a second removed activity with the new date.
 - A term that ends while the status stays `Active` gives no removed activity: nothing changes on the row. The start
   date, end date and status are activity attributes, so a consumer can tell.
 - A removed activity is never taken back. A role that is set from `Inactive` back to `Active` keeps it.
 - An incremental export selects a role when the role or its contact was synced since the last export, so a corrected
   contact email, name or title reaches CDP.
+- The LF username is set only when exactly one LF account has the contact email.
+- The contact name loses a company suffix such as `Jane Doe @ Acme`. The contact title is not stored when it is a
+  salutation, a placeholder, a role name, an email address, or a copy of the contact or company name.
+- A company without a website is kept when it has alias domains.
 
 ## Tables
 

@@ -22,6 +22,11 @@ const MAX_TITLE_LENGTH = 255
 const TITLE_LETTER_RE = /\p{L}/u
 const TIMEZONE_SUFFIX_RE = /(Z|[+-]\d{2}:?\d{2})$/i
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+const NAME_COMPANY_SUFFIX_RE = /\s+@.*$/
+const PLACEHOLDER_TITLE_RE =
+  /^(mr|mrs|ms|miss|mme|mx|sir|dr|prof|herr|frau|sr|sra|tbd|tba|non|none|n\/a|na|nil|null|unknown|test|other|yes|ok|self|me|my|the|其他|未知|a+|x+)\.?$/i
+const ROLE_AS_TITLE_RE =
+  /^(billing|technical|marketing|pr|legal|po|voting|representative\/voting|event sponsorship|primary|main|key) contact$/i
 
 function toDate(raw: unknown): Date | null {
   const date =
@@ -58,7 +63,9 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
 
     const roleId = cleanIdentityValue(row.ID)
     const email = cleanPersonalEmail(row.EMAIL)
-    const displayName = cleanIdentityValue(row.CONTACT_NAME)
+    const displayName = cleanIdentityValue(
+      cleanIdentityValue(row.CONTACT_NAME)?.replace(NAME_COMPANY_SUFFIX_RE, ''),
+    )
     const addedAt = toIsoTimestamp(row.CREATED_DATE)
     if (!roleId || !email || !displayName || !addedAt) {
       log.warn(
@@ -90,7 +97,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
       }),
       organizations: this.withTitle(
         this.buildOrganizations(row),
-        holdsTitleAtRoleCompany ? this.buildTitle(row) : null,
+        holdsTitleAtRoleCompany ? this.buildTitle(row, displayName) : null,
       ),
     }
 
@@ -127,10 +134,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     ]
 
     if (removed) {
-      // The sink matches an activity by timestamp, so the removal is dated by the term end, which
-      // an ordinary edit of the role does not move. A deleted row is frozen, so its last edit serves
-      const removedAt =
-        toIsoTimestamp(row.END_DATE_C) ?? (deleted ? toIsoTimestamp(row.LAST_MODIFIED_DATE) : null)
+      const removedAt = this.buildRemovedAt(row, deleted, addedAt)
       if (removedAt) {
         activities.push({
           activity: buildActivity(KeyContactsActivityType.REMOVED_FROM_KEY_CONTACT_ROLE, removedAt),
@@ -140,7 +144,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
       if (!removedAt) {
         log.warn(
           { segmentSlug, deleted },
-          'Removed role without a stable removal date: emitting the added activity only',
+          'Removed role without a past, stable removal date: emitting the added activity only',
         )
       }
     }
@@ -148,9 +152,30 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     return activities
   }
 
-  private buildTitle(row: Record<string, unknown>): string | null {
+  // The sink matches an activity by timestamp, so the removal is dated by the term end, which an
+  // ordinary edit of the role does not move. A deleted row is frozen, so its last edit serves too
+  private buildRemovedAt(
+    row: Record<string, unknown>,
+    deleted: boolean,
+    addedAt: string,
+  ): string | null {
+    const termEnd = toIsoTimestamp(row.END_DATE_C)
+    const deletedAt = deleted ? toIsoTimestamp(row.LAST_MODIFIED_DATE) : null
+    const removedAt =
+      termEnd && deletedAt && deletedAt < termEnd ? deletedAt : (termEnd ?? deletedAt)
+    if (!removedAt || removedAt > new Date().toISOString()) {
+      return null
+    }
+    return removedAt < addedAt ? addedAt : removedAt
+  }
+
+  private buildTitle(row: Record<string, unknown>, displayName: string): string | null {
     const title = cleanIdentityValue(row.CONTACT_TITLE)
-    if (!title || !TITLE_LETTER_RE.test(title)) {
+    if (
+      !title ||
+      !TITLE_LETTER_RE.test(title) ||
+      this.isPlaceholderTitle(title, row, displayName)
+    ) {
       return null
     }
     if (title.length > MAX_TITLE_LENGTH) {
@@ -158,6 +183,22 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
       return null
     }
     return title
+  }
+
+  private isPlaceholderTitle(
+    title: string,
+    row: Record<string, unknown>,
+    displayName: string,
+  ): boolean {
+    const lowered = title.toLowerCase()
+    return (
+      PLACEHOLDER_TITLE_RE.test(title) ||
+      ROLE_AS_TITLE_RE.test(title) ||
+      title.includes('@') ||
+      lowered === displayName.toLowerCase() ||
+      lowered === cleanIdentityValue(row.CONTACT_NAME)?.toLowerCase() ||
+      lowered === cleanIdentityValue(row.ACCOUNT_NAME)?.toLowerCase()
+    )
   }
 
   private withTitle(
@@ -182,7 +223,10 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
 
     const displayName = cleanIdentityValue(row.ACCOUNT_NAME) ?? website
 
-    if (website && this.isIndividualNoAccount(displayName)) {
+    if (this.isIndividualNoAccount(displayName)) {
+      if (!website) {
+        return undefined
+      }
       return [
         {
           displayName,

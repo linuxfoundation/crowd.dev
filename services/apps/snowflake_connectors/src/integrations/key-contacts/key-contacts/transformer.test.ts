@@ -23,15 +23,15 @@ const baseRow = {
   ROLE_C: 'Technical Contact',
   STATUS_C: 'Active',
   PRIMARY_CONTACT_C: true,
-  START_DATE_C: new Date('2026-01-01T00:00:00.000Z'),
-  END_DATE_C: new Date('2026-12-31T00:00:00.000Z'),
+  START_DATE_C: new Date('2025-01-01T00:00:00.000Z'),
+  END_DATE_C: new Date('2025-12-31T00:00:00.000Z'),
   CONTACT_C: '003contact000001',
   ACCOUNT_C: '001account000001',
   ASSET_C: '02iasset00000001',
-  CREATED_DATE: '2026-01-05 10:00:00.000',
-  LAST_MODIFIED_DATE: '2026-06-01 09:30:00.000',
+  CREATED_DATE: '2025-01-05 10:00:00.000',
+  LAST_MODIFIED_DATE: '2025-06-01 09:30:00.000',
   EMAIL: 'jane.doe@acme.io',
-  CONTACT_NAME: 'Jane Doe',
+  CONTACT_NAME: ' Jane Doe @ Acme ',
   CONTACT_TITLE: ' Chief Technology Officer ',
   CONTACT_IN_ROLE_ACCOUNT: true,
   PROJECT_ID: 'a09project000001',
@@ -57,14 +57,14 @@ describe('KeyContactsKeyContactsTransformer', () => {
       type: 'added-to-key-contact-role',
       platform: PlatformType.KEY_CONTACTS,
       sourceId: 'a1Mrole0000000001',
-      timestamp: '2026-01-05T10:00:00.000Z',
+      timestamp: '2025-01-05T10:00:00.000Z',
       score: 1,
       attributes: {
         role: 'Technical Contact',
         status: 'Active',
         isPrimaryContact: true,
-        startDate: '2026-01-01',
-        endDate: '2026-12-31',
+        startDate: '2025-01-01',
+        endDate: '2025-12-31',
         membershipId: '02iasset00000001',
         projectId: 'a09project000001',
         organizationId: '001account000001',
@@ -108,22 +108,32 @@ describe('KeyContactsKeyContactsTransformer', () => {
     [
       'an inactive role, dated by its term end',
       { STATUS_C: 'INACTIVE' },
-      '2026-12-31T00:00:00.000Z',
+      '2025-12-31T00:00:00.000Z',
     ],
     [
       'an inactive role that was edited later, with the same date',
-      { STATUS_C: 'Inactive', LAST_MODIFIED_DATE: '2027-03-01 08:00:00.000' },
-      '2026-12-31T00:00:00.000Z',
+      { STATUS_C: 'Inactive', LAST_MODIFIED_DATE: '2026-03-01 08:00:00.000' },
+      '2025-12-31T00:00:00.000Z',
     ],
     [
-      'a deleted role with a text end date',
-      { ROLE_DELETED: true, END_DATE_C: '2026-11-30' },
-      '2026-11-30T00:00:00.000Z',
+      'a deleted role with a text end date before its deletion',
+      { ROLE_DELETED: true, END_DATE_C: '2025-05-31' },
+      '2025-05-31T00:00:00.000Z',
+    ],
+    [
+      'a role deleted before its term end, dated by its last edit',
+      { ROLE_DELETED: true, END_DATE_C: '2028-11-30' },
+      '2025-06-01T09:30:00.000Z',
+    ],
+    [
+      'a term end earlier than the creation, dated by the creation',
+      { STATUS_C: 'Inactive', END_DATE_C: '2025-01-05' },
+      '2025-01-05T10:00:00.000Z',
     ],
     [
       'a deleted role without an end date, dated by its last edit',
       { ROLE_DELETED: true, END_DATE_C: null },
-      '2026-06-01T09:30:00.000Z',
+      '2025-06-01T09:30:00.000Z',
     ],
   ])('emits added and removed without a title for %s', (_name, overrides, removedAt) => {
     const result = transform(overrides)
@@ -131,7 +141,7 @@ describe('KeyContactsKeyContactsTransformer', () => {
     expect(
       result.map(({ activity }) => [activity.type, activity.sourceId, activity.timestamp]),
     ).toEqual([
-      ['added-to-key-contact-role', 'a1Mrole0000000001', '2026-01-05T10:00:00.000Z'],
+      ['added-to-key-contact-role', 'a1Mrole0000000001', '2025-01-05T10:00:00.000Z'],
       ['removed-from-key-contact-role', 'a1Mrole0000000001', removedAt],
     ])
     for (const { activity } of result) {
@@ -151,14 +161,23 @@ describe('KeyContactsKeyContactsTransformer', () => {
     expect(transform(overrides)).toBeNull()
   })
 
-  it('emits only the added activity for an inactive role without an end date', () => {
-    const result = transform({ STATUS_C: 'Inactive', END_DATE_C: null })
+  it.each([
+    ['without an end date', null],
+    ['with an end date in the future', '2999-12-31'],
+  ])('emits only the added activity for an inactive role %s', (_name, endDate) => {
+    const result = transform({ STATUS_C: 'Inactive', END_DATE_C: endDate })
 
     expect(result.map(({ activity }) => activity.type)).toEqual(['added-to-key-contact-role'])
   })
 
   it.each([
     ['a title without letters', { CONTACT_TITLE: '12345' }],
+    ['a salutation as title', { CONTACT_TITLE: 'Mr.' }],
+    ['a placeholder title', { CONTACT_TITLE: 'TBD' }],
+    ['a role name as title', { CONTACT_TITLE: 'Billing Contact' }],
+    ['a title that repeats the contact name', { CONTACT_TITLE: 'jane doe' }],
+    ['a title that repeats the company', { CONTACT_TITLE: 'ACME' }],
+    ['an email as title', { CONTACT_TITLE: 'jane.doe@acme.io' }],
     ['a contact of another company', { CONTACT_IN_ROLE_ACCOUNT: false }],
     ['a contact without a company', { CONTACT_IN_ROLE_ACCOUNT: null }],
   ])('keeps the organization but sets no title for %s', (_name, overrides) => {
@@ -181,5 +200,22 @@ describe('KeyContactsKeyContactsTransformer', () => {
       [PlatformType.KEY_CONTACTS, MemberIdentityType.USERNAME, 'jane.doe@acme.io'],
     ])
     expect(activity.member.organizations).toBeUndefined()
+  })
+
+  it('keeps a company known only by alias domains, but not an individual without account', () => {
+    const aliasOnly = { ORG_WEBSITE: null, ORG_DOMAIN_ALIASES: 'acme.com' }
+    const [{ activity }] = transform(aliasOnly)
+    const [{ activity: individual }] = transform({
+      ...aliasOnly,
+      ACCOUNT_NAME: 'Individual - No Account',
+    })
+
+    expect(activity.member.organizations).toEqual([
+      expect.objectContaining({
+        displayName: 'Acme',
+        identities: [expect.objectContaining({ value: 'acme.com', type: 'alternative-domain' })],
+      }),
+    ])
+    expect(individual.member.organizations).toBeUndefined()
   })
 })

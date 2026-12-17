@@ -19,7 +19,16 @@ const ORG_ACCOUNTS = `
   org_accounts AS (
     SELECT account_id, account_name, website, domain_aliases
     FROM ANALYTICS.BRONZE_FIVETRAN_SALESFORCE_B2B.ACCOUNTS
-    WHERE website IS NOT NULL
+    WHERE website IS NOT NULL OR domain_aliases IS NOT NULL
+  )`
+
+const LF_USERNAMES = `
+  lf_usernames AS (
+    SELECT LOWER(EMAIL) AS email, MAX(LF_USERNAME) AS lf_username
+    FROM ANALYTICS.SILVER_DIM.USERS
+    WHERE EMAIL IS NOT NULL AND LF_USERNAME IS NOT NULL
+    GROUP BY LOWER(EMAIL)
+    HAVING COUNT(DISTINCT LF_USERNAME) = 1
   )`
 
 // The exporter pages this query with LIMIT and OFFSET, one execution per page, so without a
@@ -48,7 +57,7 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
     p.project_id AS PROJECT_ID,
     p.project_name AS PROJECT_NAME,
     p.project_slug AS PROJECT_SLUG,
-    su.LF_USERNAME,
+    su.lf_username AS LF_USERNAME,
     org.account_name AS ACCOUNT_NAME,
     org.website AS ORG_WEBSITE,
     org.domain_aliases AS ORG_DOMAIN_ALIASES
@@ -60,8 +69,8 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
   INNER JOIN cdp_matched_segments cms
     ON cms.slug = p.project_slug
     AND cms.sourceId = p.project_id
-  LEFT JOIN ANALYTICS.SILVER_DIM.USERS su
-    ON LOWER(ct.EMAIL) = LOWER(su.EMAIL)
+  LEFT JOIN lf_usernames su
+    ON LOWER(ct.EMAIL) = su.email
   LEFT JOIN org_accounts org
     ON pr.ACCOUNT_C = org.account_id
   WHERE pr.CREATED_DATE IS NOT NULL
@@ -73,11 +82,12 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
   }
 
   const dedup = `
-  QUALIFY ROW_NUMBER() OVER (PARTITION BY pr.ID ORDER BY su.LF_USERNAME NULLS LAST) = 1`
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY pr.ID ORDER BY su.lf_username NULLS LAST) = 1`
 
   if (!sinceTimestamp) {
     return inRoleOrder(`
   WITH ${ORG_ACCOUNTS},
+  ${LF_USERNAMES},
   ${CDP_MATCHED_SEGMENTS}
   ${select}
   ${dedup}`)
@@ -85,6 +95,7 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
 
   return inRoleOrder(`
   WITH ${ORG_ACCOUNTS},
+  ${LF_USERNAMES},
   ${CDP_MATCHED_SEGMENTS},
   new_cdp_segments AS (
     SELECT DISTINCT
