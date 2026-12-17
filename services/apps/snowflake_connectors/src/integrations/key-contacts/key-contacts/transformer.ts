@@ -21,13 +21,18 @@ const INACTIVE_STATUS = 'inactive'
 const MAX_TITLE_LENGTH = 255
 const TITLE_LETTER_RE = /\p{L}/u
 const TIMEZONE_SUFFIX_RE = /(Z|[+-]\d{2}:?\d{2})$/i
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
 
 function toDate(raw: unknown): Date | null {
   const date =
     raw instanceof Date
       ? raw
       : typeof raw === 'string' && raw.trim()
-        ? new Date(TIMEZONE_SUFFIX_RE.test(raw.trim()) ? raw.trim() : `${raw.trim()}Z`)
+        ? new Date(
+            TIMEZONE_SUFFIX_RE.test(raw.trim()) || DATE_ONLY_RE.test(raw.trim())
+              ? raw.trim()
+              : `${raw.trim()}Z`,
+          )
         : null
   return date && !isNaN(date.getTime()) ? date : null
 }
@@ -81,7 +86,10 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
         platformUsername: null,
         lfUsername: cleanIdentityValue(row.LF_USERNAME),
       }),
-      organizations: this.withTitle(this.buildOrganizations(row), removed ? null : row),
+      organizations: this.withTitle(
+        this.buildOrganizations(row),
+        removed || row.CONTACT_IN_ROLE_ACCOUNT !== true ? null : this.buildTitle(row),
+      ),
     }
 
     const attributes = {
@@ -117,10 +125,15 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     ]
 
     if (removed) {
-      // A deleted role keeps its last Salesforce edit time, so only the sync time dates the deletion
-      const removedAt = toIsoTimestamp(deleted ? row.FIVETRAN_SYNCED : row.LAST_MODIFIED_DATE)
+      // The sink matches an activity by timestamp, so the removal needs a date that later edits
+      // of the role do not move: the term end, or the last edit of a deleted row, which is frozen
+      const removedAt =
+        toIsoTimestamp(row.END_DATE_C) ?? (deleted ? toIsoTimestamp(row.LAST_MODIFIED_DATE) : null)
       if (!removedAt) {
-        log.warn({ segmentSlug, deleted }, 'Skipping row: removed role without a removal time')
+        log.warn(
+          { segmentSlug, deleted },
+          'Skipping row: removed role without a stable removal date',
+        )
         return null
       }
       activities.push({
@@ -144,12 +157,11 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     return title
   }
 
-  // A removed role passes no row: the person may have left the company, so it must not set a title
+  // No title for a removed role or a contact of another company: the title is not held there
   private withTitle(
     organizations: IActivityData['member']['organizations'],
-    row: Record<string, unknown> | null,
+    title: string | null,
   ): IActivityData['member']['organizations'] {
-    const title = row ? this.buildTitle(row) : null
     if (!organizations || !title) {
       return organizations
     }

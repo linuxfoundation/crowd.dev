@@ -30,10 +30,10 @@ const baseRow = {
   ASSET_C: '02iasset00000001',
   CREATED_DATE: '2026-01-05 10:00:00.000',
   LAST_MODIFIED_DATE: '2026-06-01 09:30:00.000',
-  FIVETRAN_SYNCED: '2026-06-02 00:00:00.000',
   EMAIL: 'jane.doe@acme.io',
   CONTACT_NAME: 'Jane Doe',
   CONTACT_TITLE: ' Chief Technology Officer ',
+  CONTACT_IN_ROLE_ACCOUNT: true,
   PROJECT_ID: 'a09project000001',
   PROJECT_NAME: 'Example Foundation',
   PROJECT_SLUG: 'example-foundation',
@@ -106,11 +106,25 @@ describe('KeyContactsKeyContactsTransformer', () => {
 
   it.each([
     [
-      'an inactive role, dated by its last edit',
+      'an inactive role, dated by its term end',
       { STATUS_C: 'INACTIVE' },
+      '2026-12-31T00:00:00.000Z',
+    ],
+    [
+      'an inactive role that was edited later, with the same date',
+      { STATUS_C: 'Inactive', LAST_MODIFIED_DATE: '2027-03-01 08:00:00.000' },
+      '2026-12-31T00:00:00.000Z',
+    ],
+    [
+      'a deleted role with a text end date',
+      { ROLE_DELETED: true, END_DATE_C: '2026-11-30' },
+      '2026-11-30T00:00:00.000Z',
+    ],
+    [
+      'a deleted role without an end date, dated by its last edit',
+      { ROLE_DELETED: true, END_DATE_C: null },
       '2026-06-01T09:30:00.000Z',
     ],
-    ['a deleted role, dated by its sync time', { ROLE_DELETED: true }, '2026-06-02T00:00:00.000Z'],
   ])('emits added and removed without a title for %s', (_name, overrides, removedAt) => {
     const result = transform(overrides)
 
@@ -133,15 +147,26 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a missing role id', { ID: null }],
     ['a missing created date', { CREATED_DATE: null }],
     ['a missing project slug', { PROJECT_SLUG: null }],
-    ['a deleted role without a sync time', { ROLE_DELETED: true, FIVETRAN_SYNCED: null }],
+    ['an inactive role without an end date', { STATUS_C: 'Inactive', END_DATE_C: null }],
   ])('skips a row with %s', (_name, overrides) => {
     expect(transform(overrides)).toBeNull()
   })
 
-  it('falls back to the email as username and drops a title without letters', () => {
+  it.each([
+    ['a title without letters', { CONTACT_TITLE: '12345' }],
+    ['a contact of another company', { CONTACT_IN_ROLE_ACCOUNT: false }],
+    ['a contact without a company', { CONTACT_IN_ROLE_ACCOUNT: null }],
+  ])('keeps the organization but sets no title for %s', (_name, overrides) => {
+    const [{ activity }] = transform(overrides)
+
+    expect(activity.member.organizations).toEqual([
+      expect.not.objectContaining({ title: expect.anything() }),
+    ])
+  })
+
+  it('uses the email as username without an LF username and sends no organization without a domain', () => {
     const [{ activity }] = transform({
       LF_USERNAME: null,
-      CONTACT_TITLE: '12345',
       ORG_WEBSITE: null,
       ORG_DOMAIN_ALIASES: null,
     })

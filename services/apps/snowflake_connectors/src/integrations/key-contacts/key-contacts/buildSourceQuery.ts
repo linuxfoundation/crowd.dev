@@ -2,13 +2,7 @@ import { IS_PROD_ENV } from '@crowd/common'
 
 import { personalEmailCondition } from '../../../core/personalEmail'
 
-// Main: FIVETRAN_INGEST.SALESFORCE.PROJECT_ROLE_C (one row per key contact role and membership term)
-// Joins:
-// - FIVETRAN_INGEST.SALESFORCE.CONTACT (person: email, name, title)
-// - ANALYTICS.BRONZE_FIVETRAN_SALESFORCE.PROJECTS (project id and slug, by B2B Salesforce id)
-// - ANALYTICS.BRONZE_KAFKA_CROWD_DEV.SEGMENTS (segment resolution)
-// - ANALYTICS.SILVER_DIM.USERS (LF username)
-// - ANALYTICS.BRONZE_FIVETRAN_SALESFORCE_B2B.ACCOUNTS (org data)
+const NON_PROD_PROJECT_SLUG = 'cncf'
 
 const CDP_MATCHED_SEGMENTS = `
   cdp_matched_segments AS (
@@ -43,10 +37,10 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
     pr.ASSET_C,
     pr.CREATED_DATE::TIMESTAMP_NTZ AS CREATED_DATE,
     pr.LAST_MODIFIED_DATE::TIMESTAMP_NTZ AS LAST_MODIFIED_DATE,
-    pr._FIVETRAN_SYNCED::TIMESTAMP_NTZ AS FIVETRAN_SYNCED,
     ct.EMAIL,
     ct.NAME AS CONTACT_NAME,
     ct.TITLE AS CONTACT_TITLE,
+    (ct.ACCOUNT_ID = pr.ACCOUNT_C) AS CONTACT_IN_ROLE_ACCOUNT,
     p.project_id AS PROJECT_ID,
     p.project_name AS PROJECT_NAME,
     p.project_slug AS PROJECT_SLUG,
@@ -70,13 +64,12 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
     AND pr.LAST_MODIFIED_DATE IS NOT NULL
     AND ${personalEmailCondition('ct.EMAIL')}`
 
-  // Limit to a single project in non-prod to avoid exporting all project data
   if (!IS_PROD_ENV) {
-    select += ` AND p.project_slug = 'cncf'`
+    select += ` AND p.project_slug = '${NON_PROD_PROJECT_SLUG}'`
   }
 
   const dedup = `
-  QUALIFY ROW_NUMBER() OVER (PARTITION BY pr.ID ORDER BY org.website DESC) = 1`
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY pr.ID ORDER BY su.LF_USERNAME NULLS LAST) = 1`
 
   if (!sinceTimestamp) {
     return `
@@ -108,7 +101,6 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
 
   UNION
 
-  -- All key contact roles in newly created segments
   ${select}
     AND EXISTS (
       SELECT 1 FROM new_cdp_segments ncs

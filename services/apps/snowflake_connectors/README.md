@@ -114,6 +114,18 @@ failed jobs and jobs with skipped rows stay in S3 for inspection.
   another account that shares the email can't reassign it.
 - `cleanPersonalEmail()` drops known shared meeting-account emails, so they never become member identities.
 
+### Key contact roles
+
+The `key-contacts` source reads one Salesforce row per key contact role and membership term:
+
+- Every role gives an `added-to-key-contact-role` activity dated by the creation of the row.
+- A deleted role, or one with status `Inactive`, also gives a `removed-from-key-contact-role` activity. It is dated by
+  the end date of the term, because the data sink matches an activity by timestamp and a later edit of the role must
+  not move it. A role that is deactivated early is therefore dated at the end of its term.
+- A term that ends while the status stays `Active` gives no removed activity: nothing changes on the row. The start
+  date, end date and status are activity attributes, so a consumer can tell.
+- A removed activity is never taken back. A role that is set from `Inactive` back to `Active` keeps it.
+
 ## Tables
 
 `integration."snowflakeExportJobs"` holds one row per exported Parquet file.
