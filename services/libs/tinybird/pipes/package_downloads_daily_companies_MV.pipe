@@ -1,0 +1,24 @@
+DESCRIPTION >
+    Keys the rows of `package_downloads_daily_companies_import` by ecosystem and purl into `package_downloads_daily_companies`.
+
+NODE package_downloads_daily_companies_MV_rows
+SQL >
+    WITH if(lfxPurl != '', lfxPurl, concat('pkg:docker/', lfxRepoDocker)) AS packagePurl
+    SELECT
+        toLowCardinality(
+            transform(
+                extract(packagePurl, '^pkg:([^/]+)/') AS purlType,
+                ['golang', 'gem', 'composer'],
+                ['go', 'rubygems', 'packagist'],
+                purlType
+            )
+        ) AS ecosystem,
+        packagePurl AS purl,
+        date,
+        companyId,
+        domain,
+        downloadsCount
+    FROM package_downloads_daily_companies_import
+
+TYPE MATERIALIZED
+DATASOURCE package_downloads_daily_companies

@@ -1,0 +1,18 @@
+DESCRIPTION >
+    - `scarf_companies` holds Scarf company attributes, one row per company after deduplication.
+    - Loaded by the packages_worker `scarf-lfx-import` worker from the Scarf LFX aggregates export (table `company_attributes`) with append; each export holds only the companies seen that day, so a replace would delete the others.
+    - Not partitioned by day: the export has no date column. Query with `FINAL`.
+    - `companyId` is the Scarf company ID.
+    - `name` is the company name.
+    - `domain` is the company domain.
+    - `updatedAt` is when Scarf last changed the company; the newest version wins.
+
+SCHEMA >
+    `companyId` UInt64 `json:$.companyId`,
+    `name` String `json:$.name`,
+    `domain` String `json:$.domain`,
+    `updatedAt` DateTime64(3) `json:$.updatedAt`
+
+ENGINE ReplacingMergeTree
+ENGINE_SORTING_KEY companyId
+ENGINE_VER updatedAt

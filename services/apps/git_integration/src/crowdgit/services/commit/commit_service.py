@@ -645,7 +645,15 @@ class CommitService(BaseService):
         for full_commit_text in commit_texts_chunk:
             if self.should_skip_commit(full_commit_text):
                 continue
-            commit_text, numstats_text = full_commit_text.split(self.NUMSTAT_SPLITTER)
+            commit_text, separator, numstats_text = full_commit_text.rpartition(
+                self.NUMSTAT_SPLITTER
+            )
+            if not separator:
+                self.logger.warning(
+                    f"Missing numstat splitter in {batch_info.repo_path}; skipping commit"
+                )
+                bad_commits += 1
+                continue
             commit_lines = commit_text.strip().splitlines()
             del full_commit_text
             del commit_text
