@@ -89,7 +89,8 @@ Temporal namespace, so the API starts these workflows with a separate client
   which matches the declared URL, the renamed URL (`currentUrl`) and other declared names of the
   same GitHub repo (`githubId`, [ADR-0042](../adr/0042-github-repo-identity-by-database-id.md)),
   and records which in `matchType`. The lifecycle, development, security and raw inputs pipes
-  still match on the declared URL inline (lfx-cdp-insights-ops#1301).
+  join through it as well, for package data and for repo details such as `lastCommitAt` and the
+  Scorecard fields, where the `declared` match wins over a rename match (lfx-cdp-insights-ops#1301).
 - Deletes in `packages`, `repos` and `package_repos` are soft (`deleted_at`), because Tinybird
   never sees a hard delete. Readers filter `deleted_at IS NULL` inline, and deleting a package or
   repo soft-deletes its links too. Only `package_repos` is soft-deleted today

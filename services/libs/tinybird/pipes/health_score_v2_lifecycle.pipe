@@ -114,15 +114,22 @@ SQL >
             LEFT JOIN
                 (
                     SELECT
-                        if(
-                            lower(domain(url)) IN ('github.com', 'gitlab.com'), lower(url), url
-                        ) AS urlKey,
-                        argMax(lastCommitAt, updatedAt) AS lastCommitAt
-                    FROM repos
-                    GROUP BY urlKey
+                        m.cdpRepoUrl AS repoUrl,
+                        argMax(
+                            tuple(rm.lastCommitAt), (m.matchType = 'declared', rm.repoUpdatedAt)
+                        ) AS best,
+                        best .1 AS lastCommitAt
+                    FROM repositories_to_repos_ds m
+                    INNER JOIN
+                        (
+                            SELECT id, lastCommitAt, updatedAt AS repoUpdatedAt
+                            FROM repos FINAL
+                            WHERE id IN (SELECT repoId FROM repositories_to_repos_ds)
+                        ) rm
+                        ON rm.id = m.repoId
+                    GROUP BY repoUrl
                 ) AS rc
-                ON rc.urlKey
-                = if(lower(domain(base.url)) IN ('github.com', 'gitlab.com'), lower(base.url), base.url)
+                ON rc.repoUrl = base.url
         ) AS r
     LEFT JOIN
         (
@@ -202,15 +209,11 @@ SQL >
         ON v.repoUrl = r.url
     LEFT JOIN
         (
-            SELECT
-                if(
-                    lower(domain(r2.url)) IN ('github.com', 'gitlab.com'), lower(r2.url), r2.url
-                ) AS repoUrl,
-                max(rd.releaseDay) AS latestReleaseDay
-            FROM repos r2
+            SELECT m.cdpRepoUrl AS repoUrl, max(rd.releaseDay) AS latestReleaseDay
+            FROM repositories_to_repos_ds m
             INNER JOIN
                 (SELECT packageId, repoId FROM packageRepos FINAL WHERE isNull (deletedAt)) pr
-                ON pr.repoId = r2.id
+                ON pr.repoId = m.repoId
             INNER JOIN
                 (
                     SELECT DISTINCT packageId, toDate(publishedAt) AS releaseDay
@@ -220,7 +223,7 @@ SQL >
                 ON rd.packageId = pr.packageId
             GROUP BY repoUrl
         ) AS rl
-        ON rl.repoUrl = if(lower(domain(r.url)) IN ('github.com', 'gitlab.com'), lower(r.url), r.url)
+        ON rl.repoUrl = r.url
 
 TYPE COPY
 TARGET_DATASOURCE health_score_v2_lifecycle_ds
