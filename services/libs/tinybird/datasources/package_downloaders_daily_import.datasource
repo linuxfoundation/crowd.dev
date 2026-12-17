@@ -1,0 +1,19 @@
+DESCRIPTION >
+    - `package_downloaders_daily_import` receives the Parquet files of the Scarf LFX aggregates export (table `downloaders`) before `package_downloaders_daily_landing_MV` keys them by ecosystem and purl into `package_downloaders_daily_landing`.
+    - Loaded by the packages_worker `scarf-lfx-import` worker. Query `package_downloaders_daily_landing` instead; rows here expire 6 hours after the import.
+    - Each export day is replaced with `replace_condition=toYYYYMMDD(date) = YYYYMMDD`. The replace cascades through `package_downloaders_daily_landing_MV`, which needs the same partition key in `package_downloaders_daily_landing`.
+    - `lfxPurl` and `lfxRepoDocker` identify the package; `lfxRepoDocker` is used only when `lfxPurl` is empty.
+    - `date` is the UTC download day.
+    - `importedAt` is when the file was loaded. The TTL uses it instead of `date`: Tinybird copies the rows through tables with this TTL before they reach the views, so a TTL on `date` would silently drop rows of older days.
+
+SCHEMA >
+    `lfxPurl` String `json:$.lfxPurl` DEFAULT '',
+    `lfxRepoDocker` String `json:$.lfxRepoDocker` DEFAULT '',
+    `date` Date `json:$.date`,
+    `downloaderKey` UInt64 `json:$.downloaderKey`,
+    `importedAt` DateTime `json:$.importedAt` DEFAULT now()
+
+ENGINE MergeTree
+ENGINE_PARTITION_KEY toYYYYMMDD(date)
+ENGINE_SORTING_KEY lfxPurl, lfxRepoDocker, date
+ENGINE_TTL importedAt + toIntervalHour(6)

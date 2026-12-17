@@ -33,7 +33,13 @@ reads `packages-db` directly and starts the on-demand jobs in the packages Tempo
 Tinybird gets a replica of the main tables, derives `ossPackages_enriched_ds` from them, and
 sends its enrichment fields back to `packages` through Kafka. Tinybird is also an input: the git
 activity contributor sync in `security-contacts-worker` reads a commit contributor snapshot from
-Tinybird (`CROWD_PACKAGES_TB_TOKEN`) before writing to `packages-db`.
+Tinybird (`CROWD_PACKAGES_TB_TOKEN`) before writing to `packages-db`. `scarf-lfx-import` goes the
+other way: it reads Scarf's daily LFX download exports from S3 and replaces each day in the
+`package_downloads_daily_*` Tinybird datasources, with a write token of its own
+(`CROWD_SCARF_TB_TOKEN`), from Temporal workflows on its own task queue,
+keeping its progress in `packages-db`. Those datasources are keyed by `ecosystem` and `purl`, with
+no Scarf package ID. A file goes into a `*_import` datasource that keeps it for 6 hours, and a
+materialized view derives both columns from it.
 
 ```mermaid
 flowchart LR
@@ -45,6 +51,7 @@ flowchart LR
         gh["GitHub"]
         dh["Docker Hub"]
         llm["Amazon Bedrock"]
+        scarf["Scarf LFX exports on S3"]
     end
 
     subgraph workers["packages_worker entry points"]
@@ -55,6 +62,7 @@ flowchart LR
         scw["security-contacts-worker<br/>and member contributors"]
         crit["criticality-worker"]
         br["blast-radius-worker"]
+        sli["scarf-lfx-import"]
     end
 
     pdb[("packages-db")]
@@ -74,6 +82,7 @@ flowchart LR
     gh --> scw
     llm --> scw
     llm --> br
+    scarf --> sli
 
     ingest --> pdb
     regw --> pdb
@@ -82,6 +91,7 @@ flowchart LR
     scw --> pdb
     crit --> pdb
     br --> pdb
+    sli -->|"import ledger"| pdb
     cdpdb --> scw
     cdpdb --> ingest
 
@@ -98,6 +108,7 @@ flowchart LR
     tb -.->|"enrichment, via Kafka"| pdb
     tb --> ins
     tb -->|"contributor snapshot"| scw
+    sli -->|"daily downloads"| tb
 ```
 
 `github-repos-enricher` and `dockerhub-sync` are plain long-running loops, not Temporal workers,
