@@ -159,20 +159,23 @@ SQL >
                             LEFT JOIN
                                 (
                                     SELECT
-                                        if(
-                                            lower(domain(url)) IN ('github.com', 'gitlab.com'),
-                                            lower(url),
-                                            url
-                                        ) AS urlKey,
-                                        argMax(lastCommitAt, updatedAt) AS lastCommitAt
-                                    FROM repos
-                                    GROUP BY urlKey
+                                        m.cdpRepoUrl AS repoUrl,
+                                        argMax(
+                                            tuple(rm.lastCommitAt),
+                                            (m.matchType = 'declared', rm.repoUpdatedAt)
+                                        ) AS best,
+                                        best .1 AS lastCommitAt
+                                    FROM repositories_to_repos_ds m
+                                    INNER JOIN
+                                        (
+                                            SELECT id, lastCommitAt, updatedAt AS repoUpdatedAt
+                                            FROM repos FINAL
+                                            WHERE id IN (SELECT repoId FROM repositories_to_repos_ds)
+                                        ) rm
+                                        ON rm.id = m.repoId
+                                    GROUP BY repoUrl
                                 ) AS rc
-                                ON rc.urlKey = if(
-                                    lower(domain(base.url)) IN ('github.com', 'gitlab.com'),
-                                    lower(base.url),
-                                    base.url
-                                )
+                                ON rc.repoUrl = base.url
                         ) AS rp
                     LEFT JOIN
                         (
@@ -185,11 +188,7 @@ SQL >
                             FROM
                                 (
                                     SELECT
-                                        if(
-                                            lower(domain(r.url)) IN ('github.com', 'gitlab.com'),
-                                            lower(r.url),
-                                            r.url
-                                        ) AS repoUrl,
+                                        m.cdpRepoUrl AS repoUrl,
                                         arraySlice(
                                             arraySort(
                                                 x -> - toInt64(x),
@@ -198,14 +197,14 @@ SQL >
                                             1,
                                             2
                                         ) AS top2
-                                    FROM repos r
+                                    FROM repositories_to_repos_ds m
                                     INNER JOIN
                                         (
                                             SELECT packageId, repoId
                                             FROM packageRepos FINAL
                                             WHERE isNull (deletedAt)
                                         ) pr
-                                        ON pr.repoId = r.id
+                                        ON pr.repoId = m.repoId
                                     INNER JOIN
                                         (
                                             SELECT DISTINCT packageId, toDate(publishedAt) AS releaseDay
@@ -216,11 +215,7 @@ SQL >
                                     GROUP BY repoUrl
                                 )
                         ) AS rs
-                        ON rs.repoUrl = if(
-                            lower(domain(rp.repoUrl)) IN ('github.com', 'gitlab.com'),
-                            lower(rp.repoUrl),
-                            rp.repoUrl
-                        )
+                        ON rs.repoUrl = rp.repoUrl
                     LEFT JOIN
                         (
                             SELECT
