@@ -1,0 +1,221 @@
+import { KEY_CONTACTS_GRID, KeyContactsActivityType } from '@crowd/integrations'
+import { getServiceChildLogger } from '@crowd/logging'
+import {
+  IActivityData,
+  IOrganizationIdentity,
+  OrganizationIdentityType,
+  OrganizationSource,
+  PlatformType,
+} from '@crowd/types'
+
+import { cleanPersonalEmail } from '../../../core/personalEmail'
+import {
+  TransformedActivity,
+  TransformerBase,
+  cleanIdentityValue,
+} from '../../../core/transformerBase'
+
+const log = getServiceChildLogger('keyContactsKeyContactsTransformer')
+
+const INACTIVE_STATUS = 'inactive'
+const MAX_TITLE_LENGTH = 255
+const TITLE_LETTER_RE = /\p{L}/u
+const TIMEZONE_SUFFIX_RE = /(Z|[+-]\d{2}:?\d{2})$/i
+
+function toDate(raw: unknown): Date | null {
+  const date =
+    raw instanceof Date
+      ? raw
+      : typeof raw === 'string' && raw.trim()
+        ? new Date(TIMEZONE_SUFFIX_RE.test(raw.trim()) ? raw.trim() : `${raw.trim()}Z`)
+        : null
+  return date && !isNaN(date.getTime()) ? date : null
+}
+
+function toIsoTimestamp(raw: unknown): string | null {
+  return toDate(raw)?.toISOString() ?? null
+}
+
+function toIsoDate(raw: unknown): string | null {
+  return toDate(raw)?.toISOString().slice(0, 10) ?? null
+}
+
+export class KeyContactsKeyContactsTransformer extends TransformerBase {
+  readonly platform = PlatformType.KEY_CONTACTS
+
+  transformRow(row: Record<string, unknown>): TransformedActivity[] | null {
+    const segmentSlug = cleanIdentityValue(row.PROJECT_SLUG)
+    const segmentSourceId = cleanIdentityValue(row.PROJECT_ID)
+    if (!segmentSlug || !segmentSourceId) {
+      log.warn({ segmentSlug }, 'Skipping row: missing segment slug or sourceId')
+      return null
+    }
+
+    const roleId = cleanIdentityValue(row.ID)
+    const email = cleanPersonalEmail(row.EMAIL)
+    const displayName = cleanIdentityValue(row.CONTACT_NAME)
+    const addedAt = toIsoTimestamp(row.CREATED_DATE)
+    if (!roleId || !email || !displayName || !addedAt) {
+      log.warn(
+        {
+          segmentSlug,
+          hasRoleId: !!roleId,
+          hasEmail: !!email,
+          hasName: !!displayName,
+          hasCreatedDate: !!addedAt,
+        },
+        'Skipping row: missing role id, email, contact name or created date',
+      )
+      return null
+    }
+
+    const deleted = row.ROLE_DELETED === true
+    const inactive = cleanIdentityValue(row.STATUS_C)?.toLowerCase() === INACTIVE_STATUS
+    const removed = deleted || inactive
+
+    const member: IActivityData['member'] = {
+      displayName,
+      identities: this.buildMemberIdentities({
+        email,
+        sourceId: cleanIdentityValue(row.CONTACT_C) ?? undefined,
+        platformUsername: null,
+        lfUsername: cleanIdentityValue(row.LF_USERNAME),
+      }),
+      organizations: this.withTitle(this.buildOrganizations(row), removed ? null : row),
+    }
+
+    const attributes = {
+      role: cleanIdentityValue(row.ROLE_C),
+      status: cleanIdentityValue(row.STATUS_C),
+      isPrimaryContact: row.PRIMARY_CONTACT_C === true,
+      startDate: toIsoDate(row.START_DATE_C),
+      endDate: toIsoDate(row.END_DATE_C),
+      membershipId: cleanIdentityValue(row.ASSET_C),
+      projectId: segmentSourceId,
+      projectName: cleanIdentityValue(row.PROJECT_NAME),
+      organizationId: cleanIdentityValue(row.ACCOUNT_C),
+      organizationName: cleanIdentityValue(row.ACCOUNT_NAME),
+    }
+
+    const buildActivity = (type: KeyContactsActivityType, timestamp: string): IActivityData => ({
+      type,
+      platform: PlatformType.KEY_CONTACTS,
+      timestamp,
+      score: KEY_CONTACTS_GRID[type].score,
+      sourceId: roleId,
+      sourceParentId: null,
+      member,
+      attributes,
+    })
+
+    const segment = { slug: segmentSlug, sourceId: segmentSourceId }
+    const activities: TransformedActivity[] = [
+      {
+        activity: buildActivity(KeyContactsActivityType.ADDED_TO_KEY_CONTACT_ROLE, addedAt),
+        segment,
+      },
+    ]
+
+    if (removed) {
+      // A deleted role keeps its last Salesforce edit time, so only the sync time dates the deletion
+      const removedAt = toIsoTimestamp(deleted ? row.FIVETRAN_SYNCED : row.LAST_MODIFIED_DATE)
+      if (!removedAt) {
+        log.warn({ segmentSlug, deleted }, 'Skipping row: removed role without a removal time')
+        return null
+      }
+      activities.push({
+        activity: buildActivity(KeyContactsActivityType.REMOVED_FROM_KEY_CONTACT_ROLE, removedAt),
+        segment,
+      })
+    }
+
+    return activities
+  }
+
+  private buildTitle(row: Record<string, unknown>): string | null {
+    const title = cleanIdentityValue(row.CONTACT_TITLE)
+    if (!title || !TITLE_LETTER_RE.test(title)) {
+      return null
+    }
+    if (title.length > MAX_TITLE_LENGTH) {
+      log.warn({ length: title.length }, 'Skipping title: too long to store')
+      return null
+    }
+    return title
+  }
+
+  // A removed role passes no row: the person may have left the company, so it must not set a title
+  private withTitle(
+    organizations: IActivityData['member']['organizations'],
+    row: Record<string, unknown> | null,
+  ): IActivityData['member']['organizations'] {
+    const title = row ? this.buildTitle(row) : null
+    if (!organizations || !title) {
+      return organizations
+    }
+    return organizations.map((organization) => ({ ...organization, title }))
+  }
+
+  private buildOrganizations(
+    row: Record<string, unknown>,
+  ): IActivityData['member']['organizations'] {
+    const website = cleanIdentityValue(row.ORG_WEBSITE)
+    const domainAliases = cleanIdentityValue(row.ORG_DOMAIN_ALIASES)
+
+    if (!website && !domainAliases) {
+      return undefined
+    }
+
+    const displayName = cleanIdentityValue(row.ACCOUNT_NAME) ?? website
+
+    if (website && this.isIndividualNoAccount(displayName)) {
+      return [
+        {
+          displayName,
+          source: OrganizationSource.KEY_CONTACTS,
+          identities: [
+            {
+              platform: PlatformType.KEY_CONTACTS,
+              value: website,
+              type: OrganizationIdentityType.PRIMARY_DOMAIN,
+              verified: true,
+            },
+          ],
+        },
+      ]
+    }
+
+    const identities: IOrganizationIdentity[] = []
+
+    if (website) {
+      identities.push({
+        platform: PlatformType.KEY_CONTACTS,
+        value: website,
+        type: OrganizationIdentityType.PRIMARY_DOMAIN,
+        verified: true,
+      })
+    }
+
+    if (domainAliases) {
+      for (const alias of domainAliases.split(',')) {
+        const trimmed = alias.trim()
+        if (trimmed) {
+          identities.push({
+            platform: PlatformType.KEY_CONTACTS,
+            value: trimmed,
+            type: OrganizationIdentityType.ALTERNATIVE_DOMAIN,
+            verified: true,
+          })
+        }
+      }
+    }
+
+    return [
+      {
+        displayName,
+        source: OrganizationSource.KEY_CONTACTS,
+        identities,
+      },
+    ]
+  }
+}

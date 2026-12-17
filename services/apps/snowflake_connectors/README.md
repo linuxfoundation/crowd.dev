@@ -30,15 +30,16 @@ A platform has one or more data sources. Each source maps to a Snowflake table, 
 own `buildSourceQuery.ts` and `transformer.ts` under `src/integrations/<platform>/<source>/`. Each source is exported,
 tracked and transformed on its own.
 
-| Platform     | Source                     | Activity types                                 |
-| ------------ | -------------------------- | ---------------------------------------------- |
-| `cvent`      | `event-registrations`      | `registered-event`, `attended-event`           |
-| `tnc`        | `enrollments`              | `enrolled-certification`, `enrolled-training`  |
-| `tnc`        | `certificates`             | `issued-certification`                         |
-| `tnc`        | `courses`                  | `attempted-course`, `attempted-exam`           |
-| `meetings`   | `meeting-attendance`       | `invited-meeting`, `attended-meeting`          |
-| `committees` | `committees`               | `added-to-committee`, `removed-from-committee` |
-| `luma`       | `luma-event-registrations` | `registered-event`, `attended-event`           |
+| Platform       | Source                     | Activity types                                               |
+| -------------- | -------------------------- | ------------------------------------------------------------ |
+| `cvent`        | `event-registrations`      | `registered-event`, `attended-event`                         |
+| `tnc`          | `enrollments`              | `enrolled-certification`, `enrolled-training`                |
+| `tnc`          | `certificates`             | `issued-certification`                                       |
+| `tnc`          | `courses`                  | `attempted-course`, `attempted-exam`                         |
+| `meetings`     | `meeting-attendance`       | `invited-meeting`, `attended-meeting`                        |
+| `committees`   | `committees`               | `added-to-committee`, `removed-from-committee`               |
+| `key-contacts` | `key-contacts`             | `added-to-key-contact-role`, `removed-from-key-contact-role` |
+| `luma`         | `luma-event-registrations` | `registered-event`, `attended-event`                         |
 
 A platform runs only when it is listed in `CROWD_SNOWFLAKE_ENABLED_PLATFORMS`. Code for a platform that is not listed
 is never exported or transformed.
