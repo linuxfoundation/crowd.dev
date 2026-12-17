@@ -55,6 +55,7 @@ async function findBestRepoForPurl(qx: QueryExecutor, purl: string): Promise<Sin
       FROM package_repos pr
       WHERE pr.package_id = p.id
         AND pr.deleted_at IS NULL
+        AND NOT pr.blocked
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) best ON true

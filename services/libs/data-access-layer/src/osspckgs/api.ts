@@ -16,6 +16,7 @@ import {
   SEVERITY_RANK_EXPR,
   STEWARD_DISPLAY_NAME_METADATA,
   STEWARD_MENTIONED_JOIN,
+  UNBLOCKED_REPOSITORY_URL_EXPR,
   bestRepoLinkOrderBy,
 } from './sqlFragments'
 
@@ -341,6 +342,7 @@ export async function getPackageStatusCounts(
       JOIN repos r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
         AND pr.deleted_at IS NULL
+        AND NOT pr.blocked
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) r_sc ON true
@@ -523,6 +525,7 @@ export async function listPackagesForApi(
       JOIN repos r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
         AND pr.deleted_at IS NULL
+        AND NOT pr.blocked
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) r_sc ON true`
@@ -714,7 +717,7 @@ export async function getPackageDetailByPurl(
       p.versions_count AS "versionsCount",
       p.latest_release_at AS "latestReleaseAt",
       p.declared_repository_url AS "declaredRepositoryUrl",
-      p.repository_url AS "repositoryUrl",
+      ${UNBLOCKED_REPOSITORY_URL_EXPR} AS "repositoryUrl",
       p.has_critical_vulnerability AS "hasCriticalVulnerability",
       s.id::text AS "stewardshipId",
       s.status AS "stewardshipStatus",
@@ -849,7 +852,7 @@ export async function getPackageDetailsByPurls(
       p.latest_release_at AS "latestReleaseAt",
       p.has_critical_vulnerability AS "hasCriticalVulnerability",
       p.declared_repository_url AS "declaredRepositoryUrl",
-      p.repository_url AS "repositoryUrl",
+      ${UNBLOCKED_REPOSITORY_URL_EXPR} AS "repositoryUrl",
       ${MAINTAINER_COUNT_SUBQUERY} AS "maintainerCount",
       ${DOWNLOADS_LAST_30D_SUBQUERY} AS "downloadsLast30d",
       -- best repo link (highest confidence) — same join shape as getPackageDetailByPurl
@@ -980,6 +983,7 @@ export async function listPackagesForScatter(
       JOIN repos r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
         AND pr.deleted_at IS NULL
+        AND NOT pr.blocked
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) r_sc ON true
@@ -1208,6 +1212,7 @@ export async function getReportingProtocolByPurl(
       FROM package_repos pr2
       WHERE pr2.package_id = p.id
         AND pr2.deleted_at IS NULL
+        AND NOT pr2.blocked
       ${bestRepoLinkOrderBy('pr2')}
       LIMIT 1
     ) pr ON true
@@ -1241,6 +1246,7 @@ export async function getReportingProtocolsByPurls(
       FROM package_repos pr2
       WHERE pr2.package_id = p.id
         AND pr2.deleted_at IS NULL
+        AND NOT pr2.blocked
       ${bestRepoLinkOrderBy('pr2')}
       LIMIT 1
     ) pr ON true

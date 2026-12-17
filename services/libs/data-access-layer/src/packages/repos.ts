@@ -1,9 +1,11 @@
 import { QueryExecutor } from '../queryExecutor'
 import {
+  CLAIM_FROM_PARAMS,
   KEEP_HIGHEST_CONFLICT_UPDATE,
   PackageRepoLinkClaim,
   claimFromRow,
   competingGithubRepoExpr,
+  packageRepoBlockedExpr,
   packageRepoConfidenceCall,
   packageRepoLinkClaimParams,
   softDeletePackageReposSql,
@@ -77,7 +79,7 @@ export async function removeDeclaredPackageRepo(
   return ['package_repos.repo_id']
 }
 
-// Confidence is never passed in — package_repo_confidence() (V1788393601) is the only
+// Confidence is never passed in — package_repo_confidence() (V1797466781) is the only
 // path that produces one. Callers describe the claim (source, which manifest field it
 // came from, what ownership evidence backs it) and the function scores it against the
 // package's ecosystem and the repo's current state.
@@ -95,27 +97,29 @@ export async function upsertPackageRepo(
 
   const row: { changed_fields: string[] } | null = await qx.selectOneOrNone(
     `WITH old AS (
-       SELECT source, signal, ownership_match, confidence FROM package_repos
+       SELECT source, signal, ownership_match, blocked, confidence FROM package_repos
         WHERE package_id = $(packageId)::bigint AND repo_id = $(repoId)::bigint
           AND deleted_at IS NULL
      ),
      scored AS (
-       SELECT ${packageRepoConfidenceCall('p', 'r')} AS confidence
-         FROM packages p, repos r
+       SELECT bl.blocked,
+              ${packageRepoConfidenceCall('p', 'r', CLAIM_FROM_PARAMS, undefined, 'bl.blocked')} AS confidence
+         FROM packages p, repos r,
+              LATERAL (SELECT ${packageRepoBlockedExpr('r', CLAIM_FROM_PARAMS.provenance)} AS blocked) bl
         WHERE p.id = $(packageId)::bigint AND r.id = $(repoId)::bigint
      ),
      ins AS (
        INSERT INTO package_repos (
          package_id, repo_id, source, signal, ownership_match, provenance,
-         confidence, created_at
+         blocked, confidence, created_at
        )
        SELECT $(packageId)::bigint, $(repoId)::bigint, $(source), $(signal),
               $(ownershipMatch), $(provenance),
-              scored.confidence, NOW()
+              scored.blocked, scored.confidence, NOW()
          FROM scored
        ON CONFLICT (package_id, repo_id) DO UPDATE SET
          ${KEEP_HIGHEST_CONFLICT_UPDATE}
-       RETURNING source, signal, ownership_match, confidence
+       RETURNING source, signal, ownership_match, blocked, confidence
      )
      SELECT array_remove(ARRAY[
        CASE WHEN o.source IS NULL                                         THEN 'package_repos.repo_id' END,
@@ -125,6 +129,8 @@ export async function upsertPackageRepo(
               OR o.signal           IS DISTINCT FROM ins.signal           THEN 'package_repos.signal' END,
        CASE WHEN o.source IS NULL
               OR o.ownership_match  IS DISTINCT FROM ins.ownership_match  THEN 'package_repos.ownership_match' END,
+       CASE WHEN o.source IS NULL
+              OR o.blocked          IS DISTINCT FROM ins.blocked          THEN 'package_repos.blocked' END,
        CASE WHEN o.source IS NULL
               OR o.confidence IS DISTINCT FROM ins.confidence THEN 'package_repos.confidence' END
      ], NULL) AS changed_fields
@@ -152,17 +158,19 @@ function rescoreQuery(targetPredicate: string): string {
      )
      UPDATE package_repos pr
         SET confidence = s.confidence,
+            blocked = bl.blocked,
             verified_at = GREATEST(clock_timestamp(), pr.verified_at + interval '1 millisecond')
        FROM target t
        JOIN package_repos cur ON cur.id = t.id
        JOIN packages p ON p.id = cur.package_id
        JOIN repos r ON r.id = cur.repo_id,
+            LATERAL (SELECT ${packageRepoBlockedExpr('r', 'cur.provenance')} AS blocked) bl,
             LATERAL (
-              SELECT ${packageRepoConfidenceCall('p', 'r', claimFromRow('cur'), competingGithubRepoExpr('cur.package_id', 'cur.repo_id'))} AS confidence
+              SELECT ${packageRepoConfidenceCall('p', 'r', claimFromRow('cur'), competingGithubRepoExpr('cur.package_id', 'cur.repo_id'), 'bl.blocked')} AS confidence
             ) s
       WHERE pr.id = t.id
-        AND NOT (cur.source = 'deps_dev' AND cur.provenance IS NULL)
-        AND s.confidence IS DISTINCT FROM cur.confidence`
+        AND (bl.blocked OR cur.blocked OR NOT (cur.source = 'deps_dev' AND cur.provenance IS NULL))
+        AND (s.confidence IS DISTINCT FROM cur.confidence OR bl.blocked IS DISTINCT FROM cur.blocked)`
 }
 
 export async function rescorePackageReposForPackages(

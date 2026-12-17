@@ -4,6 +4,7 @@ import {
   KEEP_HIGHEST_CONFLICT_UPDATE,
   claimFromRow,
   competingGithubRepoExpr,
+  packageRepoBlockedExpr,
   packageRepoConfidenceCall,
 } from '@crowd/data-access-layer/src/packages/repoConfidence'
 
@@ -105,9 +106,18 @@ const PKGREPOS_PG_COLUMNS = ['purl', 'canonical_url', 'provenance']
 // deps_dev, etc.), so links written before the GitHub competitor arrived also need refreshing.
 // Staging is truncated per chunk and only reflects the last chunk at merge time, so we scope
 // instead via competingGithubRepoExpr which reads the live package_repos table.
+const PKGREPOS_RESCORE_BLOCKED = packageRepoBlockedExpr('r', 'pr.provenance')
+const PKGREPOS_RESCORE_CONFIDENCE = packageRepoConfidenceCall(
+  'p',
+  'r',
+  claimFromRow('pr'),
+  'TRUE',
+  PKGREPOS_RESCORE_BLOCKED,
+)
 const PKGREPOS_RESCORE_SQL = `
 UPDATE package_repos pr
-   SET confidence = ${packageRepoConfidenceCall('p', 'r', claimFromRow('pr'), 'TRUE')},
+   SET confidence = ${PKGREPOS_RESCORE_CONFIDENCE},
+       blocked = ${PKGREPOS_RESCORE_BLOCKED},
        verified_at = GREATEST(clock_timestamp(), pr.verified_at + interval '1 millisecond')
   FROM packages p, repos r
  WHERE p.id = pr.package_id
@@ -116,7 +126,8 @@ UPDATE package_repos pr
    AND COALESCE(r.host, '') <> 'github'
    AND NOT (pr.source = 'deps_dev' AND pr.provenance IS NULL)
    AND ${competingGithubRepoExpr('p.id', 'r.id')}
-   AND ${packageRepoConfidenceCall('p', 'r', claimFromRow('pr'), 'TRUE')} IS DISTINCT FROM pr.confidence
+   AND (${PKGREPOS_RESCORE_CONFIDENCE} IS DISTINCT FROM pr.confidence
+        OR ${PKGREPOS_RESCORE_BLOCKED} IS DISTINCT FROM pr.blocked)
 `
 
 const PKGREPOS_MERGE_SQL = `
@@ -126,17 +137,19 @@ WITH github_staged AS MATERIALIZED (
   JOIN repos r2 ON r2.url = s2.canonical_url
   JOIN packages p2 ON p2.purl = REGEXP_REPLACE(s2.purl, '@[^@]+$', '')
   WHERE r2.host = 'github'
+    AND NOT ${packageRepoBlockedExpr('r2', 's2.provenance')}
 )
 INSERT INTO package_repos (
   package_id, repo_id, source, signal, ownership_match, provenance,
-  confidence, verified_at, created_at
+  blocked, confidence, verified_at, created_at
 )
 SELECT DISTINCT ON (p.id, r.id)
   p.id, r.id, 'deps_dev', 'primary', 'no_evidence', s.provenance,
-  c.confidence, NOW(), NOW()
+  bl.blocked, c.confidence, NOW(), NOW()
 FROM staging.osspckgs_package_repos_raw s
 JOIN packages p ON p.purl = REGEXP_REPLACE(s.purl, '@[^@]+$', '')
 JOIN repos r ON r.url = s.canonical_url
+CROSS JOIN LATERAL (SELECT ${packageRepoBlockedExpr('r', 's.provenance')} AS blocked) bl
 CROSS JOIN LATERAL (
   SELECT ${packageRepoConfidenceCall(
     'p',
@@ -148,6 +161,7 @@ CROSS JOIN LATERAL (
       provenance: 's.provenance',
     },
     `((r.host <> 'github' AND EXISTS (SELECT 1 FROM github_staged gs WHERE gs.package_id = p.id)) OR ${competingGithubRepoExpr('p.id', 'r.id')})`,
+    'bl.blocked',
   )} AS confidence
 ) c
 ORDER BY p.id, r.id, c.confidence DESC

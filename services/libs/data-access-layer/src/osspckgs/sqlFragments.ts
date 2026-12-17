@@ -30,10 +30,17 @@ export const BEST_REPO_LINK_JOIN = `LEFT JOIN LATERAL (
       FROM package_repos pr2
       WHERE pr2.package_id = p.id
         AND pr2.deleted_at IS NULL
+        AND NOT pr2.blocked
       ${bestRepoLinkOrderBy('pr2')}
       LIMIT 1
     ) pr ON true
     LEFT JOIN repos r ON r.id = pr.repo_id`
+
+// Expects a `packages p` in the outer FROM clause.
+export const UNBLOCKED_REPOSITORY_URL_EXPR = `CASE
+        WHEN package_repo_blocked(p.repository_url, NULL) THEN NULL
+        ELSE p.repository_url
+      END`
 
 // Expects a `packages p` in the outer FROM clause.
 export const MAINTAINER_COUNT_SUBQUERY = `(SELECT COUNT(*)::int FROM package_maintainers pm WHERE pm.package_id = p.id)`
