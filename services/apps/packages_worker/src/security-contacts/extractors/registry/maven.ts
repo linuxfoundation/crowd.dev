@@ -43,9 +43,9 @@ function parseProject(xml: string): any | null {
 export function deobfuscateEmail(value: string): string | null {
   const trimmed = value.trim()
   if (isEmail(trimmed)) return trimmed
-  let v = trimmed
-  v = v.replace(/\s*[([](?:a|at)[)\]]\s*|\s+at\s+/gi, '@')
-  v = v.replace(/\s*[([](?:d|dot)[)\]]\s*|\s+dot\s+/gi, '.')
+  let v = trimmed.replace(/\s+/g, ' ')
+  v = v.replace(/ ?[([](?:a|at)[)\]] ?| at /gi, '@')
+  v = v.replace(/ ?[([](?:d|dot)[)\]] ?| dot /gi, '.')
   return isEmail(v) ? v : null
 }
 

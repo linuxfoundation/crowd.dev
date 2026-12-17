@@ -53,8 +53,7 @@
                 activity.type === 'reaction_added'
                   && displayBody
               "
-              v-html="contentRenderEmojis(`:${activity.body}:`)"
-            />
+            >{{ reactionEmoji }}</span>
             <span
               v-else-if="displayBody"
               ref="body"
@@ -103,7 +102,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import emoji from 'node-emoji';
 import type { Activity } from '@/shared/modules/activity/types/Activity';
 
@@ -131,6 +130,11 @@ const props = withDefaults(defineProps<{
 const body = ref<HTMLElement | null>(null);
 const more = ref(false);
 const displayShowMore = ref(false);
+
+const reactionEmoji = computed(() => {
+  const { body } = props.activity;
+  return body && emoji.hasEmoji(body) ? emoji.get(body) : body;
+});
 
 onMounted(() => {
   if (props.showMore && body.value) {

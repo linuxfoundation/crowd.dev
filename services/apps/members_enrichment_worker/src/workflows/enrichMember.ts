@@ -51,7 +51,7 @@ export async function enrichMember(
     const cache = caches.find((c) => c.source === source)
 
     // cache is obsolete when it's not found or cache.updatedAt is older than cacheObsoleteAfterSeconds
-    if (!(await isCacheObsolete(source, cache))) return false
+    if (!(await isCacheObsolete(source, cache, input.isGovernanceContact ?? false))) return false
 
     const enrichmentInput: IEnrichmentSourceInput = await getEnrichmentInput(input)
 
@@ -109,6 +109,7 @@ export async function enrichMember(
           memberId: input.id,
           activityCount: input.activityCount ?? 0,
           sources,
+          isGovernanceContact: input.isGovernanceContact ?? false,
         },
       ],
     })

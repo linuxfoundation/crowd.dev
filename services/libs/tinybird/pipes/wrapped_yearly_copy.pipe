@@ -75,7 +75,10 @@ SQL >
         sumIf(gitInsertions, timestamp >= '2026-01-01' AND isCommit) AS linesAdded,
         sumIf(gitDeletions, timestamp >= '2026-01-01' AND isCommit) AS linesDeleted,
         countIf(timestamp < '2026-01-01') AS prevActivityCount,
-        uniqIf(memberId, timestamp < '2026-01-01' AND memberId != '') AS prevContributorCount
+        uniqIf(memberId, timestamp < '2026-01-01' AND memberId != '') AS prevContributorCount,
+        uniqIf(
+            organizationId, timestamp < '2026-01-01' AND organizationId != ''
+        ) AS prevOrganizationCount
     FROM wrapped_yearly_contributions
     GROUP BY segmentId
 
@@ -127,6 +130,7 @@ SQL >
         m.linesDeleted AS linesDeleted,
         m.prevActivityCount AS prevActivityCount,
         m.prevContributorCount AS prevContributorCount,
+        m.prevOrganizationCount AS prevOrganizationCount,
         row_number() OVER (ORDER BY m.activityCount DESC) AS activityRank,
         row_number() OVER (ORDER BY m.contributorCount DESC) AS contributorRank,
         row_number() OVER (ORDER BY newContributorCount DESC) AS newContributorRank,
@@ -187,6 +191,9 @@ SQL >
         sumIf(c.gitDeletions, c.timestamp >= '2026-01-01' AND c.isCommit) AS linesDeleted,
         countIf(c.timestamp < '2026-01-01') AS prevActivityCount,
         uniqIf(c.memberId, c.timestamp < '2026-01-01' AND c.memberId != '') AS prevContributorCount,
+        uniqIf(
+            c.organizationId, c.timestamp < '2026-01-01' AND c.organizationId != ''
+        ) AS prevOrganizationCount,
         toUInt64(0) AS activityRank,
         toUInt64(0) AS contributorRank,
         toUInt64(0) AS newContributorRank,
@@ -238,7 +245,10 @@ SQL >
         sumIf(gitInsertions, timestamp >= '2026-01-01' AND isCommit) AS linesAdded,
         sumIf(gitDeletions, timestamp >= '2026-01-01' AND isCommit) AS linesDeleted,
         countIf(timestamp < '2026-01-01') AS prevActivityCount,
-        uniqStateIf(memberId, timestamp < '2026-01-01' AND memberId != '') AS prevContributors
+        uniqStateIf(memberId, timestamp < '2026-01-01' AND memberId != '') AS prevContributors,
+        uniqStateIf(
+            organizationId, timestamp < '2026-01-01' AND organizationId != ''
+        ) AS prevOrganizations
     FROM wrapped_yearly_contributions
     WHERE segmentId IN (SELECT segmentId FROM wrapped_yearly_collection_segments)
     GROUP BY segmentId
@@ -285,6 +295,7 @@ SQL >
         sum(m.linesDeleted) AS linesDeleted,
         sum(m.prevActivityCount) AS prevActivityCount,
         uniqMerge(m.prevContributors) AS prevContributorCount,
+        uniqMerge(m.prevOrganizations) AS prevOrganizationCount,
         toUInt64(0) AS activityRank,
         toUInt64(0) AS contributorRank,
         toUInt64(0) AS newContributorRank,

@@ -75,6 +75,7 @@ import {
   IMemberEnrichmentDataNormalized,
   IMemberEnrichmentDataNormalizedOrganization,
 } from '../types'
+import { GOVERNANCE_CONTACTS_REFRESH_AFTER_SECONDS } from '../utils/config'
 import {
   hasMemberOrganizationTimelineChange,
   prepareWorkExperiences,
@@ -91,13 +92,18 @@ export async function getMaxConcurrentRequests(
 ): Promise<number> {
   const serviceMap: Partial<Record<MemberEnrichmentSource, IEnrichmentService>> = {}
   const currentProcessingActivityCount = Math.max(...members.map((m) => m.activityCount))
+  const hasGovernanceContacts = members.some((m) => m.isGovernanceContact)
 
   let maxConcurrentRequestsInAllSources = concurrencyLimit
 
   for (const source of possibleSources) {
     serviceMap[source] = EnrichmentSourceServiceFactory.getEnrichmentSourceService(source, svc.log)
     const activityCountCutoff = serviceMap[source].enrichMembersWithActivityMoreThan
-    if (!activityCountCutoff || activityCountCutoff <= currentProcessingActivityCount) {
+    if (
+      !activityCountCutoff ||
+      hasGovernanceContacts ||
+      activityCountCutoff <= currentProcessingActivityCount
+    ) {
       maxConcurrentRequestsInAllSources = Math.min(
         maxConcurrentRequestsInAllSources,
         serviceMap[source].maxConcurrentRequests,
@@ -166,6 +172,7 @@ export async function getEnrichmentInput(
     website: input.website || undefined,
     location: input.location || undefined,
     activityCount: input.activityCount || 0,
+    isGovernanceContact: input.isGovernanceContact ?? false,
   }
 
   return enrichmentInput
@@ -193,17 +200,25 @@ export async function hasNormalizedDataChanged(
 export async function isCacheObsolete(
   source: MemberEnrichmentSource,
   cache: IMemberEnrichmentCache<IMemberEnrichmentData>,
+  isGovernanceContact = false,
 ): Promise<boolean> {
-  return isCacheObsoleteSync(source, cache)
+  return isCacheObsoleteSync(source, cache, isGovernanceContact)
 }
 
 export function isCacheObsoleteSync(
   source: MemberEnrichmentSource,
   cache: IMemberEnrichmentCache<IMemberEnrichmentData>,
+  isGovernanceContact = false,
 ): boolean {
   const service = EnrichmentSourceServiceFactory.getEnrichmentSourceService(source, svc.log)
 
   if (!cache) return true
+
+  const cacheAgeInMs = Date.now() - new Date(cache.updatedAt).getTime()
+
+  if (isGovernanceContact && cacheAgeInMs > 1000 * GOVERNANCE_CONTACTS_REFRESH_AFTER_SECONDS) {
+    return true
+  }
 
   if (service.neverReenrich) return false
 
@@ -212,7 +227,7 @@ export function isCacheObsoleteSync(
       `"${source}" requires cacheObsoleteAfterSeconds when neverReenrich is false or undefined`,
     )
   }
-  return Date.now() - new Date(cache.updatedAt).getTime() > 1000 * service.cacheObsoleteAfterSeconds
+  return cacheAgeInMs > 1000 * service.cacheObsoleteAfterSeconds
 }
 
 export async function setHasRemainingCredits(

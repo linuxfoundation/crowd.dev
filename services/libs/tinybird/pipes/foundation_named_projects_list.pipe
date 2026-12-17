@@ -1,0 +1,29 @@
+DESCRIPTION >
+    - `foundation_named_projects_list.pipe` lists enabled projects named exactly like a foundation collection (curated, no category) that groups more than one other enabled project.
+    - These projects stand in for a whole foundation but cover only part of it, so Wrapped hides them: the Wrapped search (via `search_collections_projects_repos`) and the Wrapped card on the project page.
+    - Parameters: none.
+    - Response: `slug`
+
+NODE foundation_named_projects_result
+SQL >
+    SELECT p.slug AS slug
+    FROM (SELECT DISTINCT segmentId, slug, name FROM insights_projects_populated_ds WHERE enabled = 1) p
+    INNER JOIN
+        (
+            SELECT c.name AS name, groupUniqArray(m.segmentId) AS memberSegmentIds
+            FROM collections c FINAL
+            INNER JOIN
+                (
+                    SELECT DISTINCT segmentId, arrayJoin(collectionsSlugs) AS collectionSlug
+                    FROM insights_projects_populated_ds
+                    WHERE enabled = 1
+                ) m
+                ON m.collectionSlug = c.slug
+            WHERE
+                isNull (c.deletedAt)
+                AND isNull (c.ssoUserId)
+                AND (isNull (c.categoryId) OR c.categoryId = '')
+            GROUP BY c.slug, c.name
+        ) f
+        ON p.name = f.name
+    WHERE length(arrayFilter(s -> s != p.segmentId, f.memberSegmentIds)) > 1

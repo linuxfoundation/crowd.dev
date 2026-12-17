@@ -98,3 +98,13 @@ export {
   sweepPackageRepoConfidenceScores,
   reportTiedPackageRepos,
 } from './package-repos/activities'
+export {
+  scarfLfxDiscoverRuns,
+  scarfLfxClaimRun,
+  scarfLfxCheckParquet,
+  scarfLfxImportToTinybird,
+  scarfLfxFinishImport,
+  scarfLfxMarkFailed,
+  scarfLfxReleaseClaim,
+  scarfLfxRetryLater,
+} from './scarf-lfx/activities'

@@ -63,7 +63,7 @@ export const scheduleMembersEnrichment = async () => {
           backoffCoefficient: 2,
           maximumAttempts: 3,
         },
-        args: [],
+        args: [{ enrichGovernanceContacts: false }],
       },
     })
   } catch (err) {
