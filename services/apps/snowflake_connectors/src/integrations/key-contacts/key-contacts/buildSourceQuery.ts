@@ -22,6 +22,10 @@ const ORG_ACCOUNTS = `
     WHERE website IS NOT NULL
   )`
 
+// The exporter pages this query with LIMIT and OFFSET, one execution per page, so without a
+// total order a role could fall in no page
+const inRoleOrder = (query: string): string => `SELECT * FROM (${query.trim()}) ORDER BY ID`
+
 export const buildSourceQuery = (sinceTimestamp?: string): string => {
   let select = `
   SELECT
@@ -72,14 +76,14 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
   QUALIFY ROW_NUMBER() OVER (PARTITION BY pr.ID ORDER BY su.LF_USERNAME NULLS LAST) = 1`
 
   if (!sinceTimestamp) {
-    return `
+    return inRoleOrder(`
   WITH ${ORG_ACCOUNTS},
   ${CDP_MATCHED_SEGMENTS}
   ${select}
-  ${dedup}`.trim()
+  ${dedup}`)
   }
 
-  return `
+  return inRoleOrder(`
   WITH ${ORG_ACCOUNTS},
   ${CDP_MATCHED_SEGMENTS},
   new_cdp_segments AS (
@@ -93,10 +97,13 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
       AND s.SOURCE_ID IS NOT NULL
   )
 
-  -- Fivetran can load a role long after its LAST_MODIFIED_DATE, so the sync time is the cursor.
-  -- The one-day overlap covers a role stamped before the last export but committed after it.
+  -- Fivetran can load a row long after its LAST_MODIFIED_DATE, so the sync time is the cursor.
+  -- The one-day overlap covers a row stamped before the last export but committed after it.
   ${select}
-    AND pr._FIVETRAN_SYNCED > DATEADD(day, -1, '${sinceTimestamp}'::TIMESTAMP_TZ)
+    AND (
+      pr._FIVETRAN_SYNCED > DATEADD(day, -1, '${sinceTimestamp}'::TIMESTAMP_TZ)
+      OR ct._FIVETRAN_SYNCED > DATEADD(day, -1, '${sinceTimestamp}'::TIMESTAMP_TZ)
+    )
   ${dedup}
 
   UNION
@@ -106,5 +113,5 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
       SELECT 1 FROM new_cdp_segments ncs
       WHERE ncs.slug = cms.slug AND ncs.sourceId = cms.sourceId
     )
-  ${dedup}`.trim()
+  ${dedup}`)
 }

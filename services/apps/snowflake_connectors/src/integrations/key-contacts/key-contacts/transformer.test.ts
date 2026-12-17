@@ -147,9 +147,14 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a missing role id', { ID: null }],
     ['a missing created date', { CREATED_DATE: null }],
     ['a missing project slug', { PROJECT_SLUG: null }],
-    ['an inactive role without an end date', { STATUS_C: 'Inactive', END_DATE_C: null }],
   ])('skips a row with %s', (_name, overrides) => {
     expect(transform(overrides)).toBeNull()
+  })
+
+  it('emits only the added activity for an inactive role without an end date', () => {
+    const result = transform({ STATUS_C: 'Inactive', END_DATE_C: null })
+
+    expect(result.map(({ activity }) => activity.type)).toEqual(['added-to-key-contact-role'])
   })
 
   it.each([

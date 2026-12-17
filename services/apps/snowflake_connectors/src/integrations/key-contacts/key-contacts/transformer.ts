@@ -78,6 +78,8 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     const inactive = cleanIdentityValue(row.STATUS_C)?.toLowerCase() === INACTIVE_STATUS
     const removed = deleted || inactive
 
+    const holdsTitleAtRoleCompany = !removed && row.CONTACT_IN_ROLE_ACCOUNT === true
+
     const member: IActivityData['member'] = {
       displayName,
       identities: this.buildMemberIdentities({
@@ -88,7 +90,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
       }),
       organizations: this.withTitle(
         this.buildOrganizations(row),
-        removed || row.CONTACT_IN_ROLE_ACCOUNT !== true ? null : this.buildTitle(row),
+        holdsTitleAtRoleCompany ? this.buildTitle(row) : null,
       ),
     }
 
@@ -125,21 +127,22 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     ]
 
     if (removed) {
-      // The sink matches an activity by timestamp, so the removal needs a date that later edits
-      // of the role do not move: the term end, or the last edit of a deleted row, which is frozen
+      // The sink matches an activity by timestamp, so the removal is dated by the term end, which
+      // an ordinary edit of the role does not move. A deleted row is frozen, so its last edit serves
       const removedAt =
         toIsoTimestamp(row.END_DATE_C) ?? (deleted ? toIsoTimestamp(row.LAST_MODIFIED_DATE) : null)
+      if (removedAt) {
+        activities.push({
+          activity: buildActivity(KeyContactsActivityType.REMOVED_FROM_KEY_CONTACT_ROLE, removedAt),
+          segment,
+        })
+      }
       if (!removedAt) {
         log.warn(
           { segmentSlug, deleted },
-          'Skipping row: removed role without a stable removal date',
+          'Removed role without a stable removal date: emitting the added activity only',
         )
-        return null
       }
-      activities.push({
-        activity: buildActivity(KeyContactsActivityType.REMOVED_FROM_KEY_CONTACT_ROLE, removedAt),
-        segment,
-      })
     }
 
     return activities
@@ -157,7 +160,6 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     return title
   }
 
-  // No title for a removed role or a contact of another company: the title is not held there
   private withTitle(
     organizations: IActivityData['member']['organizations'],
     title: string | null,

@@ -120,11 +120,17 @@ The `key-contacts` source reads one Salesforce row per key contact role and memb
 
 - Every role gives an `added-to-key-contact-role` activity dated by the creation of the row.
 - A deleted role, or one with status `Inactive`, also gives a `removed-from-key-contact-role` activity. It is dated by
-  the end date of the term, because the data sink matches an activity by timestamp and a later edit of the role must
-  not move it. A role that is deactivated early is therefore dated at the end of its term.
+  the end date of the term, because the data sink matches an activity by timestamp and an ordinary edit of the role
+  must not move it. A role that is deactivated early is therefore dated at the end of its term, and a role created
+  after its term ended is removed before it is added.
+- A deleted role without an end date is dated by its last modification. An `Inactive` role without an end date gives
+  only the added activity, with a warning in the log.
+- If the end date of a removed role is edited, the next export stores a second removed activity with the new date.
 - A term that ends while the status stays `Active` gives no removed activity: nothing changes on the row. The start
   date, end date and status are activity attributes, so a consumer can tell.
 - A removed activity is never taken back. A role that is set from `Inactive` back to `Active` keeps it.
+- An incremental export selects a role when the role or its contact was synced since the last export, so a corrected
+  contact email, name or title reaches CDP.
 
 ## Tables
 
