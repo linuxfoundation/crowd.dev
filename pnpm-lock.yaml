@@ -308,8 +308,8 @@ importers:
         specifier: 4.17.21
         version: 4.17.21
       moment:
-        specifier: 2.29.4
-        version: 2.29.4
+        specifier: 2.31.0
+        version: 2.31.0
       moment-timezone:
         specifier: ^0.5.34
         version: 0.5.45
@@ -767,8 +767,8 @@ importers:
         specifier: 'catalog:'
         version: 1.17.2
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -1206,8 +1206,8 @@ importers:
         specifier: ~4.4.0
         version: 4.4.0
       moment:
-        specifier: ~2.30.1
-        version: 2.30.1
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -1387,8 +1387,8 @@ importers:
         specifier: ~4.17.21
         version: 4.17.21
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -1683,8 +1683,8 @@ importers:
         specifier: 'catalog:'
         version: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       fast-xml-parser:
-        specifier: ^5.12.0
-        version: 5.12.0
+        specifier: ^5.12.1
+        version: 5.12.1
       js-yaml:
         specifier: ^4.3.2
         version: 4.3.2
@@ -1927,8 +1927,8 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -2068,8 +2068,8 @@ importers:
         specifier: ^4.3.2
         version: 4.3.2
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -2552,8 +2552,8 @@ importers:
         specifier: ^4.7.0
         version: 4.7.0
       moment:
-        specifier: ^2.30.1
-        version: 2.30.1
+        specifier: ^2.31.0
+        version: 2.31.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2656,8 +2656,8 @@ importers:
         specifier: ^4.6.0
         version: 4.6.0
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       pg-promise:
         specifier: 'catalog:'
         version: 11.6.0
@@ -3962,7 +3962,7 @@ packages:
   '@koa/router@9.4.0':
     resolution: {integrity: sha512-dOOXgzqaDoHu5qqMEPLKEgLz5CeIA7q8+1W62mCvFVCOqeC71UoTGJ4u1xUSOpIl2J1x2pqrNULkFteUeZW3/A==}
     engines: {node: '>= 8.0.0'}
-    deprecated: '**IMPORTANT 10x+ PERFORMANCE UPGRADE**: Please upgrade to v12.0.1+ as we have fixed an issue with debuglog causing 10x slower router benchmark performance, see https://github.com/koajs/router/pull/173'
+    deprecated: 'Security: before 15.7.2, middleware added with router.use() (such as an auth check) can be skipped by a router prefix, a route path, or the case or percent-encoding of a request, and a nested router ignores its host option. Upgrade to 15.7.2 or later: https://github.com/koajs/router/security/advisories'
 
   '@linuxfoundation/lfx-ui-core@0.0.20':
     resolution: {integrity: sha512-zrUz61ZWIH6z8cY7C7RG3ob1FRIVMcS7toge8uTtxIa3se4ZzMHwWuyQpNsHTINZa2mZ9sIJBVvQxNvut042gA==}
@@ -8016,6 +8016,10 @@ packages:
     resolution: {integrity: sha512-/pXxRBtwxY9w8z7YbgsvIPPcPvFDsTbIkWwTQJhzNJPokj+TbN6ftmcv4j/pEQDvOCNnKGDzuk5Bo2oogIOiFg==}
     hasBin: true
 
+  fast-xml-parser@5.12.1:
+    resolution: {integrity: sha512-wR8dO/fx+z8C5exuem1e7BKOWvjsuzvjS/tvA/Xu3Z1zQqJGcXrPzXbcAiaMgp2KjreEROcTkmnnisrcmJ2hYQ==}
+    hasBin: true
+
   fastest-levenshtein@1.0.16:
     resolution: {integrity: sha512-eRnCtTTtGZFpQCwhJiUOuxPQWRXVKYDn0b2PeHfXL6/Zi53SLAzAHfVhVWK2AryC/WH05kGfxhFIPvTF0SXQzg==}
     engines: {node: '>= 4.9.1'}
@@ -9604,11 +9608,8 @@ packages:
   moment-timezone@0.5.45:
     resolution: {integrity: sha512-HIWmqA86KcmCAhnMAN0wuDOARV/525R2+lOLotuGFzn4HO+FH+/645z2wx0Dt3iDv6/p61SIvKnDstISainhLQ==}
 
-  moment@2.29.4:
-    resolution: {integrity: sha512-5LC9SOxjSc2HF6vO2CyuTDNivEdoz2IvyJJGj6X8DJ0eFyfszE0QiEd+iXmBvUP3WHxSjFH/vIsA0EN00cgr8w==}
-
-  moment@2.30.1:
-    resolution: {integrity: sha512-uEmtNhbDOrWPFS+hdjFCBfy9f2YoyzRpwcl+DqpC6taX21FzsTLQVbMV/W7PzNSX6x/bhC1zA3c2UQ5NzH6how==}
+  moment@2.31.0:
+    resolution: {integrity: sha512-0acOTfMiWOheYS4eoWb80yYMb/JLvVv9SHbs2PehaDzfUG0Bw855SKyk0IKTnPGa5+U2bmi3W68l1+sGLX/pvw==}
 
   moo@0.5.2:
     resolution: {integrity: sha512-iSAJLHYKnX41mKcJKjqvnAN9sf0LMDTXDEvFv+ffuRR9a1MIuXLjMNL6EsnDHSkKLTWNqQQ5uo61P4EbU4NU+Q==}
@@ -12393,6 +12394,10 @@ packages:
     resolution: {integrity: sha512-ghig2TBE/H11aOVgmahA3MhimvkBr6JIYknH/Dhdk10nXwdbIqBJsbfMxpvFPG8bAw77gN29aQWvKpmVoPlvPQ==}
     engines: {node: '>=16.0.0'}
 
+  xml-naming@0.3.1:
+    resolution: {integrity: sha512-EJ9yNAfjrIz2z7chbVlj4CD3HkPxXNPD6U6LzhKEfIFlRmEHtl7CN6C0qdPGL4hplTuj2wePPgIZN8aklE/2Og==}
+    engines: {node: '>=16.0.0'}
+
   xml2js@0.4.19:
     resolution: {integrity: sha512-esZnJZJOiJR9wWKMyuvSE1y6Dq5LCuJanqhxslH2bxM6duahNZ+HMpCLhBQGZkbX6xRf8x1Y2eJlgt2q3qo49Q==}
 
@@ -13648,7 +13653,7 @@ snapshots:
       abort-controller: 3.0.0
       async-retry: 1.3.3
       duplexify: 4.1.3
-      fast-xml-parser: 5.12.0
+      fast-xml-parser: 5.12.1
       gaxios: 6.7.1(encoding@0.1.13)(supports-color@8.1.1)
       google-auth-library: 9.14.2(encoding@0.1.13)(supports-color@8.1.1)
       html-entities: 2.5.2
@@ -16835,7 +16840,7 @@ snapshots:
   bunyan@1.8.15:
     optionalDependencies:
       dtrace-provider: 0.8.8
-      moment: 2.29.4
+      moment: 2.31.0
       mv: 2.1.1
       safe-json-stringify: 1.2.0
 
@@ -18430,7 +18435,7 @@ snapshots:
   fast-xml-builder@1.3.2:
     dependencies:
       path-expression-matcher: 1.6.2
-      xml-naming: 0.3.0
+      xml-naming: 0.3.1
 
   fast-xml-parser@5.12.0:
     dependencies:
@@ -18440,6 +18445,15 @@ snapshots:
       path-expression-matcher: 1.6.2
       strnum: 2.5.1
       xml-naming: 0.3.0
+
+  fast-xml-parser@5.12.1:
+    dependencies:
+      '@nodable/entities': 3.1.0
+      fast-xml-builder: 1.3.2
+      is-unsafe: 2.0.3
+      path-expression-matcher: 1.6.2
+      strnum: 2.5.1
+      xml-naming: 0.3.1
 
   fastest-levenshtein@1.0.16: {}
 
@@ -20148,11 +20162,9 @@ snapshots:
 
   moment-timezone@0.5.45:
     dependencies:
-      moment: 2.29.4
+      moment: 2.31.0
 
-  moment@2.29.4: {}
-
-  moment@2.30.1: {}
+  moment@2.31.0: {}
 
   moo@0.5.2: {}
 
@@ -21804,7 +21816,7 @@ snapshots:
       dottie: 2.0.6
       inflection: 1.13.4
       lodash: 4.17.21
-      moment: 2.30.1
+      moment: 2.31.0
       moment-timezone: 0.5.45
       pg-connection-string: 2.6.4
       retry-as-promised: 7.1.1
@@ -22015,7 +22027,7 @@ snapshots:
       https-proxy-agent: 7.0.4(supports-color@5.5.0)
       jsonwebtoken: 9.0.3
       mime-types: 2.1.35
-      moment: 2.30.1
+      moment: 2.31.0
       moment-timezone: 0.5.45
       oauth4webapi: 3.8.4
       open: 7.4.2
@@ -22054,7 +22066,7 @@ snapshots:
       https-proxy-agent: 7.0.4(supports-color@8.1.1)
       jsonwebtoken: 9.0.3
       mime-types: 2.1.35
-      moment: 2.30.1
+      moment: 2.31.0
       moment-timezone: 0.5.45
       oauth4webapi: 3.8.4
       open: 7.4.2
@@ -23497,6 +23509,8 @@ snapshots:
   xml-name-validator@5.0.0: {}
 
   xml-naming@0.3.0: {}
+
+  xml-naming@0.3.1: {}
 
   xml2js@0.4.19:
     dependencies:
