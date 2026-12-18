@@ -118,25 +118,31 @@ failed jobs and jobs with skipped rows stay in S3 for inspection.
 
 The `key-contacts` source reads one Salesforce row per key contact role and membership term:
 
-- Every role gives an `added-to-key-contact-role` activity dated by the creation of the row.
-- A deleted role, or one with status `Inactive`, also gives a `removed-from-key-contact-role` activity. It is dated by
-  the end date of the term, because the data sink matches an activity by timestamp, and an ordinary edit or the
-  deletion of the role must not move it. A role that is deactivated or deleted early is therefore dated at the end of
-  its term.
-- A removed activity is never dated in the future. A removed role whose term has not ended gives only the added
+- Every role gives an `added-to-key-contact-role` activity dated by the start date of the term.
+- A role is exported only when its term has started. The data sink matches an activity by timestamp, so a start date
+  that is edited later gives a second added activity; most edits happen while a term is still planned. A role without
+  a start date is not exported.
+- A deleted role, or one with status `Inactive`, also gives a `removed-from-key-contact-role` activity.
+- An `Inactive` role is dated by the end date of the term, because Salesforce has no deactivation date and an ordinary
+  edit must not move the activity. A role that is deactivated early is therefore dated at the end of its term.
+- A deleted role is dated by its last modification or the end date of the term, whichever is earlier. A deleted row no
+  longer changes, so its last modification is the deletion. The end date wins when it is earlier, so a removed activity
+  that was stored before the deletion keeps its date.
+- A removed activity is never dated in the future. An `Inactive` role whose term has not ended gives only the added
   activity, with a warning in the log. The incremental export selects the role again when the end date passes, and the
-  removed activity is stored then.
-- A removed activity is never dated before the added activity: a term that ended before the row was created is dated
-  by the creation of the row.
-- A deleted role without an end date is dated by its last modification. An `Inactive` role without an end date gives
-  only the added activity, with a warning in the log.
-- If the end date of a removed role is edited, the next export stores a second removed activity with the new date.
+  removed activity is stored then. An `Inactive` role without an end date gives only the added activity.
+- A removed role that never ran is not exported: its end date, or its deletion, is before its start date.
+- If the end date of an `Inactive` role is edited, the next export stores a second removed activity with the new date.
 - A term that ends while the status stays `Active` gives no removed activity: nothing changes on the row. The start
   date, end date and status are activity attributes, so a consumer can tell.
+- Every membership term is its own role row, so a yearly renewal gives a new added activity for the same person. The
+  `isRenewal` attribute is true when the same contact has an earlier term for the same company, project and role. It
+  is set at export and does not change on stored activities when an older term is added later.
 - A removed activity is never taken back. A role that is set from `Inactive` back to `Active` keeps it.
 - An incremental export selects a role when the role or its contact was synced since the last export, so a corrected
   contact email, name or title reaches CDP.
-- The LF username is set only when exactly one LF account has the contact email.
+- The LF username is set only when exactly one LF account has the contact email, and no other key contact email maps
+  to that LF account. Colleagues who share one LF account stay separate members.
 - The contact name loses a company suffix such as `Jane Doe @ Acme`. The contact title is not stored when it is a
   salutation, a placeholder, a role name, an email address, or a copy of the contact or company name.
 - The member is linked to the company of the role only when the Salesforce contact belongs to that company. Staff of
@@ -146,12 +152,13 @@ The `key-contacts` source reads one Salesforce row per key contact role and memb
 - The company is found by its website. Alias domains are stored as unverified identities, because Salesforce copies
   alias lists between accounts and a verified alias would merge different companies. Only a company without a website
   sends its alias domains as verified.
-- A test account, an account marked "do not use", or a placeholder website such as `example.com` gives no company.
-- A role is not exported when its contact is a shared mailbox such as `ap@`, "Accounts Payable" or "Acme Billing", a
-  test record, or has a placeholder name. The lists are in `key-contacts/key-contacts/sharedContact.ts`. A person who
+- A role gives no company when its account is a test account, is marked "do not use", has a generic name such as
+  "Consultant", has markup in its name, or has a website that is a placeholder, a free-mail domain, a hosted site such
+  as `acme.wordpress.com`, or a profile page such as `linkedin.com/company/acme`.
+- A role is not exported when its contact is a shared mailbox such as `ap@`, "Accounts Payable", "Acme Billing" or
+  "Acme China Team", a test record, or has a placeholder name. The lists are in `key-contacts/key-contacts/sharedContact.ts`. A person who
   uses a shared address such as `info@` as their contact email is not exported either. A role that was exported before
   its contact became one of these keeps its activities and gets no removed activity.
-- Every membership term is its own role row, so a yearly renewal gives a new added activity for the same person.
 - The activity is keyed by the role. If the contact of a role row is replaced, the activities move to the new contact.
 - A later change of the LF account or of the company website alone does not select a role again.
 

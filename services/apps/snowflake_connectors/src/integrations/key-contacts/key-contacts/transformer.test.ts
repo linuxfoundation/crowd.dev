@@ -28,7 +28,6 @@ const baseRow = {
   CONTACT_C: '003contact000001',
   ACCOUNT_C: '001account000001',
   ASSET_C: '02iasset00000001',
-  CREATED_DATE: '2025-01-05 10:00:00.000',
   LAST_MODIFIED_DATE: '2025-06-01 09:30:00.000',
   EMAIL: 'jane.doe@acme.io',
   CONTACT_NAME: ' Jane Doe @ Acme ',
@@ -57,12 +56,13 @@ describe('KeyContactsKeyContactsTransformer', () => {
       type: 'added-to-key-contact-role',
       platform: PlatformType.KEY_CONTACTS,
       sourceId: 'a1Mrole0000000001',
-      timestamp: '2025-01-05T10:00:00.000Z',
+      timestamp: '2025-01-01T00:00:00.000Z',
       score: 1,
       attributes: {
         role: 'Technical Contact',
         status: 'Active',
         isPrimaryContact: true,
+        isRenewal: false,
         startDate: '2025-01-01',
         endDate: '2025-12-31',
         membershipId: '02iasset00000001',
@@ -70,6 +70,7 @@ describe('KeyContactsKeyContactsTransformer', () => {
         organizationId: '001account000001',
       },
     })
+    expect(transform({ IS_RENEWAL: true })[0].activity.attributes.isRenewal).toBe(true)
     expect(activity.member.displayName).toBe('Jane Doe')
     expect(activity.member.identities).toEqual([
       expect.objectContaining({
@@ -129,14 +130,19 @@ describe('KeyContactsKeyContactsTransformer', () => {
       '2025-05-31T00:00:00.000Z',
     ],
     [
-      'an inactive role that was deleted later, with the same date',
-      { STATUS_C: 'Inactive', ROLE_DELETED: true },
+      'an inactive role that was deleted after its term end, with the same date',
+      { STATUS_C: 'Inactive', ROLE_DELETED: true, LAST_MODIFIED_DATE: '2026-03-01 08:00:00.000' },
       '2025-12-31T00:00:00.000Z',
     ],
     [
-      'a term end earlier than the creation, dated by the creation',
-      { STATUS_C: 'Inactive', END_DATE_C: '2025-01-05' },
-      '2025-01-05T10:00:00.000Z',
+      'a role deleted before its term end, dated by the deletion',
+      { ROLE_DELETED: true, END_DATE_C: '2999-12-31' },
+      '2025-06-01T09:30:00.000Z',
+    ],
+    [
+      'a term that ends on its start day',
+      { STATUS_C: 'Inactive', END_DATE_C: '2025-01-01' },
+      '2025-01-01T00:00:00.000Z',
     ],
     [
       'a deleted role without an end date, dated by its last edit',
@@ -149,7 +155,7 @@ describe('KeyContactsKeyContactsTransformer', () => {
     expect(
       result.map(({ activity }) => [activity.type, activity.sourceId, activity.timestamp]),
     ).toEqual([
-      ['added-to-key-contact-role', 'a1Mrole0000000001', '2025-01-05T10:00:00.000Z'],
+      ['added-to-key-contact-role', 'a1Mrole0000000001', '2025-01-01T00:00:00.000Z'],
       ['removed-from-key-contact-role', 'a1Mrole0000000001', removedAt],
     ])
     for (const { activity } of result) {
@@ -172,7 +178,14 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a department name split by odd whitespace', { CONTACT_NAME: 'Billing\t Department\u00a0' }],
     ['a shared mailbox email padded with whitespace', { EMAIL: '\t\u00a0billing@acme.io ' }],
     ['a missing role id', { ID: null }],
-    ['a missing created date', { CREATED_DATE: null }],
+    ['a name that ends in a team word', { CONTACT_NAME: 'Acme China Team' }],
+    ['a missing start date', { START_DATE_C: null }],
+    ['a term that has not started', { START_DATE_C: '2999-01-01', END_DATE_C: '2999-12-31' }],
+    [
+      'a cancelled term that ends before it starts',
+      { STATUS_C: 'Inactive', END_DATE_C: '2024-12-31' },
+    ],
+    ['a role deleted before its term started', { ROLE_DELETED: true, START_DATE_C: '2025-07-01' }],
     ['a missing project slug', { PROJECT_SLUG: null }],
   ])('skips a row with %s', (_name, overrides) => {
     expect(transform(overrides)).toBeNull()
@@ -180,10 +193,9 @@ describe('KeyContactsKeyContactsTransformer', () => {
 
   it.each([
     ['without an end date', null, false],
-    ['with an end date in the future', '2999-12-31', false],
-    ['that is deleted before its end date', '2999-12-31', true],
-  ])('emits only the added activity for an inactive role %s', (_name, endDate, deleted) => {
-    const result = transform({ STATUS_C: 'Inactive', END_DATE_C: endDate, ROLE_DELETED: deleted })
+    ['with an end date in the future', '2999-12-31'],
+  ])('emits only the added activity for an inactive role %s', (_name, endDate) => {
+    const result = transform({ STATUS_C: 'Inactive', END_DATE_C: endDate })
 
     expect(result.map(({ activity }) => activity.type)).toEqual(['added-to-key-contact-role'])
   })
@@ -211,6 +223,11 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a test account', { ACCOUNT_NAME: 'Test RV10 Org' }],
     ['a retired account', { ACCOUNT_NAME: 'Acme DO NOT USE' }],
     ['a placeholder website', { ORG_WEBSITE: 'joinNow_acme.io' }],
+    ['a generic account name', { ACCOUNT_NAME: 'Consultant' }],
+    ['markup in the account name', { ACCOUNT_NAME: '<img src=x>' }],
+    ['a free-mail website', { ORG_WEBSITE: 'https://www.gmail.com/' }],
+    ['a hosted site as website', { ORG_WEBSITE: 'acme.wordpress.com' }],
+    ['a profile page as website', { ORG_WEBSITE: 'linkedin.com/company/acme' }],
   ])('emits the activity without an organization for %s', (_name, overrides) => {
     const result = transform(overrides)
 
@@ -223,6 +240,7 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a name that only looks like function words joined', { CONTACT_NAME: 'Nana Arna' }],
     ['a mailbox word inside the email', { EMAIL: 'jane.billing@acme.io' }],
     ['a mailbox word inside a longer name word', { CONTACT_NAME: 'Jane Billingsley' }],
+    ['a team word inside a longer name word', { CONTACT_NAME: 'Jane Officer' }],
     ['a tagged address on another domain', { EMAIL: 'jane.doe+lf@acme.io' }],
     ['a company whose name starts with test', { ACCOUNT_NAME: 'Testlab' }],
   ])('keeps a contact with %s', (_name, overrides) => {
@@ -264,5 +282,9 @@ describe('KeyContactsKeyContactsTransformer', () => {
       }),
     ])
     expect(individual.member.organizations).toBeUndefined()
+    expect(
+      transform({ ACCOUNT_NAME: 'LinkedIn Corporation', ORG_WEBSITE: 'linkedin.com' })[0].activity
+        .member.organizations,
+    ).toEqual([expect.objectContaining({ displayName: 'LinkedIn Corporation' })])
   })
 })

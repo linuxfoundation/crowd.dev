@@ -12,6 +12,12 @@ describe('buildSourceQuery', () => {
     expect(query).toMatch(/^SELECT \* FROM \([\s\S]+\) ORDER BY ID$/)
     expect(query).not.toContain('_FIVETRAN_SYNCED >')
     expect(query).not.toContain('new_cdp_segments')
+    expect(query).toContain('pr.START_DATE_C <= SYSDATE()::DATE')
+    expect(query).toMatch(/JOIN role_terms rt\s+ON rt\.ID = pr\.ID/)
+    expect(query).toMatch(
+      /role_terms AS \([\s\S]+END_DATE_C < r\.START_DATE_C[\s\S]+LAST_MODIFIED_DATE::TIMESTAMP_NTZ::DATE < r\.START_DATE_C/,
+    )
+    expect(query).toContain('QUALIFY COUNT(*) OVER (PARTITION BY eu.lf_username) = 1')
     expect(query).toMatch(/SPLIT_PART\(.+ct\.EMAIL.+\) NOT IN \(.*'billing'.*\)/)
     expect(query).toMatch(/NOT REGEXP_LIKE\(.+ct\.NAME.+accounts.+\)/)
     expect(query).toMatch(/SPLIT_PART\(.+ct\.EMAIL.+, 2\) NOT IN \(.*'teststage\.com'.*\)/)
@@ -24,8 +30,9 @@ describe('buildSourceQuery', () => {
     expect(query).toMatch(/^SELECT \* FROM \([\s\S]+\) ORDER BY ID$/)
     expect(query).toContain(`pr._FIVETRAN_SYNCED > ${OVERLAP}`)
     expect(query).toContain(`OR ct._FIVETRAN_SYNCED > ${OVERLAP}`)
+    expect(query).toContain(`pr.START_DATE_C >= ${OVERLAP}::DATE`)
     expect(query).toMatch(
-      /OR \(\s+\(\s+COALESCE\(pr\.IS_DELETED, FALSE\)\s+OR COALESCE\(pr\._FIVETRAN_DELETED, FALSE\)\s+OR LOWER\(TRIM\(pr\.STATUS_C\)\) = 'inactive'\s+\)\s+AND pr\.END_DATE_C >= DATEADD\(day, -1, '2026-12-14T00:20:03\.123Z'::TIMESTAMP_TZ\)::DATE\s+AND pr\.END_DATE_C <= SYSDATE\(\)::DATE\s+\)/,
+      /OR \(\s+\(\(COALESCE\(pr\.IS_DELETED, FALSE\) OR COALESCE\(pr\._FIVETRAN_DELETED, FALSE\)\) OR LOWER\(TRIM\(pr\.STATUS_C\)\) = 'inactive'\)\s+AND pr\.END_DATE_C >= DATEADD\(day, -1, '2026-12-14T00:20:03\.123Z'::TIMESTAMP_TZ\)::DATE\s+AND pr\.END_DATE_C <= SYSDATE\(\)::DATE\s+\)/,
     )
     expect(query).toMatch(/UNION[\s\S]+EXISTS \(\s+SELECT 1 FROM new_cdp_segments ncs/)
     expect(query).toContain(`s.CREATED_TS >= '${SINCE}'`)

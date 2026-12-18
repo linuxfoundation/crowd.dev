@@ -109,8 +109,10 @@ const TAGGED_TEST_EMAIL_DOMAIN = 'linuxfoundation.org'
 
 const NAME_WORDS = FUNCTION_NAME_WORDS.join('|')
 const MAILBOX_WORDS = MAILBOX_NAME_WORDS.join('|')
-const MAILBOX_NAME_PATTERN = `(.*[^a-z])?(${MAILBOX_WORDS})([^a-z].*)?`
-const MAILBOX_NAME_RE = new RegExp(`(?:^|[^a-z])(?:${MAILBOX_WORDS})(?:[^a-z]|$)`)
+const MAILBOX_NAME_PATTERN = `(.*[^a-z])?((${MAILBOX_WORDS})([^a-z].*)?|(team|office)[^a-z]*)`
+const MAILBOX_NAME_RE = new RegExp(
+  `(?:^|[^a-z])(?:(?:${MAILBOX_WORDS})(?:[^a-z]|$)|(?:team|office)[^a-z]*$)`,
+)
 const FUNCTION_NAME_PATTERN = `[][ ,.&()_-]*(${NAME_WORDS})([][ ,.&()_-]+(${NAME_WORDS}))*[][ ,.&()_-]*`
 const FUNCTION_NAME_RE = new RegExp(
   `^[\\] ,.&()_[-]*(?:${NAME_WORDS})(?:[\\] ,.&()_[-]+(?:${NAME_WORDS}))*[\\] ,.&()_[-]*$`,

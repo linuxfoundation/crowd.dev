@@ -1,3 +1,4 @@
+import { cleanURL, isDomainExcluded } from '@crowd/common'
 import { KEY_CONTACTS_GRID, KeyContactsActivityType } from '@crowd/integrations'
 import { getServiceChildLogger } from '@crowd/logging'
 import {
@@ -29,6 +30,27 @@ const PLACEHOLDER_TITLE_RE =
 const ROLE_AS_TITLE_RE = /\bcontact(\s*\d+)?$/i
 const NO_LONGER_EMPLOYED_TITLE_RE = /^n\.?l\.?e\b/i
 const TEST_ACCOUNT_NAME_RE = /^(test|test account|test .* org|tester)$|\bdo not use\b/i
+const NOT_A_COMPANY_NAME_RE = /^(consultant|foundation|individual\b.*)$|[<>]/i
+const HOSTED_SITE_SUFFIXES = [
+  '.blogspot.com',
+  '.github.io',
+  '.netlify.app',
+  '.square.site',
+  '.vercel.app',
+  '.weebly.com',
+  '.wixsite.com',
+  '.wordpress.com',
+]
+const PROFILE_SITE_HOSTS = [
+  'bizapedia.com',
+  'facebook.com',
+  'github.com',
+  'instagram.com',
+  'linkedin.com',
+  'twitter.com',
+  'x.com',
+  'youtube.com',
+]
 const PLACEHOLDER_WEBSITE_RE =
   /^(joinnow_.*|none\.io|na\.com|domain\.com|test\.org|abcdef\.com|examle\.com|.*example\.com)$/i
 
@@ -70,7 +92,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     const displayName = cleanIdentityValue(
       cleanIdentityValue(row.CONTACT_NAME)?.replace(NAME_COMPANY_SUFFIX_RE, ''),
     )
-    const addedAt = toIsoTimestamp(row.CREATED_DATE)
+    const addedAt = toIsoTimestamp(row.START_DATE_C)
     if (!roleId || !email || !displayName || !addedAt) {
       log.warn(
         {
@@ -78,9 +100,9 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
           hasRoleId: !!roleId,
           hasEmail: !!email,
           hasName: !!displayName,
-          hasCreatedDate: !!addedAt,
+          hasStartDate: !!addedAt,
         },
-        'Skipping row: missing role id, email, contact name or created date',
+        'Skipping row: missing role id, email, contact name or start date',
       )
       return null
     }
@@ -93,6 +115,13 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     const deleted = row.ROLE_DELETED === true
     const inactive = cleanIdentityValue(row.STATUS_C)?.toLowerCase() === INACTIVE_STATUS
     const removed = deleted || inactive
+    const removedAt = removed ? this.buildRemovedAt(row, deleted) : null
+    const now = new Date().toISOString()
+
+    if (addedAt > now || (removedAt && removedAt < addedAt.slice(0, 10))) {
+      log.warn({ segmentSlug, removed }, 'Skipping row: the term has not started or never ran')
+      return null
+    }
 
     const worksAtRoleCompany =
       row.CONTACT_IN_ROLE_ACCOUNT === true &&
@@ -118,6 +147,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
       role: cleanIdentityValue(row.ROLE_C),
       status: cleanIdentityValue(row.STATUS_C),
       isPrimaryContact: row.PRIMARY_CONTACT_C === true,
+      isRenewal: row.IS_RENEWAL === true,
       startDate: toIsoDate(row.START_DATE_C),
       endDate: toIsoDate(row.END_DATE_C),
       membershipId: cleanIdentityValue(row.ASSET_C),
@@ -147,14 +177,13 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     ]
 
     if (removed) {
-      const removedAt = this.buildRemovedAt(row, deleted, addedAt)
-      if (removedAt) {
+      if (removedAt && removedAt <= now) {
         activities.push({
           activity: buildActivity(KeyContactsActivityType.REMOVED_FROM_KEY_CONTACT_ROLE, removedAt),
           segment,
         })
       }
-      if (!removedAt) {
+      if (!removedAt || removedAt > now) {
         log.warn(
           { segmentSlug, deleted },
           'Removed role without a past, stable removal date: emitting the added activity only',
@@ -165,19 +194,34 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     return activities
   }
 
-  // The sink matches an activity by timestamp, so the removal is dated by the term end, which an
-  // ordinary edit or the deletion of the role does not move. Only a role without it uses its last edit
-  private buildRemovedAt(
-    row: Record<string, unknown>,
-    deleted: boolean,
-    addedAt: string,
-  ): string | null {
-    const removedAt =
-      toIsoTimestamp(row.END_DATE_C) ?? (deleted ? toIsoTimestamp(row.LAST_MODIFIED_DATE) : null)
-    if (!removedAt || removedAt > new Date().toISOString()) {
-      return null
+  // The sink matches an activity by timestamp. A deleted row no longer changes, so its last edit is
+  // the deletion; the earlier of that and the term end keeps a removal stored before the deletion
+  private buildRemovedAt(row: Record<string, unknown>, deleted: boolean): string | null {
+    const termEnd = toIsoTimestamp(row.END_DATE_C)
+    const deletedAt = deleted ? toIsoTimestamp(row.LAST_MODIFIED_DATE) : null
+    if (termEnd && deletedAt) {
+      return deletedAt < termEnd ? deletedAt : termEnd
     }
-    return removedAt < addedAt ? addedAt : removedAt
+    return termEnd ?? deletedAt
+  }
+
+  private isCompanyWebsite(website: string, accountName: string | null): boolean {
+    const host = cleanURL(website).toLowerCase()
+    if (
+      PLACEHOLDER_WEBSITE_RE.test(host) ||
+      isDomainExcluded(host) ||
+      HOSTED_SITE_SUFFIXES.some((suffix) => host.endsWith(suffix))
+    ) {
+      return false
+    }
+    const brand = host.split('.')[0]
+    return (
+      !PROFILE_SITE_HOSTS.includes(host) ||
+      (accountName ?? '')
+        .toLowerCase()
+        .split(/[^\p{L}\p{N}]+/u)
+        .includes(brand)
+    )
   }
 
   private buildTitle(row: Record<string, unknown>, displayName: string): string | null {
@@ -232,8 +276,9 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
 
     if (
       (!website && !domainAliases) ||
-      (accountName && TEST_ACCOUNT_NAME_RE.test(accountName)) ||
-      (website && PLACEHOLDER_WEBSITE_RE.test(website))
+      (accountName &&
+        (TEST_ACCOUNT_NAME_RE.test(accountName) || NOT_A_COMPANY_NAME_RE.test(accountName))) ||
+      (website && !this.isCompanyWebsite(website, accountName))
     ) {
       return undefined
     }
