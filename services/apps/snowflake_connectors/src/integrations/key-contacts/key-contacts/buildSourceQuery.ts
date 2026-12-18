@@ -1,7 +1,7 @@
 import { IS_PROD_ENV } from '@crowd/common'
 
 import { personalEmailCondition } from '../../../core/personalEmail'
-import { personContactCondition } from './sharedContact'
+import { normalizedSql, personContactCondition } from './sharedContact'
 
 const NON_PROD_PROJECT_SLUG = 'cncf'
 
@@ -29,7 +29,7 @@ const LF_USERNAMES = `
     FROM ANALYTICS.SILVER_DIM.USERS
     WHERE EMAIL IS NOT NULL AND LF_USERNAME IS NOT NULL
     GROUP BY LOWER(EMAIL)
-    HAVING COUNT(DISTINCT LF_USERNAME) = 1
+    HAVING COUNT(DISTINCT ${normalizedSql('LF_USERNAME')}) = 1
   ),
   lf_usernames AS (
     SELECT eu.email, eu.lf_username
@@ -39,7 +39,7 @@ const LF_USERNAMES = `
       FROM FIVETRAN_INGEST.SALESFORCE.CONTACT c
       JOIN FIVETRAN_INGEST.SALESFORCE.PROJECT_ROLE_C r ON r.CONTACT_C = c.ID
     )
-    QUALIFY COUNT(*) OVER (PARTITION BY LOWER(TRIM(eu.lf_username))) = 1
+    QUALIFY COUNT(*) OVER (PARTITION BY ${normalizedSql('eu.lf_username')}) = 1
   )`
 
 const deletedRole = (alias: string): string =>

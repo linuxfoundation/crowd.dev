@@ -128,7 +128,7 @@ const UNICODE_SPACE_CODES = [
 ]
 
 // Same whitespace as `\s` and `trim()` in the transformer, which Snowflake TRIM and [[:space:]] lack
-const normalizedSql = (column: string): string => {
+export const normalizedSql = (column: string): string => {
   const unicodeSpaces = UNICODE_SPACE_CODES.map((code) => `CHR(${code})`).join(' || ')
   const asSpaces = `TRANSLATE(${column}, ${unicodeSpaces}, REPEAT(' ', ${UNICODE_SPACE_CODES.length}))`
   return `LOWER(TRIM(REGEXP_REPLACE(${asSpaces}, '[[:space:]]+', ' ')))`
