@@ -1,4 +1,4 @@
-import { cleanURL, isDomainExcluded } from '@crowd/common'
+import { cleanURL, isDomainExcluded, normalizeHostname, registrableDomain } from '@crowd/common'
 import { KEY_CONTACTS_GRID, KeyContactsActivityType } from '@crowd/integrations'
 import { getServiceChildLogger } from '@crowd/logging'
 import {
@@ -31,23 +31,21 @@ const ROLE_AS_TITLE_RE = /\bcontact(\s*\d+)?$/i
 const NO_LONGER_EMPLOYED_TITLE_RE = /^n\.?l\.?e\b/i
 const TEST_ACCOUNT_NAME_RE = /^(test|test account|test .* org|tester)$|\bdo not use\b/i
 const NOT_A_COMPANY_NAME_RE = /^(consultant|foundation|individual\b.*)$|[<>]/i
-const HOSTED_SITE_SUFFIXES = [
-  '.blogspot.com',
-  '.github.io',
-  '.netlify.app',
-  '.square.site',
-  '.vercel.app',
-  '.weebly.com',
-  '.wixsite.com',
-  '.wordpress.com',
-]
-const PROFILE_SITE_HOSTS = [
+const SHARED_SITE_HOSTS = [
   'bizapedia.com',
+  'blogspot.com',
   'facebook.com',
   'github.com',
+  'github.io',
   'instagram.com',
   'linkedin.com',
+  'netlify.app',
+  'square.site',
   'twitter.com',
+  'vercel.app',
+  'weebly.com',
+  'wixsite.com',
+  'wordpress.com',
   'x.com',
   'youtube.com',
 ]
@@ -205,22 +203,27 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     return termEnd ?? deletedAt
   }
 
+  // Checks the hostname the data sink stores, so a subdomain or a query string cannot pass. A site
+  // that hosts pages of many companies is a company website only for the company it is named after
   private isCompanyWebsite(website: string, accountName: string | null): boolean {
-    const host = cleanURL(website).toLowerCase()
-    if (
-      PLACEHOLDER_WEBSITE_RE.test(host) ||
-      isDomainExcluded(host) ||
-      HOSTED_SITE_SUFFIXES.some((suffix) => host.endsWith(suffix))
-    ) {
+    if (PLACEHOLDER_WEBSITE_RE.test(cleanURL(website))) {
       return false
     }
-    const brand = host.split('.')[0]
+    const host = normalizeHostname(website, false)
+    if (!host) {
+      return true
+    }
+    if (isDomainExcluded(host) || isDomainExcluded(registrableDomain(host) ?? host)) {
+      return false
+    }
+    const sharedSite = SHARED_SITE_HOSTS.find((site) => host === site || host.endsWith(`.${site}`))
     return (
-      !PROFILE_SITE_HOSTS.includes(host) ||
-      (accountName ?? '')
-        .toLowerCase()
-        .split(/[^\p{L}\p{N}]+/u)
-        .includes(brand)
+      !sharedSite ||
+      (host === sharedSite &&
+        (accountName ?? '')
+          .toLowerCase()
+          .split(/[^\p{L}\p{N}]+/u)
+          .includes(sharedSite.split('.')[0]))
     )
   }
 
@@ -285,26 +288,6 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
 
     const displayName = accountName ?? website
 
-    if (this.isIndividualNoAccount(displayName)) {
-      if (!website) {
-        return undefined
-      }
-      return [
-        {
-          displayName,
-          source: OrganizationSource.KEY_CONTACTS,
-          identities: [
-            {
-              platform: PlatformType.KEY_CONTACTS,
-              value: website,
-              type: OrganizationIdentityType.PRIMARY_DOMAIN,
-              verified: true,
-            },
-          ],
-        },
-      ]
-    }
-
     const identities: IOrganizationIdentity[] = []
 
     if (website) {
@@ -319,7 +302,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     if (domainAliases) {
       for (const alias of domainAliases.split(',')) {
         const trimmed = alias.trim()
-        if (trimmed) {
+        if (trimmed && this.isCompanyWebsite(trimmed, accountName)) {
           identities.push({
             platform: PlatformType.KEY_CONTACTS,
             value: trimmed,
@@ -328,6 +311,10 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
           })
         }
       }
+    }
+
+    if (identities.length === 0) {
+      return undefined
     }
 
     return [

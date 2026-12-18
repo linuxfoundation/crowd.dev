@@ -20,7 +20,6 @@ const ORG_ACCOUNTS = `
   org_accounts AS (
     SELECT account_id, account_name, website, domain_aliases
     FROM ANALYTICS.BRONZE_FIVETRAN_SALESFORCE_B2B.ACCOUNTS
-    WHERE website IS NOT NULL OR domain_aliases IS NOT NULL
   )`
 
 // An LF account that several key contacts share would merge them into one member
@@ -67,7 +66,7 @@ const ROLE_TERMS = `
       ) > 1 AS is_renewal
     FROM FIVETRAN_INGEST.SALESFORCE.PROJECT_ROLE_C r
     WHERE r.START_DATE_C IS NOT NULL
-      AND NOT ${neverRan('r')}
+      AND NOT COALESCE(${neverRan('r')}, FALSE)
   )`
 
 // The exporter pages this query with LIMIT and OFFSET, one execution per page, so without a
@@ -124,7 +123,7 @@ export const buildSourceQuery = (sinceTimestamp?: string): string => {
   }
 
   const dedup = `
-  QUALIFY ROW_NUMBER() OVER (PARTITION BY pr.ID ORDER BY su.lf_username NULLS LAST) = 1`
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY pr.ID ORDER BY org.website DESC NULLS LAST, org.account_name, p.project_id) = 1`
 
   if (!sinceTimestamp) {
     return inRoleOrder(`

@@ -15,7 +15,7 @@ describe('buildSourceQuery', () => {
     expect(query).toContain('pr.START_DATE_C <= SYSDATE()::DATE')
     expect(query).toMatch(/JOIN role_terms rt\s+ON rt\.ID = pr\.ID/)
     expect(query).toMatch(
-      /role_terms AS \([\s\S]+END_DATE_C < r\.START_DATE_C[\s\S]+LAST_MODIFIED_DATE::TIMESTAMP_NTZ::DATE < r\.START_DATE_C/,
+      /role_terms AS \([\s\S]+NOT COALESCE\([\s\S]+END_DATE_C < r\.START_DATE_C[\s\S]+LAST_MODIFIED_DATE::TIMESTAMP_NTZ::DATE < r\.START_DATE_C[\s\S]+, FALSE\)/,
     )
     expect(query).toContain('QUALIFY COUNT(*) OVER (PARTITION BY eu.lf_username) = 1')
     expect(query).toMatch(/SPLIT_PART\(.+ct\.EMAIL.+\) NOT IN \(.*'billing'.*\)/)

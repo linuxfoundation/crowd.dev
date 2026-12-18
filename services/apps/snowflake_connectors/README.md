@@ -151,7 +151,8 @@ The `key-contacts` source reads one Salesforce row per key contact role and memb
 - A removed role still links the member to the company, without a title and without dates.
 - The company is found by its website. Alias domains are stored as unverified identities, because Salesforce copies
   alias lists between accounts and a verified alias would merge different companies. Only a company without a website
-  sends its alias domains as verified.
+  sends its alias domains as verified. An alias that is a free-mail domain, a placeholder or a site that hosts pages of
+  many companies is not sent.
 - A role gives no company when its account is a test account, is marked "do not use", has a generic name such as
   "Consultant", has markup in its name, or has a website that is a placeholder, a free-mail domain, a hosted site such
   as `acme.wordpress.com`, or a profile page such as `linkedin.com/company/acme`.
