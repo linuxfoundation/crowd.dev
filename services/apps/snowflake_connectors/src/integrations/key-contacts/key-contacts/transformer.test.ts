@@ -223,6 +223,8 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a test account', { ACCOUNT_NAME: 'Test RV10 Org' }],
     ['a retired account', { ACCOUNT_NAME: 'Acme DO NOT USE' }],
     ['a placeholder website', { ORG_WEBSITE: 'joinNow_acme.io' }],
+    ['a placeholder website with a query string', { ORG_WEBSITE: 'https://test.org?utm=acme' }],
+    ['a reserved example domain', { ORG_WEBSITE: 'https://www.example.org/' }],
     ['a generic account name', { ACCOUNT_NAME: 'Consultant' }],
     ['markup in the account name', { ACCOUNT_NAME: '<img src=x>' }],
     ['a free-mail website', { ORG_WEBSITE: 'https://www.gmail.com/' }],

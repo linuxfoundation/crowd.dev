@@ -51,7 +51,7 @@ const SHARED_SITE_HOSTS = [
   'youtube.com',
 ]
 const PLACEHOLDER_WEBSITE_RE =
-  /^(joinnow_.*|none\.io|na\.com|domain\.com|test\.org|abcdef\.com|examle\.com|.*example\.com)$/i
+  /^(joinnow_.*|none\.io|na\.com|domain\.com|test\.org|abcdef\.com|examle\.com|.*example\.(com|org|net))$/i
 
 function toDate(raw: unknown): Date | null {
   const date =
@@ -214,7 +214,11 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     if (!host) {
       return true
     }
-    if (isDomainExcluded(host) || isDomainExcluded(registrableDomain(host) ?? host)) {
+    if (
+      PLACEHOLDER_WEBSITE_RE.test(host) ||
+      isDomainExcluded(host) ||
+      isDomainExcluded(registrableDomain(host) ?? host)
+    ) {
       return false
     }
     const sharedSite = SHARED_SITE_HOSTS.find((site) => host === site || host.endsWith(`.${site}`))
