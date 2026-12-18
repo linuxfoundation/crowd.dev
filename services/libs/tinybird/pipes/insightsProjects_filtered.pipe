@@ -68,7 +68,9 @@ SQL >
                     )
                 }}
                 || '%'
-                OR insights_projects_populated_ds.slug ilike '%' || {{ String(search) }} || '%'
+                -- Slugs use hyphens where names use spaces.
+                OR insights_projects_populated_ds.slug
+                ilike '%' || replaceAll({{ String(search) }}, ' ', '-') || '%'
             )
         {% end %}
         {% if defined(collectionSlug) %}

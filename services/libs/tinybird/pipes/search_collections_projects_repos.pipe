@@ -5,7 +5,7 @@ DESCRIPTION >
     - Reads `foundation_named_projects_list` for the `excludeFoundationProjects` filter.
     - Filters out inactive projects (with 0 organizations and 0 contributors) to ensure relevant search results.
     - Filters out organizations with no code contributions (via `organizations_filtered`) so search never links to an empty org dashboard.
-    - Orders results by relevance: collections by project count; projects by match quality (exact name or slug, then name prefix, then any other match), then contributor count; repositories alphabetically; organizations by contribution count.
+    - Orders results by relevance: collections by project count; projects by match quality (exact name or slug, with spaces read as hyphens for the slug, then name prefix, then any other match), then contributor count; repositories alphabetically; organizations by contribution count.
     - Primary use case: powering global search functionality and autocomplete dropdowns across the platform.
     - Parameters:
     - `search`: Required string for searching across all entity types (inherited by filtered pipes)
@@ -49,7 +49,8 @@ SQL >
     order by
         multiIf(
             lowerUTF8(insightsProjects_filtered.name) = lowerUTF8({{ String(search, '') }})
-            or lowerUTF8(insightsProjects_filtered.slug) = lowerUTF8({{ String(search, '') }}),
+            or lowerUTF8(insightsProjects_filtered.slug)
+            = lowerUTF8(replaceAll({{ String(search, '') }}, ' ', '-')),
             0,
             startsWith(lowerUTF8(insightsProjects_filtered.name), lowerUTF8({{ String(search, '') }})),
             1,
