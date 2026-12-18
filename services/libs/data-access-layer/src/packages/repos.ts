@@ -44,7 +44,7 @@ export async function getOrCreateRepoByUrl(
 // The writers below lock a package_repos row through the write itself, then take more
 // locks in the ordered rescore; serializing per package first is what stops two writers
 // on the same package from deadlocking.
-async function lockPackage(qx: QueryExecutor, packageId: string): Promise<void> {
+export async function lockPackage(qx: QueryExecutor, packageId: string): Promise<void> {
   await qx.result(
     `SELECT pg_advisory_xact_lock(hashtextextended('package_repos:' || $(packageId)::text, 0))`,
     { packageId },
