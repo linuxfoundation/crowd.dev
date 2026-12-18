@@ -18,7 +18,7 @@ describe('buildSourceQuery', () => {
       /role_terms AS \([\s\S]+DENSE_RANK\(\) OVER \([\s\S]+ORDER BY r\.START_DATE_C\s+\) > 1 AS is_renewal[\s\S]+NOT COALESCE\([\s\S]+END_DATE_C < r\.START_DATE_C[\s\S]+LAST_MODIFIED_DATE::TIMESTAMP_NTZ::DATE < r\.START_DATE_C[\s\S]+, FALSE\)/,
     )
     expect(query).toMatch(
-      /HAVING COUNT\(DISTINCT LOWER\(TRIM\(REGEXP_REPLACE\(TRANSLATE\(LF_USERNAME,[\s\S]+QUALIFY COUNT\(\*\) OVER \(PARTITION BY LOWER\(TRIM\(REGEXP_REPLACE\(TRANSLATE\(eu\.lf_username,/,
+      /lf_accounts AS \(\s+SELECT\s+LOWER\(u\.EMAIL\) AS email,\s+LOWER\(TRIM\(REGEXP_REPLACE\(TRANSLATE\(u\.LF_USERNAME,[\s\S]+QUALIFY COUNT\(\*\) OVER \(PARTITION BY email\) = 1\s+AND COUNT\(\*\) OVER \(PARTITION BY account\) = 1/,
     )
     expect(query).toMatch(/SPLIT_PART\(.+ct\.EMAIL.+\) NOT IN \(.*'billing'.*\)/)
     expect(query).toMatch(/NOT REGEXP_LIKE\(.+ct\.NAME.+accounts.+\)/)

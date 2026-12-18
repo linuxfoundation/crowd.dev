@@ -24,22 +24,26 @@ const ORG_ACCOUNTS = `
 
 // An LF account that several key contacts share would merge them into one member
 const LF_USERNAMES = `
-  email_usernames AS (
-    SELECT LOWER(EMAIL) AS email, MAX(LF_USERNAME) AS lf_username
-    FROM ANALYTICS.SILVER_DIM.USERS
-    WHERE EMAIL IS NOT NULL AND LF_USERNAME IS NOT NULL
-    GROUP BY LOWER(EMAIL)
-    HAVING COUNT(DISTINCT ${normalizedSql('LF_USERNAME')}) = 1
+  lf_accounts AS (
+    SELECT
+      LOWER(u.EMAIL) AS email,
+      ${normalizedSql('u.LF_USERNAME')} AS account,
+      MAX(u.LF_USERNAME) AS lf_username
+    FROM ANALYTICS.SILVER_DIM.USERS u
+    WHERE u.EMAIL IS NOT NULL
+      AND u.LF_USERNAME IS NOT NULL
+      AND LOWER(u.EMAIL) IN (
+        SELECT LOWER(c.EMAIL)
+        FROM FIVETRAN_INGEST.SALESFORCE.CONTACT c
+        JOIN FIVETRAN_INGEST.SALESFORCE.PROJECT_ROLE_C r ON r.CONTACT_C = c.ID
+      )
+    GROUP BY 1, 2
   ),
   lf_usernames AS (
-    SELECT eu.email, eu.lf_username
-    FROM email_usernames eu
-    WHERE eu.email IN (
-      SELECT LOWER(c.EMAIL)
-      FROM FIVETRAN_INGEST.SALESFORCE.CONTACT c
-      JOIN FIVETRAN_INGEST.SALESFORCE.PROJECT_ROLE_C r ON r.CONTACT_C = c.ID
-    )
-    QUALIFY COUNT(*) OVER (PARTITION BY ${normalizedSql('eu.lf_username')}) = 1
+    SELECT email, lf_username
+    FROM lf_accounts
+    QUALIFY COUNT(*) OVER (PARTITION BY email) = 1
+      AND COUNT(*) OVER (PARTITION BY account) = 1
   )`
 
 const deletedRole = (alias: string): string =>
