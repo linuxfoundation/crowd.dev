@@ -60,9 +60,9 @@ const ROLE_TERMS = `
   role_terms AS (
     SELECT
       r.ID,
-      ROW_NUMBER() OVER (
+      DENSE_RANK() OVER (
         PARTITION BY r.CONTACT_C, r.ACCOUNT_C, r.PROJECT_C, r.ROLE_C
-        ORDER BY r.START_DATE_C, r.ID
+        ORDER BY r.START_DATE_C
       ) > 1 AS is_renewal
     FROM FIVETRAN_INGEST.SALESFORCE.PROJECT_ROLE_C r
     WHERE r.START_DATE_C IS NOT NULL
