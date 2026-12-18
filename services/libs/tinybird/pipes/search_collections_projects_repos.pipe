@@ -67,7 +67,11 @@ SQL >
             }}
     {% else %}
         limit
-            {{ Integer(limit, 10, description="Limit number of records for each type", required=False) }}
+            {{
+                Integer(
+                    limit, 10, description="Limit number of records for each type", required=False
+                )
+            }}
     {% end %}
     union all
     select
