@@ -157,7 +157,8 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a shared mailbox email', { EMAIL: 'Accounts.Payable@acme.io' }],
     ['a department as contact name', { CONTACT_NAME: 'Accounts Payable Team @ Acme' }],
     ['a placeholder contact name', { CONTACT_NAME: '[Unknown] [Unknown]' }],
-    ['a department name split by a tab', { CONTACT_NAME: 'Billing\tDepartment ' }],
+    ['a department name split by odd whitespace', { CONTACT_NAME: 'Billing\t Department\u00a0' }],
+    ['a shared mailbox email padded with whitespace', { EMAIL: '\t\u00a0billing@acme.io ' }],
     ['a missing role id', { ID: null }],
     ['a missing created date', { CREATED_DATE: null }],
     ['a missing project slug', { PROJECT_SLUG: null }],
@@ -197,7 +198,6 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a function word in a person name', { CONTACT_NAME: 'Jane Sales' }],
     ['a name that only looks like function words joined', { CONTACT_NAME: 'Nana Arna' }],
     ['a mailbox word inside the email', { EMAIL: 'jane.billing@acme.io' }],
-    ['a department name the query does not match', { CONTACT_NAME: 'Billing\u00a0Team' }],
   ])('keeps a contact with %s', (_name, overrides) => {
     expect(transform(overrides)).toHaveLength(1)
   })
