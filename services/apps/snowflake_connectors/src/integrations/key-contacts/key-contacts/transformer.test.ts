@@ -233,6 +233,10 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a page on a bare hosting site', { ORG_WEBSITE: 'wordpress.com/acme' }],
     ['only a free-mail alias', { ORG_WEBSITE: null, ORG_DOMAIN_ALIASES: 'gmail.com' }],
     [
+      'only aliases without a hostname',
+      { ORG_WEBSITE: 'Acme Corp', ORG_DOMAIN_ALIASES: 'tbd, acme.com; acme.io' },
+    ],
+    [
       'a profile page on a site that a word of the account name matches',
       { ACCOUNT_NAME: 'Studio X', ORG_WEBSITE: 'https://x.com/studiox' },
     ],

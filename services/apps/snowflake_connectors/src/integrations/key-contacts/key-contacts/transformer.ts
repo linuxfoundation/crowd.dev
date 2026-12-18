@@ -305,7 +305,11 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     if (domainAliases) {
       for (const alias of domainAliases.split(',')) {
         const trimmed = alias.trim()
-        if (trimmed && this.isCompanyWebsite(trimmed, accountName)) {
+        if (
+          trimmed &&
+          normalizeHostname(trimmed, false) &&
+          this.isCompanyWebsite(trimmed, accountName)
+        ) {
           identities.push({
             platform: PlatformType.KEY_CONTACTS,
             value: trimmed,
