@@ -1,6 +1,6 @@
 NODE ossPackages_enriched_packages
 SQL >
-    SELECT * FROM ossPackages FINAL
+    SELECT * EXCEPT (republishedBy, republishedFromPurl) FROM ossPackages FINAL
 
 NODE ossPackages_enriched_repos
 SQL >

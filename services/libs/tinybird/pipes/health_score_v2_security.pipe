@@ -130,7 +130,7 @@ SQL >
                             + coalesce(rd.branchProtectionRequiresStatusChecks, 0)
                             + if(coalesce(rd.branchProtectionAllowsForcePush, 1) = 0, 1, 0)
                         ) AS securityPracticesScore,
-                        (rd.urlKey != '') AS securityPracticesAvailable,
+                        (rd.repoUrl != '') AS securityPracticesAvailable,
                         rd.securityPolicyEnabled AS securityPolicyEnabled,
                         rd.branchProtectionEnabled AS branchProtectionEnabled,
                         rd.branchProtectionRequiredReviews AS branchProtectionRequiredReviews,
@@ -156,30 +156,46 @@ SQL >
                     LEFT JOIN
                         (
                             SELECT
-                                if(
-                                    lower(domain(url)) IN ('github.com', 'gitlab.com'), lower(url), url
-                                ) AS urlKey,
-                                argMax(scorecardScore, updatedAt) AS scorecardScore,
-                                argMax(scorecardLastRunAt, updatedAt) AS scorecardLastRunAt,
-                                argMax(securityPolicyEnabled, updatedAt) AS securityPolicyEnabled,
-                                argMax(branchProtectionEnabled, updatedAt) AS branchProtectionEnabled,
+                                m.cdpRepoUrl AS repoUrl,
                                 argMax(
-                                    branchProtectionRequiredReviews, updatedAt
-                                ) AS branchProtectionRequiredReviews,
-                                argMax(
-                                    branchProtectionRequiresStatusChecks, updatedAt
-                                ) AS branchProtectionRequiresStatusChecks,
-                                argMax(
-                                    branchProtectionAllowsForcePush, updatedAt
-                                ) AS branchProtectionAllowsForcePush
-                            FROM repos
-                            GROUP BY urlKey
+                                    tuple(
+                                        rm.scorecardScore,
+                                        rm.scorecardLastRunAt,
+                                        rm.securityPolicyEnabled,
+                                        rm.branchProtectionEnabled,
+                                        rm.branchProtectionRequiredReviews,
+                                        rm.branchProtectionRequiresStatusChecks,
+                                        rm.branchProtectionAllowsForcePush
+                                    ),
+                                    (m.matchType = 'declared', rm.repoUpdatedAt)
+                                ) AS best,
+                                best .1 AS scorecardScore,
+                                best .2 AS scorecardLastRunAt,
+                                best .3 AS securityPolicyEnabled,
+                                best .4 AS branchProtectionEnabled,
+                                best .5 AS branchProtectionRequiredReviews,
+                                best .6 AS branchProtectionRequiresStatusChecks,
+                                best .7 AS branchProtectionAllowsForcePush
+                            FROM repositories_to_repos_ds m
+                            INNER JOIN
+                                (
+                                    SELECT
+                                        id,
+                                        scorecardScore,
+                                        scorecardLastRunAt,
+                                        securityPolicyEnabled,
+                                        branchProtectionEnabled,
+                                        branchProtectionRequiredReviews,
+                                        branchProtectionRequiresStatusChecks,
+                                        branchProtectionAllowsForcePush,
+                                        updatedAt AS repoUpdatedAt
+                                    FROM repos FINAL
+                                    WHERE id IN (SELECT repoId FROM repositories_to_repos_ds)
+                                ) rm
+                                ON rm.id = m.repoId
+                            GROUP BY repoUrl
                         ) AS rd
-                        ON rd.urlKey = if(
-                            lower(domain(allRepos.url)) IN ('github.com', 'gitlab.com'),
-                            lower(allRepos.url),
-                            allRepos.url
-                        )
+                        ON rd.repoUrl = allRepos.url
                     LEFT JOIN
                         (
                             SELECT
@@ -207,20 +223,16 @@ SQL >
                     LEFT JOIN
                         (
                             SELECT
-                                if(
-                                    lower(domain(r.url)) IN ('github.com', 'gitlab.com'),
-                                    lower(r.url),
-                                    r.url
-                                ) AS repoUrl,
+                                m.cdpRepoUrl AS repoUrl,
                                 count(DISTINCT pd.dependsOnId) AS vulnerableDeps
-                            FROM repos r
+                            FROM repositories_to_repos_ds m
                             INNER JOIN
                                 (
                                     SELECT packageId, repoId
                                     FROM packageRepos FINAL
                                     WHERE isNull (deletedAt)
                                 ) pr
-                                ON pr.repoId = r.id
+                                ON pr.repoId = m.repoId
                             INNER JOIN packageDependencies pd ON pd.packageId = pr.packageId
                             WHERE
                                 pd.dependsOnId IN (
@@ -231,39 +243,25 @@ SQL >
                                 )
                             GROUP BY repoUrl
                         ) AS dh
-                        ON dh.repoUrl = if(
-                            lower(domain(allRepos.url)) IN ('github.com', 'gitlab.com'),
-                            lower(allRepos.url),
-                            allRepos.url
-                        )
+                        ON dh.repoUrl = allRepos.url
                     LEFT JOIN
                         (
                             -- whether the repo has ANY published packages at all — determines
                             -- dependency-health
                             -- availability (0 vulnerable deps out of 0 tracked deps is unknown, not
                             -- "healthy")
-                            SELECT
-                                if(
-                                    lower(domain(r.url)) IN ('github.com', 'gitlab.com'),
-                                    lower(r.url),
-                                    r.url
-                                ) AS repoUrl,
-                                count() AS pkgCount
-                            FROM repos r
+                            SELECT m.cdpRepoUrl AS repoUrl, count() AS pkgCount
+                            FROM repositories_to_repos_ds m
                             INNER JOIN
                                 (
                                     SELECT packageId, repoId
                                     FROM packageRepos FINAL
                                     WHERE isNull (deletedAt)
                                 ) pr
-                                ON pr.repoId = r.id
+                                ON pr.repoId = m.repoId
                             GROUP BY repoUrl
                         ) AS pkgs
-                        ON pkgs.repoUrl = if(
-                            lower(domain(allRepos.url)) IN ('github.com', 'gitlab.com'),
-                            lower(allRepos.url),
-                            allRepos.url
-                        )
+                        ON pkgs.repoUrl = allRepos.url
                 )
         )
 

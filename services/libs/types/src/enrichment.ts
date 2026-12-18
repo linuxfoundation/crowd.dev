@@ -24,6 +24,7 @@ export interface IEnrichableMember {
   website: string
   identities: IMemberIdentity[]
   activityCount: number
+  isGovernanceContact?: boolean
 }
 
 export interface IEnrichableMemberIdentityActivityAggregate {

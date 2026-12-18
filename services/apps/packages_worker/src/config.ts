@@ -1,5 +1,7 @@
 import { LlmModelType } from '@crowd/types'
 
+import { MAX_JOB_TIMEOUT_SEC, MAX_VERIFY_TIMEOUT_SEC } from './scarf-lfx/retryPolicy'
+
 function requireEnv(name: string): string {
   const val = process.env[name]
   if (!val) throw new Error(`Missing required environment variable: ${name}`)
@@ -12,6 +14,11 @@ function requireEnvInt(name: string): number {
 
 export function getPackagesTinybirdToken(): string {
   return requireEnv('CROWD_PACKAGES_TB_TOKEN')
+}
+
+// Needs DATASOURCES:CREATE: the Scarf LFX import replaces and deletes days of its datasources.
+export function getScarfTinybirdToken(): string {
+  return requireEnv('CROWD_SCARF_TB_TOKEN')
 }
 
 export function getPackagesDbConfig() {
@@ -160,4 +167,44 @@ export function getScorecardConfig() {
     concurrency: Math.max(1, parseInt(process.env.SCORECARD_API_CONCURRENCY ?? '20', 10)),
     fetchTimeoutMs: parseInt(process.env.SCORECARD_API_FETCH_TIMEOUT_MS ?? '15000', 10),
   }
+}
+
+export function getScarfLfxImportConfig() {
+  const config = {
+    s3: {
+      uri: requireEnv('CROWD_SCARF_S3_URI'),
+      region: requireEnv('CROWD_SCARF_S3_REGION'),
+      endpoint: process.env.CROWD_SCARF_S3_ENDPOINT || undefined,
+      accessKeyId: requireEnv('CROWD_SCARF_S3_ACCESS_KEY_ID'),
+      secretAccessKey: requireEnv('CROWD_SCARF_S3_SECRET_ACCESS_KEY'),
+      presignTtlSec: requireEnvInt('SCARF_LFX_PRESIGN_TTL_SEC'),
+    },
+    jobTimeoutSec: requireEnvInt('SCARF_LFX_JOB_TIMEOUT_SEC'),
+    verifyTimeoutSec: requireEnvInt('SCARF_LFX_VERIFY_TIMEOUT_SEC'),
+  }
+  for (const [name, value] of [
+    ['SCARF_LFX_PRESIGN_TTL_SEC', config.s3.presignTtlSec],
+    ['SCARF_LFX_JOB_TIMEOUT_SEC', config.jobTimeoutSec],
+    ['SCARF_LFX_VERIFY_TIMEOUT_SEC', config.verifyTimeoutSec],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new Error(`${name} must be a positive number of seconds`)
+    }
+  }
+  if (config.jobTimeoutSec > MAX_JOB_TIMEOUT_SEC) {
+    throw new Error(
+      `SCARF_LFX_JOB_TIMEOUT_SEC must be at most ${MAX_JOB_TIMEOUT_SEC} ` +
+        'so the import activity does not time out first',
+    )
+  }
+  if (config.verifyTimeoutSec > MAX_VERIFY_TIMEOUT_SEC) {
+    throw new Error(
+      `SCARF_LFX_VERIFY_TIMEOUT_SEC must be at most ${MAX_VERIFY_TIMEOUT_SEC} ` +
+        'so the finish activity does not time out first',
+    )
+  }
+  if (config.s3.presignTtlSec <= config.jobTimeoutSec) {
+    throw new Error('SCARF_LFX_PRESIGN_TTL_SEC must be longer than SCARF_LFX_JOB_TIMEOUT_SEC')
+  }
+  return config
 }

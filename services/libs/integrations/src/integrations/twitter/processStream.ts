@@ -97,7 +97,7 @@ const processReachStream: ProcessStreamHandler = async (ctx) => {
     // this is the initial stream, we need to get all the usernames
     const perPage = 100
 
-    ctx.log.info('Getting all usernames for reach update', { int: ctx.integration })
+    ctx.log.info({ integrationId: ctx.integration.id }, 'Getting all usernames for reach update')
 
     await processPaginated(
       async (page) => {

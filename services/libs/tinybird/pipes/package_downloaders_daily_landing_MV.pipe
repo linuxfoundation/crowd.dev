@@ -1,0 +1,23 @@
+DESCRIPTION >
+    Keys the rows of `package_downloaders_daily_import` by ecosystem and purl into `package_downloaders_daily_landing`.
+
+NODE package_downloaders_daily_landing_MV_rows
+SQL >
+    WITH if(lfxPurl != '', lfxPurl, concat('pkg:docker/', lfxRepoDocker)) AS packagePurl
+    SELECT
+        toLowCardinality(
+            transform(
+                extract(packagePurl, '^pkg:([^/]+)/') AS purlType,
+                ['golang', 'gem', 'composer'],
+                ['go', 'rubygems', 'packagist'],
+                purlType
+            )
+        ) AS ecosystem,
+        packagePurl AS purl,
+        date,
+        downloaderKey,
+        importedAt
+    FROM package_downloaders_daily_import
+
+TYPE MATERIALIZED
+DATASOURCE package_downloaders_daily_landing

@@ -43,6 +43,49 @@ export type Counter = {
   count: number
 }
 
+export type TinybirdJobStatus =
+  | 'waiting'
+  | 'working'
+  | 'done'
+  | 'error'
+  | 'cancelling'
+  | 'cancelled'
+
+export type TinybirdJob = {
+  id: string
+  job_id?: string
+  kind?: string
+  status: TinybirdJobStatus
+  error?: string
+  errors?: string[]
+  quarantine_rows?: number
+  invalid_lines?: number
+  statistics?: { row_count?: number; bytes?: number }
+  datasource?: { id: string; name: string }
+}
+
+// GET /v0/jobs returns at most this many jobs and has no datasource filter.
+export const TINYBIRD_JOB_LIST_LIMIT = 100
+
+export class TinybirdJobError extends Error {
+  constructor(
+    message: string,
+    readonly job: TinybirdJob,
+  ) {
+    super(message)
+    this.name = 'TinybirdJobError'
+  }
+}
+
+export type TinybirdJobResponse = {
+  id: string
+  job_id: string
+  job_url: string
+  import_id?: string
+  status: TinybirdJobStatus
+  job?: TinybirdJob
+}
+
 export class TinybirdClient {
   private host: string
   private token: string
@@ -53,9 +96,12 @@ export class TinybirdClient {
     keepAlive: false, // Disable keep-alive to avoid stale socket reuse
   })
 
-  constructor(token?: string) {
+  private timeoutMs?: number
+
+  constructor(token?: string, options: { timeoutMs?: number } = {}) {
     this.host = process.env.CROWD_TINYBIRD_BASE_URL ?? 'https://api.tinybird.co'
     this.token = token ?? process.env.CROWD_TINYBIRD_ACTIVITIES_TOKEN ?? ''
+    this.timeoutMs = options.timeoutMs
   }
 
   /**
@@ -84,25 +130,75 @@ export class TinybirdClient {
   }
 
   /**
+   * Get a job, or null when Tinybird does not know it
+   * @param jobId - The job ID to look up
+   */
+  async getJob(jobId: string): Promise<TinybirdJob | null> {
+    try {
+      const result = await this.withRetry(async () =>
+        axios.get<TinybirdJob>(`${this.host}/v0/jobs/${encodeURIComponent(jobId)}`, {
+          headers: this.getHeaders(),
+          httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
+        }),
+      )
+      return result.data
+    } catch (error) {
+      if (error?.response?.status === 404) return null
+      throw error
+    }
+  }
+
+  /**
+   * List the jobs of the last 48 hours, at most TINYBIRD_JOB_LIST_LIMIT, see:
+   * https://www.tinybird.co/docs/api-reference/jobs-api
+   * @param filters - Only jobs with this status, created after this time
+   */
+  async listJobs(filters: {
+    status?: TinybirdJobStatus
+    createdAfter?: Date
+  }): Promise<TinybirdJob[]> {
+    const query = new URLSearchParams()
+    if (filters.status) query.set('status', filters.status)
+    if (filters.createdAfter) query.set('created_after', filters.createdAfter.toISOString())
+    const result = await this.withRetry(async () =>
+      axios.get<{ jobs: TinybirdJob[] }>(`${this.host}/v0/jobs?${query}`, {
+        headers: this.getHeaders(),
+        httpsAgent: TinybirdClient.httpsAgent,
+        timeout: this.timeoutMs,
+      }),
+    )
+    return result.data.jobs ?? []
+  }
+
+  /**
    * Wait for a specific job to complete
    * @param jobId - The job ID to wait for
    * @param pollInterval - How often to check job status in ms (default: 5000)
    * @param maxWaitTime - Maximum time to wait in ms (default: 300000 = 5 minutes)
+   * @param shouldStop - Stops waiting with an error once it returns true (default: never)
+   * @returns The finished job
    */
-  private async waitForJobCompletion(
+  async waitForJobCompletion(
     jobId: string,
     pollInterval = 5000,
     maxWaitTime = 300000,
-  ): Promise<void> {
+    shouldStop: () => boolean = () => false,
+  ): Promise<TinybirdJob> {
     const startTime = Date.now()
 
     log.info(`Waiting for job ${jobId} to complete...`)
 
     while (Date.now() - startTime < maxWaitTime) {
+      if (shouldStop()) {
+        throw new Error(`Stopped waiting for job ${jobId}`)
+      }
+
       try {
-        const response = await axios.get(`${this.host}/v0/jobs/${jobId}`, {
+        const response = await axios.get<TinybirdJob>(`${this.host}/v0/jobs/${jobId}`, {
           headers: this.getHeaders(),
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         })
 
         const status = response.data.status
@@ -110,18 +206,20 @@ export class TinybirdClient {
 
         if (status === 'done') {
           log.info(`Job ${jobId} completed successfully`)
-          return
+          return jobData
         } else if (status === 'error') {
-          const errorMsg = jobData.error || 'Unknown error'
+          const errorMsg = jobData.error || jobData.errors?.join('; ') || 'Unknown error'
           log.error(`Job ${jobId} failed with error: ${errorMsg}`)
-          throw new Error(`Tinybird job ${jobId} failed: ${errorMsg}`)
+          throw new TinybirdJobError(`Tinybird job ${jobId} failed: ${errorMsg}`, jobData)
+        } else if (status === 'cancelled') {
+          log.error(`Job ${jobId} was cancelled`)
+          throw new TinybirdJobError(`Tinybird job ${jobId} was cancelled`, jobData)
         }
 
         log.info(`Job ${jobId} status: ${status}. Waiting ${pollInterval}ms...`)
         await this.sleep(pollInterval)
       } catch (error) {
-        // If it's our thrown error about job failure, re-throw it
-        if (error.message?.includes('Tinybird job')) {
+        if (error instanceof TinybirdJobError) {
           throw error
         }
         log.warn(`Failed to check job ${jobId} status: ${error.message}`)
@@ -250,6 +348,7 @@ export class TinybirdClient {
         axios.get<T>(url, {
           headers: this.getHeaders(),
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         }),
       withRetry,
     )
@@ -321,6 +420,7 @@ export class TinybirdClient {
           headers: this.getHeaders('application/json'),
           responseType: 'json',
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         }),
       withRetry,
     )
@@ -332,7 +432,11 @@ export class TinybirdClient {
     const result = await this.withRetry(async () =>
       axios.get<{ datasources: { name: string; columns?: { name: string }[] }[] }>(
         `${this.host}/v0/datasources`,
-        { headers: this.getHeaders(), httpsAgent: TinybirdClient.httpsAgent },
+        {
+          headers: this.getHeaders(),
+          httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
+        },
       ),
     )
 
@@ -381,6 +485,7 @@ export class TinybirdClient {
           headers: this.getHeaders('application/x-www-form-urlencoded'),
           responseType: 'json',
           httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
         }),
       withRetry,
     )
@@ -393,5 +498,43 @@ export class TinybirdClient {
     }
 
     return jobData
+  }
+
+  /**
+   * mode=replace without a replace condition replaces the whole datasource. See:
+   * https://www.tinybird.co/docs/classic/get-data-in/data-operations/replace-and-delete-data
+   */
+  async importDatasourceFromUrl(
+    datasourceName: string,
+    fileUrl: string,
+    options: {
+      mode: 'append' | 'replace'
+      format?: 'csv' | 'ndjson' | 'parquet'
+      replaceCondition?: string
+    },
+    withRetry = true,
+  ): Promise<TinybirdJobResponse> {
+    const query = new URLSearchParams({ mode: options.mode, name: datasourceName })
+    if (options.format) {
+      query.set('format', options.format)
+    }
+
+    const form = new URLSearchParams({ url: fileUrl })
+    if (options.replaceCondition) {
+      form.set('replace_condition', options.replaceCondition)
+    }
+
+    const result = await this.withRetry(
+      async () =>
+        axios.post<TinybirdJobResponse>(`${this.host}/v0/datasources?${query}`, form.toString(), {
+          headers: this.getHeaders('application/x-www-form-urlencoded'),
+          responseType: 'json',
+          httpsAgent: TinybirdClient.httpsAgent,
+          timeout: this.timeoutMs,
+        }),
+      withRetry,
+    )
+
+    return result.data
   }
 }

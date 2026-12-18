@@ -19,6 +19,7 @@ from crowdgit.database.crud import save_service_execution
 from crowdgit.enums import ErrorCode, ExecutionStatus, OperationType
 from crowdgit.errors import (
     CommandExecutionError,
+    CommandTimeoutError,
     CrowdGitError,
     NetworkError,
     RateLimitError,
@@ -35,6 +36,7 @@ from crowdgit.services.utils import (
     validate_remote_url,
 )
 from crowdgit.settings import (
+    GIT_TRANSFER_TIMEOUT_SEC,
     STUCK_ONBOARDING_REPO_TIMEOUT_HOURS,
     STUCK_RECURRENT_REPO_TIMEOUT_HOURS,
 )
@@ -197,12 +199,20 @@ class CloneService(BaseService):
         self.logger.info("Initializing minimal clone")
         base_cmd = ["git", "clone", "--depth=1", "--no-tags", "--single-branch"]
         try:
-            await run_shell_command([*base_cmd, "--", f"{remote}.git", "."], cwd=path)
+            await run_shell_command(
+                [*base_cmd, "--", f"{remote}.git", "."],
+                cwd=path,
+                timeout=GIT_TRANSFER_TIMEOUT_SEC,
+            )
+        except CommandTimeoutError:
+            raise
         except Exception:
             self.logger.warning(
                 f"Clone with .git suffix failed, falling back to bare URL: {remote}"
             )
-            await run_shell_command([*base_cmd, "--", remote, "."], cwd=path)
+            await run_shell_command(
+                [*base_cmd, "--", remote, "."], cwd=path, timeout=GIT_TRANSFER_TIMEOUT_SEC
+            )
         self.logger.info("Minimal clone initialized successfully")
 
     async def _get_repo_size_mb(self, repo_path: str) -> float:
@@ -272,13 +282,18 @@ class CloneService(BaseService):
                     fetch_refspec(default_branch),
                 ],
                 cwd=repo_path,
+                timeout=GIT_TRANSFER_TIMEOUT_SEC,
             )
         except RemoteServerError:
             if self._is_gerrit_remote(remote):
                 self.logger.warning(
                     "Gerrit server error on --deepen, falling back to unshallow fetch"
                 )
-                await run_shell_command(["git", "fetch", "--unshallow"], cwd=repo_path)
+                await run_shell_command(
+                    ["git", "fetch", "--unshallow"],
+                    cwd=repo_path,
+                    timeout=GIT_TRANSFER_TIMEOUT_SEC,
+                )
             else:
                 raise
         # Optimize repository storage using git garbage collection
@@ -396,12 +411,20 @@ class CloneService(BaseService):
         self.logger.info(f"Performing full clone for repo {remote}...")
         base_cmd = ["git", "clone", "--no-tags", "--single-branch"]
         try:
-            await run_shell_command([*base_cmd, "--", f"{remote}.git", "."], cwd=repo_path)
+            await run_shell_command(
+                [*base_cmd, "--", f"{remote}.git", "."],
+                cwd=repo_path,
+                timeout=GIT_TRANSFER_TIMEOUT_SEC,
+            )
+        except CommandTimeoutError:
+            raise
         except Exception:
             self.logger.warning(
                 f"Clone with .git suffix failed, falling back to bare URL: {remote}"
             )
-            await run_shell_command([*base_cmd, "--", remote, "."], cwd=repo_path)
+            await run_shell_command(
+                [*base_cmd, "--", remote, "."], cwd=repo_path, timeout=GIT_TRANSFER_TIMEOUT_SEC
+            )
         self.logger.info(f"Successfully completed full clone of repository: {remote}")
 
     async def has_default_branch_changed(self, remote: str, saved_branch: str | None) -> bool:
