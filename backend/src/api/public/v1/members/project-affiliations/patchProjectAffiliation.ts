@@ -138,6 +138,7 @@ export async function patchProjectAffiliation(req: Request, res: Response): Prom
     projectSlug: segment.slug,
     projectName: segment.name,
     projectLogo: segment.projectLogo ?? null,
+    projectGroupSlug: segment.grandparentSlug,
     contributionCount: Number(segment.activityCount),
     roles,
     affiliations: updatedAffiliations.map(mapSegmentAffiliation),

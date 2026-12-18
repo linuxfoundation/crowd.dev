@@ -1422,6 +1422,7 @@ components:
         - projectSlug
         - projectName
         - projectLogo
+        - projectGroupSlug
         - contributionCount
         - roles
         - affiliations
@@ -1438,6 +1439,9 @@ components:
           type:
             - string
             - "null"
+        projectGroupSlug:
+          type: string
+          description: Slug of the project group (foundation) the project belongs to.
         contributionCount:
           type: integer
           description: Total number of contributions in this project.
