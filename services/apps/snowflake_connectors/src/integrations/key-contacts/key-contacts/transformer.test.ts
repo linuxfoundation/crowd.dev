@@ -96,9 +96,17 @@ describe('KeyContactsKeyContactsTransformer', () => {
         source: 'key-contacts',
         title: 'Chief Technology Officer',
         identities: [
-          expect.objectContaining({ value: 'acme.io', type: 'primary-domain' }),
-          expect.objectContaining({ value: 'acme.com', type: 'alternative-domain' }),
-          expect.objectContaining({ value: 'acme.dev', type: 'alternative-domain' }),
+          expect.objectContaining({ value: 'acme.io', type: 'primary-domain', verified: true }),
+          expect.objectContaining({
+            value: 'acme.com',
+            type: 'alternative-domain',
+            verified: false,
+          }),
+          expect.objectContaining({
+            value: 'acme.dev',
+            type: 'alternative-domain',
+            verified: false,
+          }),
         ],
       },
     ])
@@ -157,6 +165,10 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a shared mailbox email', { EMAIL: 'Accounts.Payable@acme.io' }],
     ['a department as contact name', { CONTACT_NAME: 'Accounts Payable Team @ Acme' }],
     ['a placeholder contact name', { CONTACT_NAME: '[Unknown] [Unknown]' }],
+    ['a mailbox word beside other words in the name', { CONTACT_NAME: 'Acme Billing (EMEA)' }],
+    ['a test email domain', { EMAIL: 'jane.doe@teststage.com' }],
+    ['a reserved email domain', { EMAIL: 'jane.doe@student.invalid' }],
+    ['a tagged Linux Foundation test address', { EMAIL: 'jane.doe+rv10@linuxfoundation.org' }],
     ['a department name split by odd whitespace', { CONTACT_NAME: 'Billing\t Department\u00a0' }],
     ['a shared mailbox email padded with whitespace', { EMAIL: '\t\u00a0billing@acme.io ' }],
     ['a missing role id', { ID: null }],
@@ -180,12 +192,10 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a title without letters', { CONTACT_TITLE: '12345' }],
     ['a salutation as title', { CONTACT_TITLE: 'Mr.' }],
     ['a placeholder title', { CONTACT_TITLE: 'TBD' }],
-    ['a role name as title', { CONTACT_TITLE: 'Billing Contact' }],
+    ['a role name as title', { CONTACT_TITLE: 'LF Membership Billing Contact 2' }],
     ['a title that repeats the contact name', { CONTACT_TITLE: 'jane doe' }],
     ['a title that repeats the company', { CONTACT_TITLE: 'ACME' }],
     ['an email as title', { CONTACT_TITLE: 'jane.doe@acme.io' }],
-    ['a contact of another company', { CONTACT_IN_ROLE_ACCOUNT: false }],
-    ['a contact without a company', { CONTACT_IN_ROLE_ACCOUNT: null }],
   ])('keeps the organization but sets no title for %s', (_name, overrides) => {
     const [{ activity }] = transform(overrides)
 
@@ -195,9 +205,26 @@ describe('KeyContactsKeyContactsTransformer', () => {
   })
 
   it.each([
+    ['a contact of another company', { CONTACT_IN_ROLE_ACCOUNT: false }],
+    ['a contact without a company', { CONTACT_IN_ROLE_ACCOUNT: null }],
+    ['a contact marked as no longer employed', { CONTACT_TITLE: 'NLE as Director' }],
+    ['a test account', { ACCOUNT_NAME: 'Test RV10 Org' }],
+    ['a retired account', { ACCOUNT_NAME: 'Acme DO NOT USE' }],
+    ['a placeholder website', { ORG_WEBSITE: 'joinNow_acme.io' }],
+  ])('emits the activity without an organization for %s', (_name, overrides) => {
+    const result = transform(overrides)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].activity.member.organizations).toBeUndefined()
+  })
+
+  it.each([
     ['a function word in a person name', { CONTACT_NAME: 'Jane Sales' }],
     ['a name that only looks like function words joined', { CONTACT_NAME: 'Nana Arna' }],
     ['a mailbox word inside the email', { EMAIL: 'jane.billing@acme.io' }],
+    ['a mailbox word inside a longer name word', { CONTACT_NAME: 'Jane Billingsley' }],
+    ['a tagged address on another domain', { EMAIL: 'jane.doe+lf@acme.io' }],
+    ['a company whose name starts with test', { ACCOUNT_NAME: 'Testlab' }],
   ])('keeps a contact with %s', (_name, overrides) => {
     expect(transform(overrides)).toHaveLength(1)
   })
@@ -227,7 +254,13 @@ describe('KeyContactsKeyContactsTransformer', () => {
     expect(activity.member.organizations).toEqual([
       expect.objectContaining({
         displayName: 'Acme',
-        identities: [expect.objectContaining({ value: 'acme.com', type: 'alternative-domain' })],
+        identities: [
+          expect.objectContaining({
+            value: 'acme.com',
+            type: 'alternative-domain',
+            verified: true,
+          }),
+        ],
       }),
     ])
     expect(individual.member.organizations).toBeUndefined()

@@ -139,10 +139,19 @@ The `key-contacts` source reads one Salesforce row per key contact role and memb
 - The LF username is set only when exactly one LF account has the contact email.
 - The contact name loses a company suffix such as `Jane Doe @ Acme`. The contact title is not stored when it is a
   salutation, a placeholder, a role name, an email address, or a copy of the contact or company name.
-- A company without a website is kept when it has alias domains.
-- A role is not exported when its contact is a shared mailbox such as `ap@` or "Accounts Payable", a test record, or
-  has a placeholder name. The lists are in `key-contacts/key-contacts/sharedContact.ts`. A role that was exported
-  before its contact became one of these keeps its activities and gets no removed activity.
+- The member is linked to the company of the role only when the Salesforce contact belongs to that company. Staff of
+  the Linux Foundation or of an agency who act as key contact for many members get the activities, but no work
+  experience at those companies. A contact whose title starts with `NLE` (no longer employed) gets no link either.
+- A removed role still links the member to the company, without a title and without dates.
+- The company is found by its website. Alias domains are stored as unverified identities, because Salesforce copies
+  alias lists between accounts and a verified alias would merge different companies. Only a company without a website
+  sends its alias domains as verified.
+- A test account, an account marked "do not use", or a placeholder website such as `example.com` gives no company.
+- A role is not exported when its contact is a shared mailbox such as `ap@`, "Accounts Payable" or "Acme Billing", a
+  test record, or has a placeholder name. The lists are in `key-contacts/key-contacts/sharedContact.ts`. A person who
+  uses a shared address such as `info@` as their contact email is not exported either. A role that was exported before
+  its contact became one of these keeps its activities and gets no removed activity.
+- Every membership term is its own role row, so a yearly renewal gives a new added activity for the same person.
 - The activity is keyed by the role. If the contact of a role row is replaced, the activities move to the new contact.
 - A later change of the LF account or of the company website alone does not select a role again.
 

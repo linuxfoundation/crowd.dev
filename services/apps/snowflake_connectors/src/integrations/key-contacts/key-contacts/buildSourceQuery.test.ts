@@ -14,6 +14,8 @@ describe('buildSourceQuery', () => {
     expect(query).not.toContain('new_cdp_segments')
     expect(query).toMatch(/SPLIT_PART\(.+ct\.EMAIL.+\) NOT IN \(.*'billing'.*\)/)
     expect(query).toMatch(/NOT REGEXP_LIKE\(.+ct\.NAME.+accounts.+\)/)
+    expect(query).toMatch(/SPLIT_PART\(.+ct\.EMAIL.+, 2\) NOT IN \(.*'teststage\.com'.*\)/)
+    expect(query).toMatch(/NOT REGEXP_LIKE\(.+ct\.NAME.+\(\.\*\[\^a-z\]\)\?\(.*payable.*\)/)
   })
 
   it('selects a role again when the role or contact is synced, its term ends, or its segment is new', () => {

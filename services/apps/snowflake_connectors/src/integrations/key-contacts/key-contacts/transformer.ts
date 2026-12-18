@@ -26,8 +26,11 @@ const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
 const NAME_COMPANY_SUFFIX_RE = /\s+@.*$/
 const PLACEHOLDER_TITLE_RE =
   /^(mr|mrs|ms|miss|mme|mx|sir|dr|prof|herr|frau|sr|sra|tbd|tba|non|none|n\/a|na|nil|null|unknown|test|other|yes|ok|self|me|my|the|其他|未知|a+|x+)\.?$/i
-const ROLE_AS_TITLE_RE =
-  /^(billing|technical|marketing|pr|legal|po|voting|representative\/voting|event sponsorship|primary|main|key) contact$/i
+const ROLE_AS_TITLE_RE = /\bcontact(\s*\d+)?$/i
+const NO_LONGER_EMPLOYED_TITLE_RE = /^n\.?l\.?e\b/i
+const TEST_ACCOUNT_NAME_RE = /^(test|test account|test .* org|tester)$|\bdo not use\b/i
+const PLACEHOLDER_WEBSITE_RE =
+  /^(joinnow_.*|none\.io|na\.com|domain\.com|test\.org|abcdef\.com|examle\.com|.*example\.com)$/i
 
 function toDate(raw: unknown): Date | null {
   const date =
@@ -91,7 +94,9 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     const inactive = cleanIdentityValue(row.STATUS_C)?.toLowerCase() === INACTIVE_STATUS
     const removed = deleted || inactive
 
-    const holdsTitleAtRoleCompany = !removed && row.CONTACT_IN_ROLE_ACCOUNT === true
+    const worksAtRoleCompany =
+      row.CONTACT_IN_ROLE_ACCOUNT === true &&
+      !NO_LONGER_EMPLOYED_TITLE_RE.test(cleanIdentityValue(row.CONTACT_TITLE) ?? '')
 
     const member: IActivityData['member'] = {
       displayName,
@@ -101,10 +106,12 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
         platformUsername: null,
         lfUsername: cleanIdentityValue(row.LF_USERNAME),
       }),
-      organizations: this.withTitle(
-        this.buildOrganizations(row),
-        holdsTitleAtRoleCompany ? this.buildTitle(row, displayName) : null,
-      ),
+      organizations: worksAtRoleCompany
+        ? this.withTitle(
+            this.buildOrganizations(row),
+            removed ? null : this.buildTitle(row, displayName),
+          )
+        : undefined,
     }
 
     const attributes = {
@@ -221,11 +228,17 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     const website = cleanIdentityValue(row.ORG_WEBSITE)
     const domainAliases = cleanIdentityValue(row.ORG_DOMAIN_ALIASES)
 
-    if (!website && !domainAliases) {
+    const accountName = cleanIdentityValue(row.ACCOUNT_NAME)
+
+    if (
+      (!website && !domainAliases) ||
+      (accountName && TEST_ACCOUNT_NAME_RE.test(accountName)) ||
+      (website && PLACEHOLDER_WEBSITE_RE.test(website))
+    ) {
       return undefined
     }
 
-    const displayName = cleanIdentityValue(row.ACCOUNT_NAME) ?? website
+    const displayName = accountName ?? website
 
     if (this.isIndividualNoAccount(displayName)) {
       if (!website) {
@@ -266,7 +279,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
             platform: PlatformType.KEY_CONTACTS,
             value: trimmed,
             type: OrganizationIdentityType.ALTERNATIVE_DOMAIN,
-            verified: true,
+            verified: !website,
           })
         }
       }
