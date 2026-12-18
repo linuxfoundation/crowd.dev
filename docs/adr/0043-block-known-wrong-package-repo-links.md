@@ -36,7 +36,8 @@ links, and blocked links do not count as competing GitHub links. Nothing is dele
 - The API's fallback to `packages.repository_url` is hidden when that URL is blocked without a
   provenance scope.
 - `blocked` reaches Tinybird as `packageRepos.blocked` (`UInt8`, default 0). Only blocked rows are
-  rewritten, so no Sequin backfill is needed.
+  rewritten, so no Sequin backfill is needed. The column is pushed before the migration: a row
+  replicated before the column exists keeps 0 until its next write.
 
 ## Alternatives Considered
 
@@ -83,4 +84,4 @@ links, and blocked links do not count as competing GitHub links. Nothing is dele
 - The list is manual and can go stale. Mitigation: each row carries a reason, and the cluster
   check query in #1285 can be re-run to review it.
 - Writers deployed before the migration call the 11-argument overload, which scores as unblocked.
-  Mitigation: the daily sweep re-applies blocks; deploy the migration first.
+  Mitigation: the daily sweep re-applies blocks; deploy the migration before the workers.

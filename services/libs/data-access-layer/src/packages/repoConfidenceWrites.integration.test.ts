@@ -6,11 +6,7 @@ import { deleteMavenPackageRepoLinks } from '../osspckgs/repos'
 import { BEST_REPO_LINK_JOIN } from '../osspckgs/sqlFragments'
 import type { QueryExecutor } from '../queryExecutor'
 import { pgpQx } from '../queryExecutor'
-import {
-  removeDeclaredPackageRepo,
-  rescorePackageReposForRepos,
-  upsertPackageRepo,
-} from './repos'
+import { removeDeclaredPackageRepo, rescorePackageReposForRepos, upsertPackageRepo } from './repos'
 
 // Integration test: hits the running packages-db, where V1788307300 defines
 // package_repo_confidence and rescore_package_repo_confidence. Skipped when the DB env
