@@ -5,11 +5,12 @@ DESCRIPTION >
     - Reads `foundation_named_projects_list` for the `excludeFoundationProjects` filter.
     - Filters out inactive projects (with 0 organizations and 0 contributors) to ensure relevant search results.
     - Filters out organizations with no code contributions (via `organizations_filtered`) so search never links to an empty org dashboard.
-    - Orders results by relevance: collections by project count, projects by contributor count, repositories alphabetically, organizations by contribution count.
+    - Orders results by relevance: collections by project count; projects by match quality (exact name or slug, then name prefix, then any other match), then contributor count; repositories alphabetically; organizations by contribution count.
     - Primary use case: powering global search functionality and autocomplete dropdowns across the platform.
     - Parameters:
     - `search`: Required string for searching across all entity types (inherited by filtered pipes)
     - `limit`: Optional integer for result limit per entity type, defaults to 10
+    - `projectLimit`: Optional integer for the project result limit, defaults to `limit`. Lets the search widget load more projects.
     - `excludeFoundationProjects`: Optional boolean, defaults to false. When true, drops the projects listed by `foundation_named_projects_list`, so search points to the foundation instead. Used by the Wrapped search.
     - Response: `type` ('collection'|'project'|'repository'|'organization'), `id` (projectId only), `slug`, `logo`, `projectSlug`, `name`
 
@@ -45,8 +46,29 @@ SQL >
         {% if Boolean(excludeFoundationProjects, False) %}
             and insightsProjects_filtered.slug not in (select slug from foundation_named_projects_list)
         {% end %}
-    order by insightsProjects_filtered.contributorCount desc
-    limit {{ Integer(limit, 10, description="Limit number of records for each type", required=False) }}
+    order by
+        multiIf(
+            lower(insightsProjects_filtered.name) = lower({{ String(search, '') }})
+            or lower(insightsProjects_filtered.slug) = lower({{ String(search, '') }}),
+            0,
+            startsWith(lower(insightsProjects_filtered.name), lower({{ String(search, '') }})),
+            1,
+            2
+        ) asc,
+        insightsProjects_filtered.contributorCount desc
+    {% if defined(projectLimit) %}
+        limit
+            {{
+                Integer(
+                    projectLimit,
+                    description="Limit number of project records, defaults to limit",
+                    required=False,
+                )
+            }}
+    {% else %}
+        limit
+            {{ Integer(limit, 10, description="Limit number of records for each type", required=False) }}
+    {% end %}
     union all
     select
         'repository' as type,
