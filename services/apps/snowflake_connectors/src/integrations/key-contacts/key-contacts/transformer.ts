@@ -31,6 +31,7 @@ const ROLE_AS_TITLE_RE = /\bcontact(\s*\d+)?$/i
 const NO_LONGER_EMPLOYED_TITLE_RE = /^n\.?l\.?e\b/i
 const TEST_ACCOUNT_NAME_RE = /^(test|test account|test .* org|tester)$|\bdo not use\b/i
 const NOT_A_COMPANY_NAME_RE = /^(consultant|foundation|individual\b.*)$|[<>]/i
+const BARE_HOST_RE = /^\s*(https?:\/\/)?[^/?#\s]+\/?\s*$/i
 const SHARED_SITE_HOSTS = [
   'bizapedia.com',
   'blogspot.com',
@@ -219,7 +220,8 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     const sharedSite = SHARED_SITE_HOSTS.find((site) => host === site || host.endsWith(`.${site}`))
     return (
       !sharedSite ||
-      (host === sharedSite &&
+      (BARE_HOST_RE.test(website) &&
+        host === sharedSite &&
         (accountName ?? '')
           .toLowerCase()
           .split(/[^\p{L}\p{N}]+/u)
@@ -287,13 +289,14 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
     }
 
     const displayName = accountName ?? website
+    const validWebsite = website && normalizeHostname(website, false) ? website : null
 
     const identities: IOrganizationIdentity[] = []
 
-    if (website) {
+    if (validWebsite) {
       identities.push({
         platform: PlatformType.KEY_CONTACTS,
-        value: website,
+        value: validWebsite,
         type: OrganizationIdentityType.PRIMARY_DOMAIN,
         verified: true,
       })
@@ -307,7 +310,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
             platform: PlatformType.KEY_CONTACTS,
             value: trimmed,
             type: OrganizationIdentityType.ALTERNATIVE_DOMAIN,
-            verified: !website,
+            verified: !validWebsite,
           })
         }
       }

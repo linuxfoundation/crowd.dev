@@ -232,6 +232,10 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a profile site with a query string', { ORG_WEBSITE: 'linkedin.com?trk=acme' }],
     ['a page on a bare hosting site', { ORG_WEBSITE: 'wordpress.com/acme' }],
     ['only a free-mail alias', { ORG_WEBSITE: null, ORG_DOMAIN_ALIASES: 'gmail.com' }],
+    [
+      'a profile page on a site that a word of the account name matches',
+      { ACCOUNT_NAME: 'Studio X', ORG_WEBSITE: 'https://x.com/studiox' },
+    ],
   ])('emits the activity without an organization for %s', (_name, overrides) => {
     const result = transform(overrides)
 
@@ -268,6 +272,7 @@ describe('KeyContactsKeyContactsTransformer', () => {
   it('keeps a company known only by alias domains, but not an individual without account', () => {
     const aliasOnly = { ORG_WEBSITE: null, ORG_DOMAIN_ALIASES: 'acme.com' }
     const [{ activity }] = transform(aliasOnly)
+    const [{ activity: invalidWebsite }] = transform({ ...aliasOnly, ORG_WEBSITE: 'Acme Corp' })
     const [{ activity: individual }] = transform({
       ...aliasOnly,
       ACCOUNT_NAME: 'Individual - No Account',
@@ -285,6 +290,7 @@ describe('KeyContactsKeyContactsTransformer', () => {
         ],
       }),
     ])
+    expect(invalidWebsite.member.organizations).toEqual(activity.member.organizations)
     expect(individual.member.organizations).toBeUndefined()
     expect(
       transform({ ACCOUNT_NAME: 'LinkedIn Corporation', ORG_WEBSITE: 'linkedin.com' })[0].activity
