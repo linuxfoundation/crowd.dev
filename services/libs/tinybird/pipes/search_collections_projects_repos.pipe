@@ -56,7 +56,8 @@ SQL >
             1,
             2
         ) asc,
-        insightsProjects_filtered.contributorCount desc
+        insightsProjects_filtered.contributorCount desc,
+        insightsProjects_filtered.slug asc
     {% if defined(projectLimit) %}
         limit
             {{
