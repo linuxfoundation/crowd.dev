@@ -48,10 +48,10 @@ SQL >
         {% end %}
     order by
         multiIf(
-            lower(insightsProjects_filtered.name) = lower({{ String(search, '') }})
-            or lower(insightsProjects_filtered.slug) = lower({{ String(search, '') }}),
+            lowerUTF8(insightsProjects_filtered.name) = lowerUTF8({{ String(search, '') }})
+            or lowerUTF8(insightsProjects_filtered.slug) = lowerUTF8({{ String(search, '') }}),
             0,
-            startsWith(lower(insightsProjects_filtered.name), lower({{ String(search, '') }})),
+            startsWith(lowerUTF8(insightsProjects_filtered.name), lowerUTF8({{ String(search, '') }})),
             1,
             2
         ) asc,
