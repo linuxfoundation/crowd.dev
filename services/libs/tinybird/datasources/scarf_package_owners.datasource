@@ -1,0 +1,20 @@
+DESCRIPTION >
+    - `scarf_package_owners` maps each LFX package in Scarf to the Scarf entity (account) that owns it, as a daily snapshot.
+    - Loaded by the packages_worker `scarf-lfx-import` worker from the Scarf LFX aggregates export (table `package_owners`). Each snapshot day is replaced as a whole with `replace_condition=toYYYYMMDD(date) = YYYYMMDD`.
+    - The newest day is the current state: query `WHERE date = (SELECT max(date) FROM scarf_package_owners)`. Days expire 14 days after `date`.
+    - `date` is the snapshot day.
+    - `packageId` is the Scarf package ID. Several Scarf packages can have the same purl.
+    - `lfxPurl` and `lfxRepoDocker` identify the package; `lfxRepoDocker` is used only when `lfxPurl` is empty, as `pkg:docker/<lfxRepoDocker>`.
+    - `entityId` is the Scarf entity; its funnel stages are in `scarf_funnel_stages`.
+
+SCHEMA >
+    `date` Date `json:$.date`,
+    `packageId` String `json:$.packageId`,
+    `lfxPurl` String `json:$.lfxPurl` DEFAULT '',
+    `lfxRepoDocker` String `json:$.lfxRepoDocker` DEFAULT '',
+    `entityId` UInt64 `json:$.entityId`
+
+ENGINE MergeTree
+ENGINE_PARTITION_KEY toYYYYMMDD(date)
+ENGINE_SORTING_KEY date, entityId, packageId
+ENGINE_TTL toDateTime(date) + toIntervalDay(14)

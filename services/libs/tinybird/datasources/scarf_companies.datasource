@@ -1,17 +1,46 @@
 DESCRIPTION >
     - `scarf_companies` holds Scarf company attributes, one row per company after deduplication.
-    - Loaded by the packages_worker `scarf-lfx-import` worker from the Scarf LFX aggregates export (table `company_attributes`) with append; each export holds only the companies seen that day, so a replace would delete the others.
+    - Loaded by the packages_worker `scarf-lfx-import` worker from the Scarf LFX aggregates export with append: table `company_attributes` holds the companies seen on a download day, table `company_snapshot` the companies Scarf changed since its last daily snapshot that downloaded an LFX package in the last 365 days. A replace would delete the other companies.
     - Not partitioned by day: the export has no date column. Query with `FINAL`.
     - `companyId` is the Scarf company ID.
     - `name` is the company name.
     - `domain` is the company domain.
     - `updatedAt` is when Scarf last changed the company; the newest version wins.
+    - The columns after `updatedAt` came later. They are empty (null, or `[]` for arrays) in rows from older exports; `createdAt` is null only there.
+    - `createdAt` is when Scarf created the company.
+    - `domainAliases` are other domains of the company.
+    - `description`, `logo`, `industry`, `companySize` and `linkedinUrl` come from Scarf's company data vendors; null when unknown.
+    - `country`, `state`, `city` and `address` are the company's location as Scarf has it; `country` is a name, not a code.
+    - `techStack` lists technologies the company uses.
+    - `sicCodes` are the company's SIC industry codes.
+    - `lei` is the company's Legal Entity Identifier.
+    - `companyEstimatedAnnualRevenueUsd` is the estimated annual revenue in USD; `companyEstimatedRevenueRange` is the estimate as a range label, with its bounds in USD in `companyEstimatedRevenueRangeLowerBound` and `companyEstimatedRevenueRangeUpperBound`.
+    - `scarfTopCompany` is true for companies Scarf counts among its top companies.
 
 SCHEMA >
     `companyId` UInt64 `json:$.companyId`,
     `name` String `json:$.name`,
     `domain` String `json:$.domain`,
-    `updatedAt` DateTime64(3) `json:$.updatedAt`
+    `updatedAt` DateTime64(3) `json:$.updatedAt`,
+    `createdAt` Nullable(DateTime64(3)) `json:$.createdAt`,
+    `domainAliases` Array(String) `json:$.domainAliases[:]` DEFAULT [],
+    `description` Nullable(String) `json:$.description`,
+    `logo` Nullable(String) `json:$.logo`,
+    `industry` Nullable(String) `json:$.industry`,
+    `country` Nullable(String) `json:$.country`,
+    `state` Nullable(String) `json:$.state`,
+    `city` Nullable(String) `json:$.city`,
+    `address` Nullable(String) `json:$.address`,
+    `companySize` Nullable(String) `json:$.companySize`,
+    `techStack` Array(String) `json:$.techStack[:]` DEFAULT [],
+    `linkedinUrl` Nullable(String) `json:$.linkedinUrl`,
+    `sicCodes` Array(Int32) `json:$.sicCodes[:]` DEFAULT [],
+    `lei` Nullable(String) `json:$.lei`,
+    `companyEstimatedAnnualRevenueUsd` Nullable(Int64) `json:$.companyEstimatedAnnualRevenueUsd`,
+    `companyEstimatedRevenueRange` Nullable(String) `json:$.companyEstimatedRevenueRange`,
+    `companyEstimatedRevenueRangeLowerBound` Nullable(Int64) `json:$.companyEstimatedRevenueRangeLowerBound`,
+    `companyEstimatedRevenueRangeUpperBound` Nullable(Int64) `json:$.companyEstimatedRevenueRangeUpperBound`,
+    `scarfTopCompany` Nullable(Bool) `json:$.scarfTopCompany`
 
 ENGINE ReplacingMergeTree
 ENGINE_SORTING_KEY companyId

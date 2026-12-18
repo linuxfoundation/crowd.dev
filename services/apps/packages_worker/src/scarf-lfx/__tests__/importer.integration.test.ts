@@ -787,6 +787,87 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     expect(await ledgerRow()).toMatchObject({ status: 'done', importedRows: null })
   })
 
+  it.each([
+    [
+      'an older company file with only the first columns',
+      ['companyId', 'name', 'domain', 'updatedAt'],
+    ],
+    [
+      'a company file with the later attributes',
+      ['companyId', 'name', 'domain', 'updatedAt', 'createdAt', 'domainAliases', 'lei'],
+    ],
+  ])('appends %s to scarf_companies', async (_, columns) => {
+    for (const table of ['company_attributes', 'company_snapshot'] as const) {
+      await cleanupFixtures(qx)
+      const run = await seedRun(
+        table,
+        '2099-12-10',
+        { rows: 3, downloadsCount: null, packages: null },
+        { columns },
+      )
+
+      await importAndVerify(run)
+
+      expect(tinybird.imports).toEqual([
+        expect.objectContaining({
+          name: 'scarf_companies',
+          options: { mode: 'append', format: 'parquet', replaceCondition: undefined },
+        }),
+      ])
+    }
+  })
+
+  it.each(['funnel_stages', 'package_owners'] as const)(
+    'replaces the snapshot day of %s and checks its rows',
+    async (table) => {
+      const run = await seedRun(table, '2099-12-10', { downloadsCount: null, packages: null })
+      tinybird.answer = () => [{ rows: 3, downloadsCount: null, purls: null }]
+
+      await expect(importAndVerify(run)).rejects.toThrow(
+        new CountMismatchError(
+          `${TABLE_TARGETS[table].datasource} rows: Tinybird has 3, _SUCCESS says 4`,
+        ),
+      )
+      expect(tinybird.imports).toEqual([
+        expect.objectContaining({
+          name: TABLE_TARGETS[table].importDatasource,
+          options: {
+            mode: 'replace',
+            format: 'parquet',
+            replaceCondition: 'toYYYYMMDD(date) = 20991210',
+          },
+        }),
+      ])
+    },
+  )
+
+  it('keeps package owners whose packages share a purl', async () => {
+    const shared = { ...PARQUET_DATA, lfxPurl: Array(4).fill('pkg:npm/a') }
+    const run = await seedRun(
+      'package_owners',
+      '2099-12-10',
+      { downloadsCount: null, packages: null },
+      { data: shared },
+    )
+    tinybird.answer = () => [{ rows: 4, downloadsCount: null, purls: null }]
+
+    expect(await importAndVerify(run)).toEqual({ importedRows: 4, importedDownloadsCount: null })
+  })
+
+  it('fails before calling Tinybird when a funnel snapshot has rows of another day', async () => {
+    const run = await seedRun(
+      'funnel_stages',
+      '2099-12-10',
+      { downloadsCount: null, packages: null },
+      { data: { date: dateValues('2099-12-09') } },
+    )
+
+    await expect(importAndVerify(run)).rejects.toThrow(
+      new VerificationError('Parquet file has rows of 2099-12-09, not of 2099-12-10'),
+    )
+    expect(tinybird.imports).toEqual([])
+  })
+
   it('fails an append when Tinybird rejected lines', async () => {
     const run = await seedRun('company_attributes', '2099-12-10', {
       rows: 3,
