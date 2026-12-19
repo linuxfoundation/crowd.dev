@@ -21,9 +21,20 @@ describe('replaceCondition', () => {
     },
   )
 
-  it('appends company attributes instead of replacing', () => {
-    expect(replaceCondition('company_attributes', '2026-12-10')).toBeUndefined()
-  })
+  it.each(['funnel_stages', 'package_owners'] as const)(
+    'replaces only the snapshot day of %s',
+    (table) => {
+      expect(replaceCondition(table, '2026-12-10')).toBe('toYYYYMMDD(date) = 20261210')
+    },
+  )
+
+  it.each(['company_attributes', 'company_snapshot'] as const)(
+    'appends %s to scarf_companies instead of replacing',
+    (table) => {
+      expect(replaceCondition(table, '2026-12-10')).toBeUndefined()
+      expect(TABLE_TARGETS[table].importDatasource).toBe('scarf_companies')
+    },
+  )
 
   it('rejects a malformed day', () => {
     expect(() => replaceCondition('totals', "2026-12-10' OR 1=1")).toThrow('Invalid day')
@@ -39,11 +50,27 @@ describe('verificationSql', () => {
     )
   })
 
+  it('counts only rows for the snapshot tables', () => {
+    expect(verificationSql('funnel_stages', '2026-12-10')).toBe(
+      'SELECT count() AS rows, NULL AS downloadsCount, NULL AS purls ' +
+        'FROM scarf_funnel_stages WHERE toYYYYMMDD(date) = 20261210 FORMAT JSON',
+    )
+    expect(verificationSql('package_owners', '2026-12-10')).toContain('FROM scarf_package_owners')
+  })
+
   it('counts rows and purls only for downloaders', () => {
     expect(verificationSql('downloaders', '2026-12-10')).toBe(
       'SELECT count() AS rows, NULL AS downloadsCount, uniqExact(purl) AS purls ' +
         'FROM package_downloaders_daily_landing WHERE toYYYYMMDD(date) = 20261210 FORMAT JSON',
     )
+  })
+})
+
+describe('company columns', () => {
+  it('requires only the columns that older company files have too', () => {
+    for (const table of ['company_attributes', 'company_snapshot'] as const) {
+      expect(TABLE_TARGETS[table].columns).toEqual(['companyId', 'name', 'domain', 'updatedAt'])
+    }
   })
 })
 

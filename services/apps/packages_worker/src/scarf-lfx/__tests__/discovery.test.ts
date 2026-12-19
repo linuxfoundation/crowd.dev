@@ -77,17 +77,16 @@ describe('parseSuccessMarker', () => {
     })
   })
 
-  it('accepts null counts for tables without downloads', () => {
-    const body = JSON.stringify(
-      marker('company_attributes', '2026-12-10', RUN_1, { downloads_count: null, packages: null }),
-    )
-    const parsed = parseSuccessMarker(
-      LOCATION,
-      runAt('company_attributes', '2026-12-10', RUN_1),
-      body,
-    )
-    expect([parsed.downloadsCount, parsed.packages]).toEqual([null, null])
-  })
+  it.each(['company_attributes', 'company_snapshot', 'funnel_stages', 'package_owners'] as const)(
+    'accepts null counts for %s, which has no downloads',
+    (table) => {
+      const body = JSON.stringify(
+        marker(table, '2026-12-10', RUN_1, { downloads_count: null, packages: null }),
+      )
+      const parsed = parseSuccessMarker(LOCATION, runAt(table, '2026-12-10', RUN_1), body)
+      expect([parsed.table, parsed.downloadsCount, parsed.packages]).toEqual([table, null, null])
+    },
+  )
 
   it.each([
     ['a different export id', { export_id: RUN_2 }, /does not match its path/],

@@ -9,6 +9,9 @@ export const LFX_TABLES = [
   'companies',
   'downloaders',
   'company_attributes',
+  'company_snapshot',
+  'funnel_stages',
+  'package_owners',
 ] as const
 
 export type LfxTable = (typeof LFX_TABLES)[number]

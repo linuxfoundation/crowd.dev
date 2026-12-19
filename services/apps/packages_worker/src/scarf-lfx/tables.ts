@@ -7,6 +7,10 @@ export const DISCOVERY_WINDOW_DAYS = REEXPORT_WINDOW_DAYS * 2
 
 export const PACKAGE_COLUMNS = ['packageId', 'lfxPurl', 'lfxRepoDocker']
 
+// The columns every company file has. Newer exports add the optional attributes of
+// scarf_companies, which Tinybird leaves empty when an older file lacks them.
+const COMPANY_COLUMNS = ['companyId', 'name', 'domain', 'updatedAt']
+
 export interface TableTarget {
   // Receives the file. For the package tables, materialized views fill datasource from it.
   importDatasource: string
@@ -63,8 +67,35 @@ export const TABLE_TARGETS: Record<LfxTable, TableTarget> = {
   company_attributes: {
     importDatasource: 'scarf_companies',
     datasource: 'scarf_companies',
-    columns: ['companyId', 'name', 'domain', 'updatedAt'],
+    columns: COMPANY_COLUMNS,
     mode: 'append',
+    hasDownloadsCount: false,
+    hasPackages: false,
+  },
+  // The companies Scarf changed since its last snapshot; the newest version of a company wins.
+  company_snapshot: {
+    importDatasource: 'scarf_companies',
+    datasource: 'scarf_companies',
+    columns: COMPANY_COLUMNS,
+    mode: 'append',
+    hasDownloadsCount: false,
+    hasPackages: false,
+  },
+  // Daily snapshots, one day each; the newest day is the current state.
+  funnel_stages: {
+    importDatasource: 'scarf_funnel_stages',
+    datasource: 'scarf_funnel_stages',
+    columns: ['date', 'entityId', 'companyId', 'funnelStage', 'scarfScore'],
+    mode: 'replace',
+    hasDownloadsCount: false,
+    hasPackages: false,
+  },
+  // Packages that share a purl are all kept, so the file is not checked for one package per purl.
+  package_owners: {
+    importDatasource: 'scarf_package_owners',
+    datasource: 'scarf_package_owners',
+    columns: [...PACKAGE_COLUMNS, 'date', 'entityId'],
+    mode: 'replace',
     hasDownloadsCount: false,
     hasPackages: false,
   },
