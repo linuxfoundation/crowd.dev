@@ -34,7 +34,7 @@ export function packageRepoLinkClaimParams(claim: PackageRepoLinkClaim): {
 }
 
 // A competing GitHub repo demotes a non-GitHub link (see package_repo_confidence).
-// Only live links compete, so removing a GitHub link lifts the penalty on the others.
+// Only live, unblocked links compete, so removing or blocking a GitHub link lifts the penalty.
 export function competingGithubRepoExpr(packageIdExpr: string, repoIdExpr: string): string {
   return `EXISTS (
         SELECT 1
@@ -43,8 +43,13 @@ export function competingGithubRepoExpr(packageIdExpr: string, repoIdExpr: strin
          WHERE competing.package_id = ${packageIdExpr}
            AND competing.repo_id <> ${repoIdExpr}
            AND competing.deleted_at IS NULL
+           AND NOT competing.blocked
            AND competing_repo.host = 'github'
       )`
+}
+
+export function packageRepoBlockedExpr(repoAlias: string, provenanceExpr: string): string {
+  return `package_repo_blocked(${repoAlias}.url, ${provenanceExpr})`
 }
 
 // Tinybird versions package_repos by verified_at, so every write, deletes included, must move it
@@ -105,6 +110,10 @@ export const KEEP_HIGHEST_CONFLICT_UPDATE = `source           = CASE WHEN packag
                                    OR EXCLUDED.source = package_repos.source
                                    OR EXCLUDED.confidence > package_repos.confidence
                                  THEN EXCLUDED.provenance ELSE package_repos.provenance END,
+         blocked          = CASE WHEN package_repos.deleted_at IS NOT NULL
+                                   OR EXCLUDED.source = package_repos.source
+                                   OR EXCLUDED.confidence > package_repos.confidence
+                                 THEN EXCLUDED.blocked ELSE package_repos.blocked END,
          confidence       = CASE WHEN package_repos.deleted_at IS NOT NULL
                                    OR EXCLUDED.source = package_repos.source
                                  THEN EXCLUDED.confidence
@@ -112,20 +121,23 @@ export const KEEP_HIGHEST_CONFLICT_UPDATE = `source           = CASE WHEN packag
          deleted_at       = NULL,
          verified_at      = ${nextPackageRepoVersion('package_repos')}`
 
-// The only path that may produce a package_repos confidence value (V1788393601). The caller
-// must have the package and repo rows joined — ecosystem and repo state are read off them.
+// The only path that may produce a package_repos confidence value (V1797466781). Needs the package
+// and repo rows joined; a writer storing `blocked` must store the same expression it passes here.
 export function packageRepoConfidenceCall(
   packageAlias: string,
   repoAlias: string,
   claim: PackageRepoClaimExprs = CLAIM_FROM_PARAMS,
   competingGithubExpr?: string,
+  blockedExpr?: string,
 ): string {
   const competing =
     competingGithubExpr ?? competingGithubRepoExpr(`${packageAlias}.id`, `${repoAlias}.id`)
+  const blocked = blockedExpr ?? packageRepoBlockedExpr(repoAlias, claim.provenance)
   return `package_repo_confidence(
         ${claim.source}, ${packageAlias}.ecosystem, ${claim.signal}, ${claim.ownershipMatch}, ${claim.provenance},
         ${repoAlias}.archived, ${repoAlias}.is_fork, ${repoAlias}.disabled, ${repoAlias}.host,
         ${competing},
+        ${blocked},
         ${repoAlias}.id
       )`
 }

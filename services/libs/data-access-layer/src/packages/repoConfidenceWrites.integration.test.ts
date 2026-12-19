@@ -6,7 +6,7 @@ import { deleteMavenPackageRepoLinks } from '../osspckgs/repos'
 import { BEST_REPO_LINK_JOIN } from '../osspckgs/sqlFragments'
 import type { QueryExecutor } from '../queryExecutor'
 import { pgpQx } from '../queryExecutor'
-import { removeDeclaredPackageRepo, upsertPackageRepo } from './repos'
+import { removeDeclaredPackageRepo, rescorePackageReposForRepos, upsertPackageRepo } from './repos'
 
 // Integration test: hits the running packages-db, where V1788307300 defines
 // package_repo_confidence and rescore_package_repo_confidence. Skipped when the DB env
@@ -73,6 +73,9 @@ describe.skipIf(!HAVE_DB)('package_repos write and rescore policy', () => {
   })
 
   afterAll(async () => {
+    await qx?.result(`DELETE FROM package_repo_blocks WHERE repo_url LIKE $(pattern)`, {
+      pattern: `%/${FIXTURE}/%`,
+    })
     if (!packageId) return
     await qx.result(`DELETE FROM package_repos WHERE package_id = $(packageId)::bigint`, {
       packageId,
@@ -86,6 +89,9 @@ describe.skipIf(!HAVE_DB)('package_repos write and rescore policy', () => {
   beforeEach(async () => {
     await qx.result(`DELETE FROM package_repos WHERE package_id = $(packageId)::bigint`, {
       packageId,
+    })
+    await qx.result(`DELETE FROM package_repo_blocks WHERE repo_url LIKE $(pattern)`, {
+      pattern: `%/${FIXTURE}/%`,
     })
     await qx.result(
       `UPDATE repos SET archived = NULL, is_fork = NULL, disabled = NULL
@@ -186,8 +192,8 @@ describe.skipIf(!HAVE_DB)('package_repos write and rescore policy', () => {
       const link = await storedLink(githubRepoId)
       const expected: { confidence: number } = await qx.selectOne(
         `SELECT package_repo_confidence(
-           pr.source, p.ecosystem, pr.signal, pr.provenance,
-           r.archived, r.is_fork, r.disabled, r.host, false, pr.repo_id
+           pr.source, p.ecosystem, pr.signal, pr.ownership_match, pr.provenance,
+           r.archived, r.is_fork, r.disabled, r.host, false, false, pr.repo_id
          )::float8 AS confidence
            FROM package_repos pr
            JOIN packages p ON p.id = pr.package_id
@@ -398,6 +404,132 @@ describe.skipIf(!HAVE_DB)('package_repos write and rescore policy', () => {
 
       const higher = BigInt(githubRepoId) > BigInt(gitlabRepoId) ? githubRepoId : gitlabRepoId
       expect(await bestRepoId()).toBe(higher)
+    })
+  })
+
+  describe('blocked links', () => {
+    async function block(repoId: string, provenance: string | null): Promise<void> {
+      await qx.result(
+        `INSERT INTO package_repo_blocks (repo_url, provenance, reason)
+         SELECT url, $(provenance), 'test' FROM repos WHERE id = $(repoId)::bigint`,
+        { repoId, provenance },
+      )
+    }
+
+    async function isBlocked(repoId: string): Promise<boolean> {
+      const row: { blocked: boolean } = await qx.selectOne(
+        `SELECT blocked FROM package_repos
+          WHERE package_id = $(packageId)::bigint AND repo_id = $(repoId)::bigint`,
+        { packageId, repoId },
+      )
+      return row.blocked
+    }
+
+    async function bestRepoId(): Promise<string | null> {
+      const row: { repo_id: string | null } = await qx.selectOne(
+        `SELECT pr.repo_id::text AS repo_id
+           FROM packages p
+           ${BEST_REPO_LINK_JOIN}
+          WHERE p.id = $(packageId)::bigint`,
+        { packageId },
+      )
+      return row.repo_id
+    }
+
+    it('scores a link to a blocked repo at the floor and stores the flag', async () => {
+      await block(githubRepoId, null)
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'manual' })
+
+      expect(await isBlocked(githubRepoId)).toBe(true)
+      expect((await storedLink(githubRepoId)).confidence).toBeLessThan(0.051)
+    })
+
+    it('blocks only the scoped provenance', async () => {
+      await block(githubRepoId, 'GO_ORIGIN')
+      await upsertPackageRepo(qx, packageId, githubRepoId, {
+        source: 'deps_dev',
+        provenance: 'UNVERIFIED_METADATA',
+      })
+      expect(await isBlocked(githubRepoId)).toBe(false)
+
+      await upsertPackageRepo(qx, packageId, githubRepoId, {
+        source: 'deps_dev',
+        provenance: 'GO_ORIGIN',
+      })
+      expect(await isBlocked(githubRepoId)).toBe(true)
+    })
+
+    it('stays blocked after a re-ingest and a rescore', async () => {
+      await block(githubRepoId, null)
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      await qx.result(`CALL rescore_package_repo_confidence($(repoIds)::bigint[], 1000)`, {
+        repoIds: [githubRepoId],
+      })
+
+      expect(await isBlocked(githubRepoId)).toBe(true)
+      expect((await storedLink(githubRepoId)).confidence).toBeLessThan(0.051)
+    })
+
+    it('applies a block added after the link was written once the repo is rescored', async () => {
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      await block(githubRepoId, null)
+      await qx.result(`CALL rescore_package_repo_confidence($(repoIds)::bigint[], 1000)`, {
+        repoIds: [githubRepoId],
+      })
+
+      expect(await isBlocked(githubRepoId)).toBe(true)
+    })
+
+    it('never picks a blocked link as the best repo', async () => {
+      await block(githubRepoId, null)
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'manual' })
+      expect(await bestRepoId()).toBeNull()
+
+      await upsertPackageRepo(qx, packageId, gitlabRepoId, { source: 'heuristic' })
+      expect(await bestRepoId()).toBe(gitlabRepoId)
+    })
+
+    it('does not let a blocked GitHub link demote a non-GitHub one', async () => {
+      await block(githubRepoId, null)
+      await upsertPackageRepo(qx, packageId, githubRepoId, { source: 'declared' })
+      await upsertPackageRepo(qx, packageId, gitlabRepoId, { source: 'declared' })
+
+      expect((await storedLink(gitlabRepoId)).confidence).toBeCloseTo(0.75, 2)
+    })
+
+    describe('unblocks a deps_dev link whose provenance predates the column once its block is removed', () => {
+      beforeEach(async () => {
+        await block(githubRepoId, null)
+        await upsertPackageRepo(qx, packageId, githubRepoId, {
+          source: 'deps_dev',
+          provenance: 'SLSA_ATTESTATION',
+        })
+        await qx.result(
+          `UPDATE package_repos SET provenance = NULL
+            WHERE package_id = $(packageId)::bigint AND repo_id = $(repoId)::bigint`,
+          { packageId, repoId: githubRepoId },
+        )
+        await qx.result(`DELETE FROM package_repo_blocks WHERE repo_url LIKE $(pattern)`, {
+          pattern: `%/${FIXTURE}/%`,
+        })
+      })
+
+      it('in rescore_package_repo_confidence', async () => {
+        await qx.result(`CALL rescore_package_repo_confidence($(repoIds)::bigint[], 1000)`, {
+          repoIds: [githubRepoId],
+        })
+
+        expect(await isBlocked(githubRepoId)).toBe(false)
+        expect((await storedLink(githubRepoId)).confidence).toBeGreaterThan(0.051)
+      })
+
+      it('in rescorePackageReposForRepos', async () => {
+        await rescorePackageReposForRepos(qx, [githubRepoId])
+
+        expect(await isBlocked(githubRepoId)).toBe(false)
+        expect((await storedLink(githubRepoId)).confidence).toBeGreaterThan(0.051)
+      })
     })
   })
 })

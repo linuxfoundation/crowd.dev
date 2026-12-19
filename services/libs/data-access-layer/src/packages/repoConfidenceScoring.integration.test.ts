@@ -5,7 +5,7 @@ import { getDbConnection } from '@crowd/database'
 import type { QueryExecutor } from '../queryExecutor'
 import { pgpQx } from '../queryExecutor'
 
-// Integration test: hits the running packages-db, where V1788393601 defines
+// Integration test: hits the running packages-db, where V1797466781 defines
 // package_repo_confidence. Skipped when the DB env vars are missing so unit-test runs
 // in CI stay green.
 const HAVE_DB =
@@ -26,6 +26,7 @@ type ScoreInput = {
   disabled?: boolean | null
   host?: string | null
   competingGithub?: boolean
+  blocked?: boolean
   repoId?: number
 }
 
@@ -47,7 +48,7 @@ describe.skipIf(!HAVE_DB)('package_repo_confidence', () => {
     const row = await qx.selectOne(
       `SELECT package_repo_confidence(
          $(source), $(ecosystem), $(signal), $(ownershipMatch), $(provenance),
-         $(archived), $(isFork), $(disabled), $(host), $(competingGithub), $(repoId)
+         $(archived), $(isFork), $(disabled), $(host), $(competingGithub), $(blocked), $(repoId)
        )::float8 AS score`,
       {
         ecosystem: 'npm',
@@ -59,6 +60,7 @@ describe.skipIf(!HAVE_DB)('package_repo_confidence', () => {
         disabled: null,
         host: 'github',
         competingGithub: false,
+        blocked: false,
         repoId: 0,
         ...input,
       },
@@ -150,5 +152,23 @@ describe.skipIf(!HAVE_DB)('package_repo_confidence', () => {
     })
     expect(manual).toBeGreaterThan(attested)
     expect(manual - attested).toBeLessThan(0.004)
+  })
+
+  it('scores a blocked link at the floor whatever its source', async () => {
+    for (const input of [
+      { source: 'manual' },
+      { source: 'deps_dev', provenance: 'GO_ORIGIN' },
+      { source: 'declared', ownershipMatch: 'matched' },
+    ]) {
+      const blocked = await score({ ...input, blocked: true })
+      expect(blocked).toBeGreaterThanOrEqual(0.05)
+      expect(blocked).toBeLessThan(0.051)
+    }
+  })
+
+  it('keeps a blocked link below a disabled one', async () => {
+    expect(await score({ source: 'manual', blocked: true, repoId: 999 })).toBeLessThan(
+      await score({ source: 'heuristic', disabled: true, repoId: 0 }),
+    )
   })
 })

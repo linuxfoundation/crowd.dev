@@ -630,6 +630,7 @@ export async function listMyPackages(
       JOIN repos r ON r.id = pr.repo_id
       WHERE pr.package_id = p.id
         AND pr.deleted_at IS NULL
+        AND NOT pr.blocked
       ${bestRepoLinkOrderBy('pr')}
       LIMIT 1
     ) r_sc ON true

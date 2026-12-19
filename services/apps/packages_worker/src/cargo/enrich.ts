@@ -2,6 +2,7 @@ import {
   KEEP_HIGHEST_CONFLICT_UPDATE,
   QueryExecutor,
   nextPackageRepoVersion,
+  packageRepoBlockedExpr,
   packageRepoConfidenceCall,
   rescorePackageReposForPackages,
 } from '@crowd/data-access-layer'
@@ -21,12 +22,19 @@ const log = getServiceChildLogger('cargo-enrich')
 export const AUDIT_WORKER = 'cargo-registry'
 const INGESTION_SOURCE = 'cargo-registry'
 const REPO_LINK_SOURCE = 'declared' // same convention as npm/maven for manifest-declared repo URLs
-const CARGO_CONFIDENCE = packageRepoConfidenceCall('p', 'r', {
-  source: '$(source)',
-  signal: 'rc.signal',
-  ownershipMatch: 'om.match',
-  provenance: 'NULL',
-})
+const CARGO_BLOCKED = packageRepoBlockedExpr('r', 'NULL')
+const CARGO_CONFIDENCE = packageRepoConfidenceCall(
+  'p',
+  'r',
+  {
+    source: '$(source)',
+    signal: 'rc.signal',
+    ownershipMatch: 'om.match',
+    provenance: 'NULL',
+  },
+  undefined,
+  'bl.blocked',
+)
 
 // synchronous_commit off: skip WAL fsync on bulk writes — job is idempotent.
 const WORK_MEM = '512MB'
@@ -243,10 +251,10 @@ export async function enrichRepos(qx: QueryExecutor): Promise<EnrichReposResult>
        ins AS (
          INSERT INTO package_repos (
            package_id, repo_id, source, signal, ownership_match, provenance,
-           confidence, created_at, verified_at
+           blocked, confidence, created_at, verified_at
          )
          SELECT rc.package_id, r.id, $(source), rc.signal, om.match, NULL,
-                s.confidence, NOW(), NOW()
+                bl.blocked, s.confidence, NOW(), NOW()
          FROM ${STAGING_SCHEMA}.repo_choice rc
          JOIN repos r ON r.url = rc.repository_url
          JOIN packages p ON p.id = rc.package_id
@@ -258,6 +266,7 @@ export async function enrichRepos(qx: QueryExecutor): Promise<EnrichReposResult>
                     WHERE em.package_id = rc.package_id)
            ) AS match
          ) om
+         CROSS JOIN LATERAL (SELECT ${CARGO_BLOCKED} AS blocked) bl
          CROSS JOIN LATERAL (SELECT ${CARGO_CONFIDENCE} AS confidence) s
          ON CONFLICT (package_id, repo_id) DO UPDATE SET
            ${KEEP_HIGHEST_CONFLICT_UPDATE}

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CONFIDENCE_HIGH_THRESHOLD,
   CONFIDENCE_MEDIUM_THRESHOLD,
+  competingGithubRepoExpr,
   packageRepoConfidenceCall,
   packageRepoConfidenceLabel,
   packageRepoLinkClaimParams,
@@ -72,5 +73,33 @@ describe('packageRepoConfidenceCall', () => {
     expect(sql).toContain('pr.signal')
     expect(sql).toContain('pr.provenance')
     expect(sql).toContain('pr.ownership_match')
+  })
+
+  it('looks the block up with the claim provenance by default', () => {
+    expect(packageRepoConfidenceCall('p', 'r')).toContain(
+      'package_repo_blocked(r.url, $(provenance))',
+    )
+    expect(
+      packageRepoConfidenceCall('p', 'r', {
+        source: 'pr.source',
+        signal: 'pr.signal',
+        ownershipMatch: 'pr.ownership_match',
+        provenance: 'pr.provenance',
+      }),
+    ).toContain('package_repo_blocked(r.url, pr.provenance)')
+  })
+
+  it('passes a precomputed blocked flag through instead of looking it up again', () => {
+    const sql = packageRepoConfidenceCall('p', 'r', undefined, undefined, 'bl.blocked')
+    expect(sql).toContain('bl.blocked')
+    expect(sql).not.toContain('package_repo_blocked')
+  })
+})
+
+describe('competingGithubRepoExpr', () => {
+  it('counts only live, unblocked links as competing', () => {
+    const sql = competingGithubRepoExpr('p.id', 'r.id')
+    expect(sql).toContain('competing.deleted_at IS NULL')
+    expect(sql).toContain('NOT competing.blocked')
   })
 })
