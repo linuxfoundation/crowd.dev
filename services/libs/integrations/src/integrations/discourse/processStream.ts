@@ -36,7 +36,7 @@ const processCategoriesStream: ProcessStreamHandler = async (ctx) => {
   const discourseCategories = await getDiscourseCategories(params, ctx)
 
   // publishing new streams to get topics from each category
-  discourseCategories.category_list.categories.forEach(async (category) => {
+  for (const category of discourseCategories.category_list.categories) {
     await ctx.publishStream<DiscourseTopicsFromCategoryStreamData>(
       `${DiscourseStreamType.TOPICS_FROM_CATEGORY}:${category.id}`,
       {
@@ -45,7 +45,7 @@ const processCategoriesStream: ProcessStreamHandler = async (ctx) => {
         page: 0,
       },
     )
-  })
+  }
 }
 
 const processTopicsFromCategoryStream: ProcessStreamHandler = async (ctx) => {
@@ -69,7 +69,7 @@ const processTopicsFromCategoryStream: ProcessStreamHandler = async (ctx) => {
   const discourseTopics = await getDiscourseTopics(params, input, ctx)
 
   if (discourseTopics?.topic_list?.topics?.length > 0) {
-    discourseTopics.topic_list.topics.forEach(async (topic) => {
+    for (const topic of discourseTopics.topic_list.topics) {
       await ctx.publishStream<DiscoursePostsFromTopicStreamData>(
         `${DiscourseStreamType.POSTS_FROM_TOPIC}:${topic.id}`,
         {
@@ -78,7 +78,7 @@ const processTopicsFromCategoryStream: ProcessStreamHandler = async (ctx) => {
           page: 0,
         },
       )
-    })
+    }
 
     // we aslo need to publish new stream to get next page of topics
     await ctx.publishStream<DiscourseTopicsFromCategoryStreamData>(
@@ -122,7 +122,7 @@ const processPostsFromTopicStream: ProcessStreamHandler = async (ctx) => {
     postBatches[postBatches.length - 1].push(postId)
   })
 
-  postBatches.forEach(async (postBatch, index) => {
+  for (const [index, postBatch] of postBatches.entries()) {
     await ctx.publishStream<DiscoursePostsByIdsStreamData>(
       `${DiscourseStreamType.POSTS_BY_IDS}:${generateUUIDv4()}`,
       {
@@ -134,7 +134,7 @@ const processPostsFromTopicStream: ProcessStreamHandler = async (ctx) => {
           index === 0 ? undefined : postBatches[index - 1][postBatches[index - 1].length - 1],
       },
     )
-  })
+  }
 }
 
 const processPostsByIds: ProcessStreamHandler = async (ctx) => {
