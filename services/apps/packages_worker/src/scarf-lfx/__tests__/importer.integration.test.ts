@@ -23,7 +23,7 @@ import {
   supersedeOlderPendingRuns,
 } from '../ledger'
 import { ParquetColumns } from '../s3'
-import { TABLE_TARGETS } from '../tables'
+import { DOWNLOAD_SPLIT_COLUMNS, TABLE_TARGETS } from '../tables'
 import { DiscoveredRun, ImportedJob, LedgerRun, LfxTable } from '../types'
 import { FakeObjectStore, FakeParquet, FakeTinybird, fakeObjectStore, fakeTinybird } from './fakes'
 import { FIXTURE_FROM_DAY, discoveredRun, ledgerStatuses } from './fixtures'
@@ -140,11 +140,12 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
   ): Promise<LedgerRun> {
     const run = discoveredRun(table, day, exportId, overrides)
     await insertDiscoveredRuns(qx, [run])
+    const columns = parquet.columns ?? TABLE_TARGETS[table].columns
     store.parquet.set(run.dataUri.replace('s3://', ''), {
       rows: parquet.rows ?? run.rows,
-      columns: parquet.columns ?? TABLE_TARGETS[table].columns,
+      columns,
       nullCounts: {
-        ...Object.fromEntries(TABLE_TARGETS[table].columns.map((column) => [column, 0])),
+        ...Object.fromEntries(columns.map((column) => [column, 0])),
         ...parquet.nullCounts,
       },
       data: { date: dateValues(day), ...(parquet.data ?? PARQUET_DATA) },
@@ -708,6 +709,44 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     )
     expect(tinybird.imports).toEqual([])
   })
+
+  describe.each(['totals', 'versions', 'countries', 'companies'] as const)(
+    'download splits of %s',
+    (table) => {
+      it.each([
+        ['an older file without the splits', TABLE_TARGETS[table].columns],
+        ['a file with the splits', [...TABLE_TARGETS[table].columns, ...DOWNLOAD_SPLIT_COLUMNS]],
+      ])('imports %s', async (_, columns) => {
+        const run = await seedRun(table, '2099-12-10', {}, { columns })
+
+        await importAndVerify(run)
+
+        expect(tinybird.imports).toEqual([
+          expect.objectContaining({
+            name: TABLE_TARGETS[table].importDatasource,
+            options: expect.objectContaining({ mode: 'replace', format: 'parquet' }),
+          }),
+        ])
+      })
+
+      it('fails before calling Tinybird when a split has empty values', async () => {
+        const run = await seedRun(
+          table,
+          '2099-12-10',
+          {},
+          {
+            columns: [...TABLE_TARGETS[table].columns, ...DOWNLOAD_SPLIT_COLUMNS],
+            nullCounts: { downloadsDatacenter: 1 },
+          },
+        )
+
+        await expect(importAndVerify(run)).rejects.toThrow(
+          new VerificationError('Parquet column downloadsDatacenter has empty values'),
+        )
+        expect(tinybird.imports).toEqual([])
+      })
+    },
+  )
 
   it.each([
     ['another day', dateValues('2099-12-09'), '2099-12-09'],

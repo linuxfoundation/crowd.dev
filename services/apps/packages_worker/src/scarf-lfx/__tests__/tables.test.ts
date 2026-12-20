@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest'
 
 import { MAX_JOBS_PER_IMPORT } from '../retryPolicy'
 import {
+  DOWNLOAD_SPLIT_COLUMNS,
   LANDING_TTL_DAYS,
   TABLE_TARGETS,
   REEXPORT_WINDOW_DAYS,
   cascadeSql,
+  nonNullColumns,
   replaceCondition,
   verificationSql,
 } from '../tables'
@@ -80,5 +82,41 @@ describe('landing TTL', () => {
     )
     expect(datasource).toContain(`toIntervalDay(${LANDING_TTL_DAYS})`)
     expect(LANDING_TTL_DAYS).toBeGreaterThan(REEXPORT_WINDOW_DAYS)
+  })
+})
+
+describe('download split columns', () => {
+  const tinybird = (file: string) =>
+    readFileSync(resolve(__dirname, '../../../../../libs/tinybird', file), 'utf8')
+  const SPLIT_TABLES = ['totals', 'versions', 'countries', 'companies'] as const
+
+  it.each(SPLIT_TABLES)('imports the splits of %s without requiring them', (table) => {
+    const target = TABLE_TARGETS[table]
+    expect(target.optionalColumns).toEqual(DOWNLOAD_SPLIT_COLUMNS)
+    for (const column of DOWNLOAD_SPLIT_COLUMNS) {
+      expect(target.columns).not.toContain(column)
+    }
+  })
+
+  it('checks the splits for nulls only when the file has them', () => {
+    const oldFile = [...TABLE_TARGETS.totals.columns]
+    expect(nonNullColumns('totals', oldFile)).toEqual(['date', 'downloadsCount'])
+    expect(nonNullColumns('totals', [...oldFile, ...DOWNLOAD_SPLIT_COLUMNS])).toEqual([
+      'date',
+      'downloadsCount',
+      ...DOWNLOAD_SPLIT_COLUMNS,
+    ])
+  })
+
+  it.each(SPLIT_TABLES)('stores the splits of %s in Tinybird with 0 as default', (table) => {
+    const name = `package_downloads_daily_${table}`
+    const landing = tinybird(`datasources/${name}_import.datasource`)
+    const stored = tinybird(`datasources/${name}.datasource`)
+    const pipe = tinybird(`pipes/${name}_MV.pipe`)
+    for (const column of DOWNLOAD_SPLIT_COLUMNS) {
+      expect(landing).toContain(`\`${column}\` UInt64 \`json:$.${column}\` DEFAULT 0`)
+      expect(stored).toContain(`\`${column}\` UInt64 DEFAULT 0`)
+      expect(pipe).toMatch(new RegExp(`^\\s+${column},?$`, 'm'))
+    }
   })
 })

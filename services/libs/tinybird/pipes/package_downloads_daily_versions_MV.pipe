@@ -16,7 +16,11 @@ SQL >
         packagePurl AS purl,
         date,
         version,
-        downloadsCount
+        downloadsCount,
+        downloadsBot,
+        downloadsNonBot,
+        downloadsDatacenter,
+        downloadsNonDatacenter
     FROM package_downloads_daily_versions_import
 
 TYPE MATERIALIZED

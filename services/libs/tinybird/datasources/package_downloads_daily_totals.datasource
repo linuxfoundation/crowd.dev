@@ -7,12 +7,17 @@ DESCRIPTION >
     - `purl` is the package purl as exported, including qualifiers; `pkg:docker/<image>` when the export has only a Docker image.
     - `date` is the UTC download day.
     - `downloadsCount` is the number of downloads that day.
+    - `downloadsBot` and `downloadsNonBot` split `downloadsCount` into downloads by bots and by everyone else; `downloadsDatacenter` and `downloadsNonDatacenter` split it into downloads from datacenter (hosting) networks and from other networks. Each pair adds up to `downloadsCount`. All four are 0 for days imported from an export without them, which means the day was not split.
 
 SCHEMA >
     `ecosystem` LowCardinality(String),
     `purl` String,
     `date` Date,
-    `downloadsCount` UInt64
+    `downloadsCount` UInt64,
+    `downloadsBot` UInt64 DEFAULT 0,
+    `downloadsNonBot` UInt64 DEFAULT 0,
+    `downloadsDatacenter` UInt64 DEFAULT 0,
+    `downloadsNonDatacenter` UInt64 DEFAULT 0
 
 ENGINE MergeTree
 ENGINE_PARTITION_KEY toYYYYMMDD(date)
