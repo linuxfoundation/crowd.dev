@@ -155,6 +155,14 @@ describe('company attributes', () => {
     }
   })
 
+  it('keeps the Fortune 500 and Forbes Global 2000 ranks as nullable numbers', () => {
+    const ranks = laterColumns.filter(({ name }) => name.endsWith('Ranking'))
+    expect(ranks.map(({ name, type }) => [name, type])).toEqual([
+      ['fortuneRanking', 'Nullable(UInt16)'],
+      ['forbesRanking', 'Nullable(UInt16)'],
+    ])
+  })
+
   it('finds full rows by a later column that older files leave null', () => {
     expect(laterColumns.find(({ name }) => name === FULL_COMPANY_ROW_COLUMN)?.type).toBe(
       'Nullable(Bool)',

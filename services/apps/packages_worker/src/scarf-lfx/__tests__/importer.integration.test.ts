@@ -69,6 +69,8 @@ const FULL_COMPANY_COLUMNS = [
   'createdAt',
   'domainAliases',
   FULL_COMPANY_ROW_COLUMN,
+  'fortuneRanking',
+  'forbesRanking',
 ]
 
 function matching(run: DiscoveredRun) {

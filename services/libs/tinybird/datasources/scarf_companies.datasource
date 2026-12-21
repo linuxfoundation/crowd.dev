@@ -16,6 +16,7 @@ DESCRIPTION >
     - `lei` is the company's Legal Entity Identifier.
     - `companyEstimatedAnnualRevenueUsd` is the estimated annual revenue in USD; `companyEstimatedRevenueRange` is the estimate as a range label, with its bounds in USD in `companyEstimatedRevenueRangeLowerBound` and `companyEstimatedRevenueRangeUpperBound`.
     - `scarfTopCompany` is true for companies Scarf counts among its top companies.
+    - `fortuneRanking` and `forbesRanking` are the company's Fortune 500 and Forbes Global 2000 ranks in Scarf; null when the company is not ranked. A rank change alone does not change `updatedAt`, so it shows once the company changes or is exported again.
 
 SCHEMA >
     `companyId` UInt64 `json:$.companyId`,
@@ -40,7 +41,9 @@ SCHEMA >
     `companyEstimatedRevenueRange` Nullable(String) `json:$.companyEstimatedRevenueRange`,
     `companyEstimatedRevenueRangeLowerBound` Nullable(Int64) `json:$.companyEstimatedRevenueRangeLowerBound`,
     `companyEstimatedRevenueRangeUpperBound` Nullable(Int64) `json:$.companyEstimatedRevenueRangeUpperBound`,
-    `scarfTopCompany` Nullable(Bool) `json:$.scarfTopCompany`
+    `scarfTopCompany` Nullable(Bool) `json:$.scarfTopCompany`,
+    `fortuneRanking` Nullable(UInt16) `json:$.fortuneRanking`,
+    `forbesRanking` Nullable(UInt16) `json:$.forbesRanking`
 
 ENGINE ReplacingMergeTree
 ENGINE_SORTING_KEY companyId
