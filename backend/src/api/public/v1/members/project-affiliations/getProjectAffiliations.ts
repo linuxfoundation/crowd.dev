@@ -75,6 +75,7 @@ export async function getProjectAffiliations(req: Request, res: Response): Promi
       projectSlug: segment.slug,
       projectName: segment.name,
       projectLogo: segment.projectLogo ?? null,
+      projectGroupSlug: segment.grandparentSlug,
       contributionCount: Number(segment.activityCount),
       roles,
       affiliations,

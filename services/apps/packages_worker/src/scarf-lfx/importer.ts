@@ -23,8 +23,8 @@ import { ObjectStore, ParquetInfo, parseS3Uri } from './s3'
 import {
   TABLE_TARGETS,
   cascadeSql,
+  nonNullColumns,
   replaceCondition,
-  requiredColumns,
   verificationSql,
 } from './tables'
 import { ImportedJob, JobRow, LedgerRun, S3Location } from './types'
@@ -96,10 +96,11 @@ async function hasNulls(
 async function checkRequiredColumns(
   store: ObjectStore,
   run: LedgerRun,
-  nullCounts: ParquetInfo['nullCounts'],
+  parquet: ParquetInfo,
 ): Promise<void> {
   const file = parseS3Uri(run.dataUri)
-  for (const column of requiredColumns(run.table)) {
+  const { nullCounts } = parquet
+  for (const column of nonNullColumns(run.table, parquet.columns)) {
     const nulls = nullCounts[column] ?? (await hasNulls(store, file, column))
     if (nulls) throw new VerificationError(`Parquet column ${column} has empty values`)
   }
@@ -137,7 +138,7 @@ export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promi
     throw new VerificationError(`Parquet file is missing columns: ${missing.join(', ')}`)
   }
   expectEqual('Parquet row count', parquet.rows, run.rows, 'the file')
-  await checkRequiredColumns(store, run, parquet.nullCounts)
+  await checkRequiredColumns(store, run, parquet)
   if (TABLE_TARGETS[run.table].mode === 'replace') await checkDay(store, run)
 
   if (!TABLE_TARGETS[run.table].hasPackages) return

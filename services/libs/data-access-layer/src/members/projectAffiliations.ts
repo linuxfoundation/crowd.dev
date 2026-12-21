@@ -4,6 +4,7 @@ export interface IProjectAffiliationSegment {
   id: string
   slug: string
   name: string
+  grandparentSlug: string
   activityCount: number
   projectLogo: string | null
 }
@@ -47,6 +48,7 @@ export async function fetchMemberProjectSegments(
         s.id,
         s.slug,
         s.name,
+        s."grandparentSlug",
         msa."activityCount",
         ip."logoUrl" AS "projectLogo"
       FROM "memberSegmentsAgg" msa

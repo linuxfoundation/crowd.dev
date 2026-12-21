@@ -70,6 +70,8 @@
     "backfill:maven-repo-url:local": "set -a && . ../../../backend/.env.dist.local && . ../../../backend/.env.override.local && set +a && SERVICE=maven LOG_LEVEL=info tsx src/bin/maven-repo-url-backfill.ts",
     "backfill:republished-maven": "SERVICE=maven tsx src/bin/republished-maven-backfill.ts",
     "backfill:republished-maven:local": "set -a && . ../../../backend/.env.dist.local && . ../../../backend/.env.override.local && set +a && SERVICE=maven LOG_LEVEL=info tsx src/bin/republished-maven-backfill.ts",
+    "backfill:manifest-repo-links": "SERVICE=manifest-repo-link-backfill tsx src/bin/manifest-repo-link-backfill.ts",
+    "backfill:manifest-repo-links:local": "set -a && . ../../../backend/.env.dist.local && . ../../../backend/.env.override.local && set +a && SERVICE=manifest-repo-link-backfill LOG_LEVEL=info tsx src/bin/manifest-repo-link-backfill.ts",
     "import:maven-maintainers": "SERVICE=maven tsx src/maven/scripts/importMaintainersFromCsv.ts",
     "import:maven-maintainers:local": "set -a && . ../../../backend/.env.dist.local && . ../../../backend/.env.override.local && set +a && SERVICE=maven tsx src/maven/scripts/importMaintainersFromCsv.ts",
     "import:sonatype-popularity": "SERVICE=maven tsx src/maven/scripts/importSonatypePopularityFromCsv.ts",

@@ -17,7 +17,11 @@ SQL >
         date,
         companyId,
         domain,
-        downloadsCount
+        downloadsCount,
+        downloadsBot,
+        downloadsNonBot,
+        downloadsDatacenter,
+        downloadsNonDatacenter
     FROM package_downloads_daily_companies_import
 
 TYPE MATERIALIZED

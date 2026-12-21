@@ -42,8 +42,14 @@ match or the jobs are never picked up.
 | `github-repos-enricher`    | none                       | `enricher/`                                  | None: a continuous loop that enriches GitHub repos (activity snapshot, well-known files)                                                                                                                                                                                                   |
 | `dockerhub-sync`           | none                       | `dockerhub/`                                 | None: a long-running sync of Docker Hub repositories and pulls                                                                                                                                                                                                                             |
 
-One-off backfills, run by hand: `maven-backfill`, `maven-repo-url-backfill` and
-`stewardship-backfill` (`src/bin/`).
+One-off backfills, run by hand: `maven-backfill`, `maven-repo-url-backfill`,
+`manifest-repo-link-backfill` and `stewardship-backfill` (`src/bin/`).
+
+`manifest-repo-link-backfill` (`pnpm backfill:manifest-repo-links`) links packages that have no live
+repo link from their stored `declared_repository_url` and `homepage`, for npm, NuGet, Maven, RubyGems,
+PyPI and Cargo. `--signal` defaults to `secondary` (homepage links only). Run with `--dry-run` first,
+then one `--ecosystem` at a time, smallest first. Each batch logs its last id; resume an interrupted
+pass with `--ecosystem <one> --after-id <id>`.
 
 ## Sources
 
