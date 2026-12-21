@@ -128,7 +128,7 @@ export async function scarfLfxClaimRun(key: RunKey): Promise<LedgerRun | null> {
 export async function scarfLfxCheckParquet(run: LedgerRun): Promise<void> {
   const deps = await getDeps()
   try {
-    await withHeartbeats(() => precheckParquet(deps.store, run))
+    await withHeartbeats(() => precheckParquet(deps.store, deps.tinybirdQueries, run))
   } catch (err) {
     throw toActivityError(err)
   }
