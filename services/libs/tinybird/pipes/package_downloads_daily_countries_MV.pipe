@@ -16,7 +16,11 @@ SQL >
         packagePurl AS purl,
         date,
         country,
-        downloadsCount
+        downloadsCount,
+        downloadsBot,
+        downloadsNonBot,
+        downloadsDatacenter,
+        downloadsNonDatacenter
     FROM package_downloads_daily_countries_import
 
 TYPE MATERIALIZED

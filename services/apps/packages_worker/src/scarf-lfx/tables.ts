@@ -12,17 +12,28 @@ export interface TableTarget {
   importDatasource: string
   datasource: string
   columns: string[]
+  optionalColumns?: string[]
   mode: 'replace' | 'append'
   hasDownloadsCount: boolean
   hasPackages: boolean
   cascadeDatasource?: string
 }
 
+// Each pair adds up to downloadsCount. Tinybird stores 0 in all four for an older file without
+// them, so all 0 means the day was not split.
+export const DOWNLOAD_SPLIT_COLUMNS = [
+  'downloadsBot',
+  'downloadsNonBot',
+  'downloadsDatacenter',
+  'downloadsNonDatacenter',
+]
+
 export const TABLE_TARGETS: Record<LfxTable, TableTarget> = {
   totals: {
     importDatasource: 'package_downloads_daily_totals_import',
     datasource: 'package_downloads_daily_totals',
     columns: [...PACKAGE_COLUMNS, 'date', 'downloadsCount'],
+    optionalColumns: DOWNLOAD_SPLIT_COLUMNS,
     mode: 'replace',
     hasDownloadsCount: true,
     hasPackages: true,
@@ -31,6 +42,7 @@ export const TABLE_TARGETS: Record<LfxTable, TableTarget> = {
     importDatasource: 'package_downloads_daily_versions_import',
     datasource: 'package_downloads_daily_versions',
     columns: [...PACKAGE_COLUMNS, 'date', 'version', 'downloadsCount'],
+    optionalColumns: DOWNLOAD_SPLIT_COLUMNS,
     mode: 'replace',
     hasDownloadsCount: true,
     hasPackages: true,
@@ -39,6 +51,7 @@ export const TABLE_TARGETS: Record<LfxTable, TableTarget> = {
     importDatasource: 'package_downloads_daily_countries_import',
     datasource: 'package_downloads_daily_countries',
     columns: [...PACKAGE_COLUMNS, 'date', 'country', 'downloadsCount'],
+    optionalColumns: DOWNLOAD_SPLIT_COLUMNS,
     mode: 'replace',
     hasDownloadsCount: true,
     hasPackages: true,
@@ -47,6 +60,7 @@ export const TABLE_TARGETS: Record<LfxTable, TableTarget> = {
     importDatasource: 'package_downloads_daily_companies_import',
     datasource: 'package_downloads_daily_companies',
     columns: [...PACKAGE_COLUMNS, 'date', 'companyId', 'domain', 'downloadsCount'],
+    optionalColumns: DOWNLOAD_SPLIT_COLUMNS,
     mode: 'replace',
     hasDownloadsCount: true,
     hasPackages: true,
@@ -73,6 +87,13 @@ export const TABLE_TARGETS: Record<LfxTable, TableTarget> = {
 // Every column but the package IDs, which have a default in Tinybird.
 export function requiredColumns(table: LfxTable): string[] {
   return TABLE_TARGETS[table].columns.filter((column) => !PACKAGE_COLUMNS.includes(column))
+}
+
+export function nonNullColumns(table: LfxTable, fileColumns: string[]): string[] {
+  const optional = (TABLE_TARGETS[table].optionalColumns ?? []).filter((column) =>
+    fileColumns.includes(column),
+  )
+  return [...requiredColumns(table), ...optional]
 }
 
 export function dayKey(day: string): string {

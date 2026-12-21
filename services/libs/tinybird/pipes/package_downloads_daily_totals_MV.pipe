@@ -15,7 +15,11 @@ SQL >
         ) AS ecosystem,
         packagePurl AS purl,
         date,
-        downloadsCount
+        downloadsCount,
+        downloadsBot,
+        downloadsNonBot,
+        downloadsDatacenter,
+        downloadsNonDatacenter
     FROM package_downloads_daily_totals_import
 
 TYPE MATERIALIZED

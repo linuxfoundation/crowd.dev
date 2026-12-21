@@ -4,6 +4,7 @@ DESCRIPTION >
     - Each export day is replaced with `replace_condition=toYYYYMMDD(date) = YYYYMMDD`. The replace cascades through `package_downloads_daily_countries_MV`, which needs the same partition key in `package_downloads_daily_countries`.
     - `lfxPurl` and `lfxRepoDocker` identify the package; `lfxRepoDocker` is used only when `lfxPurl` is empty.
     - `date` is the UTC download day.
+    - `downloadsBot`, `downloadsNonBot`, `downloadsDatacenter` and `downloadsNonDatacenter` split `downloadsCount` by bot and by datacenter network. Older export files lack them; their rows get 0 in all four.
     - `importedAt` is when the file was loaded. The TTL uses it instead of `date`: Tinybird copies the rows through tables with this TTL before they reach the views, so a TTL on `date` would silently drop rows of older days.
 
 SCHEMA >
@@ -12,7 +13,11 @@ SCHEMA >
     `date` Date `json:$.date`,
     `country` LowCardinality(String) `json:$.country`,
     `downloadsCount` UInt64 `json:$.downloadsCount`,
-    `importedAt` DateTime `json:$.importedAt` DEFAULT now()
+    `importedAt` DateTime `json:$.importedAt` DEFAULT now(),
+    `downloadsBot` UInt64 `json:$.downloadsBot` DEFAULT 0,
+    `downloadsNonBot` UInt64 `json:$.downloadsNonBot` DEFAULT 0,
+    `downloadsDatacenter` UInt64 `json:$.downloadsDatacenter` DEFAULT 0,
+    `downloadsNonDatacenter` UInt64 `json:$.downloadsNonDatacenter` DEFAULT 0
 
 ENGINE MergeTree
 ENGINE_PARTITION_KEY toYYYYMMDD(date)
