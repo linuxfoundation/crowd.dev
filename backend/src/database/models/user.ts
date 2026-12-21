@@ -134,16 +134,6 @@ export default (sequelize, DataTypes) => {
       as: 'tenants',
     })
 
-    models.user.hasMany(models.file, {
-      as: { singular: 'avatar', plural: 'avatars' },
-      foreignKey: 'belongsToId',
-      // constraints: false,
-      scope: {
-        belongsTo: models.user.getTableName(),
-        belongsToColumn: 'avatars',
-      },
-    })
-
     models.user.belongsTo(models.user, {
       as: 'createdBy',
     })

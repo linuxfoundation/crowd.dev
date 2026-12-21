@@ -91,35 +91,6 @@ export function findIndividualNoAccountOrganizationId(qx: QueryExecutor): Promis
   return findOrgIdByUniqueDisplayName(qx, INDIVIDUAL_NO_ACCOUNT_ORGANIZATION_NAME)
 }
 
-export async function findOrgBySourceId(
-  qx: QueryExecutor,
-  segmentId: string,
-  platform: string,
-  sourceId: string,
-): Promise<IDbOrganization | null> {
-  const result = await qx.selectOneOrNone(
-    `
-    with
-        "organizationsWithSourceIdAndSegment" as (
-            select oi."organizationId"
-            from "organizationIdentities" oi
-            join "organizationSegments" os on oi."organizationId" = os."organizationId"
-            where
-                  oi.platform = $(platform)
-                  and oi."sourceId" = $(sourceId)
-                  and os."segmentId" =  $(segmentId)
-            order by oi."updatedAt" desc
-            limit 1
-        )
-    select ${prepareSelectColumns(ORG_SELECT_COLUMNS, 'o')}
-    from organizations o
-    where o.id in (select distinct "organizationId" from "organizationsWithSourceIdAndSegment");`,
-    { sourceId, segmentId, platform },
-  )
-
-  return result
-}
-
 export async function findOrgsByIds(
   qx: QueryExecutor,
   organizationIds: string[],

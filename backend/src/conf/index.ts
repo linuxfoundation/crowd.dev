@@ -14,7 +14,6 @@ import {
   CrowdAnalyticsConfiguration,
   DbConfiguration,
   DiscordConfiguration,
-  EagleEyeConfiguration,
   EncryptionConfiguration,
   EnrichmentConfiguration,
   GithubTokenConfiguration,
@@ -124,8 +123,6 @@ export const ENRICHMENT_CONFIG: EnrichmentConfiguration =
 
 export const ORGANIZATION_ENRICHMENT_CONFIG: OrganizationEnrichmentConfiguration =
   config.get<OrganizationEnrichmentConfiguration>('organizationEnrichment')
-
-export const EAGLE_EYE_CONFIG: EagleEyeConfiguration = config.get<EagleEyeConfiguration>('eagleEye')
 
 export const GITHUB_TOKEN_CONFIG: GithubTokenConfiguration =
   config.get<GithubTokenConfiguration>('githubToken')

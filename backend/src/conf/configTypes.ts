@@ -122,11 +122,6 @@ export interface OrganizationEnrichmentConfiguration {
   apiKey: string
 }
 
-export interface EagleEyeConfiguration {
-  url: string
-  apiKey: string
-}
-
 export interface GithubTokenConfiguration {
   clientId: string
   installationId: string

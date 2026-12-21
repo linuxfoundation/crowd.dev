@@ -159,26 +159,6 @@ export default class TenantUserRepository {
     return tenantUser
   }
 
-  static async updateEagleEyeSettings(userId: string, data, options: IRepositoryOptions) {
-    const currentUser = SequelizeRepository.getCurrentUser(options)
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const tenantUser = await this.findByTenantAndUser(options.currentTenant.id, userId, options)
-
-    await tenantUser.update(
-      {
-        settings: {
-          ...tenantUser.settings,
-          eagleEye: { ...tenantUser.settings.eagleEye, ...data },
-        },
-        updatedById: currentUser.id,
-      },
-      { transaction },
-    )
-
-    return tenantUser
-  }
-
   static async acceptInvitation(invitationToken, options: IRepositoryOptions) {
     const transaction = SequelizeRepository.getTransaction(options)
 

@@ -207,30 +207,6 @@ class Permissions {
         id: 'conversationRead',
         allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
       },
-      eagleEyeActionCreate: {
-        id: 'eagleEyeActionCreate',
-        allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
-      },
-      eagleEyeActionDestroy: {
-        id: 'eagleEyeActionDestroy',
-        allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
-      },
-      eagleEyeContentCreate: {
-        id: 'eagleEyeContentCreate',
-        allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
-      },
-      eagleEyeContentRead: {
-        id: 'eagleEyeContentRead',
-        allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
-      },
-      eagleEyeContentSearch: {
-        id: 'eagleEyeContentSearch',
-        allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
-      },
-      eagleEyeContentEdit: {
-        id: 'eagleEyeContentEdit',
-        allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
-      },
       noteImport: {
         id: 'noteImport',
         allowedRoles: [roles.admin, roles.projectAdmin],
