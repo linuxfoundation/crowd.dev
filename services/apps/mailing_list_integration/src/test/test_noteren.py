@@ -16,6 +16,7 @@ import os
 import runpy
 import subprocess
 import sys
+import time
 from io import StringIO
 
 import pytest
@@ -121,29 +122,39 @@ def test_message_id_cleanup_strips_angles():
     assert noteren.message_id_cleanup(None) == ""
 
 
-def test_parse_author_name_and_email():
-    name, email = noteren.parse_author("Alice Example <alice@example.com>")
-    assert name == "Alice Example"
-    assert email == "alice@example.com"
+@pytest.mark.parametrize(
+    ("author", "expected"),
+    [
+        ("Alice Example <alice@example.com>", ("Alice Example", "alice@example.com")),
+        ('"Example, Alice" <alice@example.com>', ("Example, Alice", "alice@example.com")),
+        ("From: Alice <alice@example.com>", ("Alice", "alice@example.com")),
+        ("alice@example.com", ("alice@example.com", "alice@example.com")),
+        ("Alice <alice at example.com>", ("Alice", "alice@example.com")),
+        ("Alice <alice(a)example.com>", ("Alice", "alice@example.com")),
+        ("Alice Example\n\t<alice@example.com>", ("Alice Example", "alice@example.com")),
+    ],
+)
+def test_parse_author_splits_name_and_address(author, expected):
+    assert noteren.parse_author(author) == expected
 
 
-def test_parse_author_from_prefix_stripped():
-    name, email = noteren.parse_author("From: Alice <alice@example.com>")
-    assert name == "Alice"
-    assert email == "alice@example.com"
+@pytest.mark.parametrize("filler", [" ", "<"])
+def test_parse_author_handles_long_repeated_characters_quickly(filler):
+    started = time.perf_counter()
+    noteren.parse_author(filler * 100_000)
+    assert time.perf_counter() - started < 1
 
 
-def test_parse_author_bare_address():
-    name, email = noteren.parse_author("alice@example.com")
-    assert email == "alice@example.com"
-    assert name == "alice@example.com"
+def test_get_body_raw_handles_many_lines_quickly():
+    raw = b"Subject: x\n\n" + b"a\n" * 1_000_000
+    started = time.perf_counter()
+    assert noteren.get_body_raw(raw) == "a\n" * 1_000_000
+    assert time.perf_counter() - started < 2
 
 
-def test_parse_author_obfuscated_at():
-    _, email = noteren.parse_author("Alice <alice at example.com>")
-    assert email == "alice@example.com"
-    _, email = noteren.parse_author("Alice <alice(a)example.com>")
-    assert email == "alice@example.com"
+def test_parse_author_ignores_text_past_max_length():
+    padding = "x" * noteren.MAX_AUTHOR_LENGTH
+    assert noteren.parse_author(f"{padding} <late@example.com>") == (padding, padding)
 
 
 def test_get_body_raw_splits_on_blank_line():
@@ -290,6 +301,13 @@ def test_parse_email_extracts_attributes_and_reference():
     assert data["attributes"]["source"] == "src"
     assert data["member"]["displayName"] == "Alice Example"
     assert data["timestamp"].endswith("Z")
+
+
+def test_parse_email_rejects_message_over_max_size(monkeypatch):
+    raw = b"From: A <a@example.com>\nSubject: s\n\nbody\n"
+    monkeypatch.setattr(noteren, "MAX_MESSAGE_BYTES", len(raw) - 1)
+    with pytest.raises(ValueError):
+        _parse_email(raw, "src", "chan", "c1", "b1")
 
 
 def test_parse_email_first_line_from_overrides_author_once():
