@@ -23,7 +23,12 @@ import {
   supersedeOlderPendingRuns,
 } from '../ledger'
 import { ParquetColumns } from '../s3'
-import { DOWNLOAD_SPLIT_COLUMNS, TABLE_TARGETS } from '../tables'
+import {
+  DOWNLOAD_SPLIT_COLUMNS,
+  FULL_COMPANY_ROWS_SQL,
+  FULL_COMPANY_ROW_COLUMN,
+  TABLE_TARGETS,
+} from '../tables'
 import { DiscoveredRun, ImportedJob, LedgerRun, LfxTable } from '../types'
 import { FakeObjectStore, FakeParquet, FakeTinybird, fakeObjectStore, fakeTinybird } from './fakes'
 import { FIXTURE_FROM_DAY, discoveredRun, ledgerStatuses } from './fixtures'
@@ -59,8 +64,18 @@ async function cleanupFixtures(qx: QueryExecutor): Promise<void> {
   })
 }
 
+const FULL_COMPANY_COLUMNS = [
+  ...TABLE_TARGETS.company_attributes.columns,
+  'createdAt',
+  'domainAliases',
+  FULL_COMPANY_ROW_COLUMN,
+  'fortuneRanking',
+  'forbesRanking',
+]
+
 function matching(run: DiscoveredRun) {
   return (sql: string) => {
+    if (sql === FULL_COMPANY_ROWS_SQL) return [{ rows: 0, downloadsCount: null, purls: null }]
     if (sql.includes('package_downloads_daily_uniques_ds'))
       return [{ rows: 2, purls: run.packages }]
     return [{ rows: run.rows, downloadsCount: run.downloadsCount, purls: run.packages }]
@@ -156,7 +171,7 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
 
   // The steps importScarfLfxRun runs, one activity each, without the Temporal wrapper.
   async function importAndVerify(run: LedgerRun) {
-    await precheckParquet(store, run)
+    await precheckParquet(store, tinybird, run)
     const job = await importToTinybird(deps(), run, () => false)
     return verifyImport(deps(), run, job)
   }
@@ -806,11 +821,12 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     ['the row count of the whole datasource', { row_count: 1_000_003 }],
     ['no statistics', undefined],
   ])('appends company attributes when the Tinybird job reports %s', async (_, statistics) => {
-    const run = await seedRun('company_attributes', '2099-12-10', {
-      rows: 3,
-      downloadsCount: null,
-      packages: null,
-    })
+    const run = await seedRun(
+      'company_attributes',
+      '2099-12-10',
+      { rows: 3, downloadsCount: null, packages: null },
+      { columns: FULL_COMPANY_COLUMNS },
+    )
     tinybird.job = { id: 'job-1', status: 'done', statistics }
 
     const verified = await importAndVerify(run)
@@ -824,6 +840,66 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     })
     expect(tinybird.sql).toEqual([])
     expect(await ledgerRow()).toMatchObject({ status: 'done', importedRows: null })
+  })
+
+  it.each([
+    ['an older company file with only the first columns', TABLE_TARGETS.company_attributes.columns],
+    ['a company file with the later attributes', FULL_COMPANY_COLUMNS],
+  ])('appends %s to scarf_companies', async (_, columns) => {
+    const run = await seedRun(
+      'company_attributes',
+      '2099-12-10',
+      { rows: 3, downloadsCount: null, packages: null },
+      { columns },
+    )
+
+    await importAndVerify(run)
+
+    expect(tinybird.imports).toEqual([
+      expect.objectContaining({
+        name: 'scarf_companies',
+        options: { mode: 'append', format: 'parquet', replaceCondition: undefined },
+      }),
+    ])
+  })
+
+  it('asks Tinybird for full company rows only before an older company file', async () => {
+    const older = await seedRun(
+      'company_attributes',
+      '2099-12-10',
+      { rows: 3, downloadsCount: null, packages: null },
+      { columns: TABLE_TARGETS.company_attributes.columns },
+    )
+    await precheckParquet(store, tinybird, older)
+    expect(tinybird.sql.map((query) => query.sql)).toEqual([FULL_COMPANY_ROWS_SQL])
+
+    await cleanupFixtures(qx)
+    const full = await seedRun(
+      'company_attributes',
+      '2099-12-11',
+      { rows: 3, downloadsCount: null, packages: null },
+      { columns: FULL_COMPANY_COLUMNS },
+    )
+    await precheckParquet(store, tinybird, full)
+    expect(tinybird.sql).toEqual([])
+  })
+
+  it('fails an older company file before calling Tinybird once full company rows exist', async () => {
+    const run = await seedRun(
+      'company_attributes',
+      '2099-12-10',
+      { rows: 3, downloadsCount: null, packages: null },
+      { columns: TABLE_TARGETS.company_attributes.columns },
+    )
+    tinybird.answer = () => [{ rows: 2, downloadsCount: null, purls: null }]
+
+    await expect(importAndVerify(run)).rejects.toThrow(
+      new VerificationError(
+        'Parquet file has no scarfTopCompany column, and scarf_companies already has rows ' +
+          'with it; re-export the day',
+      ),
+    )
+    expect(tinybird.imports).toEqual([])
   })
 
   it('fails an append when Tinybird rejected lines', async () => {
