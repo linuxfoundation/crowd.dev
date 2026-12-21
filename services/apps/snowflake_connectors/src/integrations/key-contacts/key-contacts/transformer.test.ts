@@ -235,6 +235,10 @@ describe('KeyContactsKeyContactsTransformer', () => {
     ['a profile site with a query string', { ORG_WEBSITE: 'linkedin.com?trk=acme' }],
     ['a page on a bare hosting site', { ORG_WEBSITE: 'wordpress.com/acme' }],
     ['a Google Sites page', { ORG_WEBSITE: 'https://sites.google.com/view/acme' }],
+    [
+      'a bare shared subdomain that a word of the account name matches',
+      { ACCOUNT_NAME: 'Acme Sites', ORG_WEBSITE: 'sites.google.com' },
+    ],
     ['only a free-mail alias', { ORG_WEBSITE: null, ORG_DOMAIN_ALIASES: 'gmail.com' }],
     [
       'only aliases without a hostname',

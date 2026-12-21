@@ -229,6 +229,7 @@ export class KeyContactsKeyContactsTransformer extends TransformerBase {
       !sharedSite ||
       (BARE_HOST_RE.test(website) &&
         host === sharedSite &&
+        host === domain &&
         (accountName ?? '')
           .toLowerCase()
           .split(/[^\p{L}\p{N}]+/u)
