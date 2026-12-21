@@ -6,12 +6,41 @@ DESCRIPTION >
     - `name` is the company name.
     - `domain` is the company domain.
     - `updatedAt` is when Scarf last changed the company; the newest version wins.
+    - The columns after `updatedAt` came later. They are empty (null, or `[]` for arrays) in rows from older exports; `scarfTopCompany` is null only there. Once such full rows exist, the worker refuses an older file, because on an equal `updatedAt` the row appended last wins.
+    - `createdAt` is when Scarf created the company; null when Scarf has no date.
+    - `domainAliases` are other domains of the company.
+    - `description`, `logo`, `industry`, `companySize` and `linkedinUrl` come from Scarf's company data vendors; null when unknown.
+    - `country`, `state`, `city` and `address` are the company's location as Scarf has it; `country` is a name, not a code.
+    - `techStack` lists technologies the company uses.
+    - `sicCodes` are the company's SIC industry codes.
+    - `lei` is the company's Legal Entity Identifier.
+    - `companyEstimatedAnnualRevenueUsd` is the estimated annual revenue in USD; `companyEstimatedRevenueRange` is the estimate as a range label, with its bounds in USD in `companyEstimatedRevenueRangeLowerBound` and `companyEstimatedRevenueRangeUpperBound`.
+    - `scarfTopCompany` is true for companies Scarf counts among its top companies.
 
 SCHEMA >
     `companyId` UInt64 `json:$.companyId`,
     `name` String `json:$.name`,
     `domain` String `json:$.domain`,
-    `updatedAt` DateTime64(3) `json:$.updatedAt`
+    `updatedAt` DateTime64(3) `json:$.updatedAt`,
+    `createdAt` Nullable(DateTime64(3)) `json:$.createdAt`,
+    `domainAliases` Array(String) `json:$.domainAliases[:]` DEFAULT [],
+    `description` Nullable(String) `json:$.description`,
+    `logo` Nullable(String) `json:$.logo`,
+    `industry` Nullable(String) `json:$.industry`,
+    `country` Nullable(String) `json:$.country`,
+    `state` Nullable(String) `json:$.state`,
+    `city` Nullable(String) `json:$.city`,
+    `address` Nullable(String) `json:$.address`,
+    `companySize` Nullable(String) `json:$.companySize`,
+    `techStack` Array(String) `json:$.techStack[:]` DEFAULT [],
+    `linkedinUrl` Nullable(String) `json:$.linkedinUrl`,
+    `sicCodes` Array(Int32) `json:$.sicCodes[:]` DEFAULT [],
+    `lei` Nullable(String) `json:$.lei`,
+    `companyEstimatedAnnualRevenueUsd` Nullable(Int64) `json:$.companyEstimatedAnnualRevenueUsd`,
+    `companyEstimatedRevenueRange` Nullable(String) `json:$.companyEstimatedRevenueRange`,
+    `companyEstimatedRevenueRangeLowerBound` Nullable(Int64) `json:$.companyEstimatedRevenueRangeLowerBound`,
+    `companyEstimatedRevenueRangeUpperBound` Nullable(Int64) `json:$.companyEstimatedRevenueRangeUpperBound`,
+    `scarfTopCompany` Nullable(Bool) `json:$.scarfTopCompany`
 
 ENGINE ReplacingMergeTree
 ENGINE_SORTING_KEY companyId

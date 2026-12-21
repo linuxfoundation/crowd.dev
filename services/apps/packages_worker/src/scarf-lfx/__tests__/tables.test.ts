@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { MAX_JOBS_PER_IMPORT } from '../retryPolicy'
 import {
   DOWNLOAD_SPLIT_COLUMNS,
+  FULL_COMPANY_ROWS_SQL,
+  FULL_COMPANY_ROW_COLUMN,
   LANDING_TTL_DAYS,
   TABLE_TARGETS,
   REEXPORT_WINDOW_DAYS,
@@ -118,5 +120,48 @@ describe('download split columns', () => {
       expect(stored).toContain(`\`${column}\` UInt64 DEFAULT 0`)
       expect(pipe).toMatch(new RegExp(`^\\s+${column},?$`, 'm'))
     }
+  })
+})
+
+describe('company attributes', () => {
+  const schema = readFileSync(
+    resolve(__dirname, '../../../../../libs/tinybird/datasources/scarf_companies.datasource'),
+    'utf8',
+  )
+  const columns = [...schema.matchAll(/^ {4}`(\w+)` (.+?) `json:[^`]+`(.*?),?$/gm)].map(
+    ([, name, type, rest]) => ({ name, type, rest }),
+  )
+  const laterColumns = columns.filter(
+    ({ name }) => !TABLE_TARGETS.company_attributes.columns.includes(name),
+  )
+
+  it('requires only the columns that older company files have too', () => {
+    expect(TABLE_TARGETS.company_attributes.columns).toEqual([
+      'companyId',
+      'name',
+      'domain',
+      'updatedAt',
+    ])
+    expect(columns.slice(0, 4).map(({ name }) => name)).toEqual(
+      TABLE_TARGETS.company_attributes.columns,
+    )
+  })
+
+  it('leaves the later columns null or [] in rows of an older file', () => {
+    expect(laterColumns.length).toBeGreaterThan(0)
+    for (const { name, type, rest } of laterColumns) {
+      const empty = type.startsWith('Nullable(') || rest.trim() === 'DEFAULT []'
+      expect(empty, name).toBe(true)
+    }
+  })
+
+  it('finds full rows by a later column that older files leave null', () => {
+    expect(laterColumns.find(({ name }) => name === FULL_COMPANY_ROW_COLUMN)?.type).toBe(
+      'Nullable(Bool)',
+    )
+    expect(FULL_COMPANY_ROWS_SQL).toBe(
+      'SELECT count() AS rows, NULL AS downloadsCount, NULL AS purls ' +
+        'FROM scarf_companies WHERE isNotNull(scarfTopCompany) FORMAT JSON',
+    )
   })
 })
