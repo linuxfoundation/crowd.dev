@@ -41,6 +41,7 @@ const SHARED_SITE_HOSTS = [
   'instagram.com',
   'linkedin.com',
   'netlify.app',
+  'sites.google.com',
   'square.site',
   'twitter.com',
   'vercel.app',
