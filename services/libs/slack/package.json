@@ -6,7 +6,7 @@
     "@crowd/common": "workspace:*",
     "@crowd/logging": "workspace:*",
     "@slack/web-api": "^7.19.0",
-    "@slack/webhook": "^6.1.0"
+    "@slack/webhook": "^7.2.0"
   },
   "devDependencies": {
     "@types/node": "catalog:"

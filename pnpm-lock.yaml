@@ -2912,10 +2912,10 @@ importers:
         version: link:../logging
       '@slack/web-api':
         specifier: ^7.19.0
-        version: 7.19.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+        version: 7.19.0
       '@slack/webhook':
-        specifier: ^6.1.0
-        version: 6.1.0(debug@4.4.3(supports-color@8.1.1))
+        specifier: ^7.2.0
+        version: 7.2.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -5152,10 +5152,6 @@ packages:
     resolution: {integrity: sha512-6cmdPrV/RYfd2U0mDGiMK8S7OJqpCTm7enMLRR3edccsPX8j7zXTLnaEF4fhxxJJTAIOil6+qZrnUPTuaLvwrQ==}
     engines: {node: '>= 18', npm: '>= 8.6.0'}
 
-  '@slack/types@1.10.0':
-    resolution: {integrity: sha512-tA7GG7Tj479vojfV3AoxbckalA48aK6giGjNtgH6ihpLwTyHE3fIgRrvt8TWfLwW8X8dyu7vgmAsGLRG7hWWOg==}
-    engines: {node: '>= 8.9.0', npm: '>= 5.5.1'}
-
   '@slack/types@2.22.0':
     resolution: {integrity: sha512-sZ9lIgJhPX2qft/tKWiklFlc0o1FWeI7QtciZJfW1+ErH1eGGHvOZ8e73sleTCFEFJp1q/R0WeS8Oa7AsiDprg==}
     engines: {node: '>= 12.13.0', npm: '>= 6.12.0'}
@@ -5164,9 +5160,9 @@ packages:
     resolution: {integrity: sha512-ItjyjEZml+LDH8CjcCLRLJHh7VZtevPKExrRN3l5KWyBliyDnGAeoO4Y+K+fFBmRpKLYVPgqWMX4THldv2HVtA==}
     engines: {node: '>= 18', npm: '>= 8.6.0'}
 
-  '@slack/webhook@6.1.0':
-    resolution: {integrity: sha512-7AYNISyAjn/lA/VDwZ307K5ft5DojXgBd3DRrGoFN8XxIwIyRALdFhxBiMgAqeJH8eWoktvNwLK24R9hREEqpA==}
-    engines: {node: '>= 12.13.0', npm: '>= 6.12.0'}
+  '@slack/webhook@7.2.0':
+    resolution: {integrity: sha512-iGL0S6NI9Bv/kg3FS0J5EaLF1kd7uw5pdrfndqz+h1yhgguiVpRL7ReJg9Cia5knS9hUSCRY5MTjeroBwxdKtw==}
+    engines: {node: '>= 18', npm: '>= 8.6.0'}
 
   '@smithy/abort-controller@2.2.0':
     resolution: {integrity: sha512-wRlta7GuLWpTqtFfGo+nZyOO1vEvewdNR1R4rTxpC8XU6vG/NDyrFBhwLZsqg1NUoR1noVaXJPC/7ZK47QCySw==}
@@ -6550,9 +6546,6 @@ packages:
   axios-retry@3.2.0:
     resolution: {integrity: sha512-RK2cLMgIsAQBDhlIsJR5dOhODPigvel18XUv1dDXW+4k1FzebyfRk+C+orot6WPZOYFKSfhLwHPwVmTVOODQ5w==}
     deprecated: axios-retry is no longer maintained. See https://github.com/softonic/axios-retry for alternatives.
-
-  axios@0.21.4:
-    resolution: {integrity: sha512-ut5vewkiu8jjGBdqpM44XxjuCjq9LAKeHVmoVfHVzy8eHgxxq8SbAVQNovDA8mVi05kP0Ea/n/UzcSHcTJQfNg==}
 
   axios@0.27.2:
     resolution: {integrity: sha512-t+yRIyySRTp/wua5xEr+z1q60QmLq8ABsS5O9Me1AsE5dfKqgnCFzwiCZZ/cGNd1lq4/7akDWMxdhVlucjmnOQ==}
@@ -14846,9 +14839,25 @@ snapshots:
     dependencies:
       '@types/node': 24.13.3
 
-  '@slack/types@1.10.0': {}
-
   '@slack/types@2.22.0': {}
+
+  '@slack/web-api@7.19.0':
+    dependencies:
+      '@slack/logger': 4.0.1
+      '@slack/types': 2.22.0
+      '@types/node': 24.13.3
+      '@types/retry': 0.12.0
+      axios: 1.20.0
+      eventemitter3: 5.0.1
+      form-data: 4.0.6
+      is-electron: 2.2.2
+      is-stream: 2.0.1
+      p-queue: 6.6.2
+      p-retry: 4.6.2
+      retry: 0.13.1
+    transitivePeerDependencies:
+      - debug
+      - supports-color
 
   '@slack/web-api@7.19.0(debug@4.4.3(supports-color@5.5.0))(supports-color@5.5.0)':
     dependencies:
@@ -14868,31 +14877,17 @@ snapshots:
       - debug
       - supports-color
 
-  '@slack/web-api@7.19.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
+  '@slack/webhook@7.2.0':
     dependencies:
-      '@slack/logger': 4.0.1
       '@slack/types': 2.22.0
-      '@types/node': 24.13.3
+      '@types/node': 24.19.0
       '@types/retry': 0.12.0
-      axios: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
-      eventemitter3: 5.0.1
-      form-data: 4.0.6
-      is-electron: 2.2.2
-      is-stream: 2.0.1
-      p-queue: 6.6.2
+      axios: 1.20.0
       p-retry: 4.6.2
       retry: 0.13.1
     transitivePeerDependencies:
       - debug
       - supports-color
-
-  '@slack/webhook@6.1.0(debug@4.4.3(supports-color@8.1.1))':
-    dependencies:
-      '@slack/types': 1.10.0
-      '@types/node': 24.13.3
-      axios: 0.21.4(debug@4.4.3(supports-color@8.1.1))
-    transitivePeerDependencies:
-      - debug
 
   '@smithy/abort-controller@2.2.0':
     dependencies:
@@ -15459,11 +15454,11 @@ snapshots:
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 24.13.3
+      '@types/node': 24.19.0
 
   '@types/conventional-commits-parser@5.0.1':
     dependencies:
-      '@types/node': 24.13.3
+      '@types/node': 24.19.0
 
   '@types/cookie@0.4.1': {}
 
@@ -15471,7 +15466,7 @@ snapshots:
 
   '@types/cors@2.8.17':
     dependencies:
-      '@types/node': 24.13.3
+      '@types/node': 24.19.0
 
   '@types/cron@2.4.0':
     dependencies:
@@ -15574,7 +15569,7 @@ snapshots:
   '@types/request@2.48.12':
     dependencies:
       '@types/caseless': 0.12.5
-      '@types/node': 24.13.3
+      '@types/node': 24.19.0
       '@types/tough-cookie': 4.0.5
       form-data: 2.5.6
 
@@ -15593,7 +15588,7 @@ snapshots:
   '@types/send@0.17.4':
     dependencies:
       '@types/mime': 1.3.5
-      '@types/node': 24.13.3
+      '@types/node': 24.19.0
 
   '@types/serve-static@1.15.7':
     dependencies:
@@ -16536,12 +16531,6 @@ snapshots:
   axios-retry@3.2.0:
     dependencies:
       is-retry-allowed: 1.2.0
-
-  axios@0.21.4(debug@4.4.3(supports-color@8.1.1)):
-    dependencies:
-      follow-redirects: 1.16.3(debug@4.4.3(supports-color@8.1.1))
-    transitivePeerDependencies:
-      - debug
 
   axios@0.27.2(debug@4.4.3(supports-color@5.5.0)):
     dependencies:
@@ -21107,7 +21096,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.1
-      '@types/node': 24.13.3
+      '@types/node': 24.19.0
       long: 5.3.2
 
   proxy-addr@2.0.8:
