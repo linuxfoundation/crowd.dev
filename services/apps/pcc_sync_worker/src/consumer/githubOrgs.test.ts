@@ -142,9 +142,9 @@ describe('summarizeGithubOrgs', () => {
     ])
 
     expect(summary).toMatchObject({
-      markedShared: 1,
-      onPccProjectsWithChildren: 1,
-      pccProjectNotFound: 1,
+      rowsMarkedShared: 1,
+      rowsOnPccProjectsWithChildren: 1,
+      rowsWithoutPccProject: 1,
     })
   })
 
@@ -163,9 +163,9 @@ describe('summarizeGithubOrgs', () => {
       rows: 0,
       orgs: 0,
       orgsOnSeveralPccProjects: 0,
-      markedShared: 0,
-      onPccProjectsWithChildren: 0,
-      pccProjectNotFound: 0,
+      rowsMarkedShared: 0,
+      rowsOnPccProjectsWithChildren: 0,
+      rowsWithoutPccProject: 0,
       byPccProjectStatus: {},
     })
   })

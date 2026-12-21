@@ -3,6 +3,7 @@ import type { MetadataStore, S3Service, SnowflakeExportJob } from '@crowd/snowfl
 
 import { parseGithubOrgRow, readGithubOrgSyncMode, summarizeGithubOrgs } from './githubOrgs'
 import type { PccGithubOrg } from './githubOrgs'
+import { releaseClaimBestEffort } from './jobClaim'
 
 const log = getServiceChildLogger('githubOrgsJob')
 
@@ -34,17 +35,6 @@ async function readGithubOrgsExport(
   return { orgs, invalidRows }
 }
 
-async function releaseClaimBestEffort(
-  jobId: number,
-  metadataStore: GithubOrgsJobDeps['metadataStore'],
-): Promise<void> {
-  try {
-    await metadataStore.releaseClaim(jobId)
-  } catch (err) {
-    log.error({ jobId, err }, 'Failed to release dry-run claim')
-  }
-}
-
 export async function processGithubOrgsJob(
   job: SnowflakeExportJob,
   { s3Service, metadataStore, dryRun }: GithubOrgsJobDeps,
@@ -60,7 +50,7 @@ export async function processGithubOrgsJob(
     )
 
     if (dryRun) {
-      await releaseClaimBestEffort(job.id, metadataStore)
+      await releaseClaimBestEffort(metadataStore, job.id)
       return
     }
     await metadataStore.markCompleted(job.id, {
@@ -72,7 +62,7 @@ export async function processGithubOrgsJob(
     log.error({ jobId: job.id, err }, 'PCC GitHub orgs job failed')
 
     if (dryRun) {
-      await releaseClaimBestEffort(job.id, metadataStore)
+      await releaseClaimBestEffort(metadataStore, job.id)
       return
     }
     try {

@@ -11,7 +11,7 @@ import { DEFAULT_TENANT_ID } from '@crowd/common'
 import { DbConnOrTx, DbConnection, WRITE_DB_CONFIG, getDbConnection, pgpQx } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/slack'
-import { MetadataStore, S3Service, SnowflakeExportJob, buildPlatformFilter } from '@crowd/snowflake'
+import { MetadataStore, S3Service, SnowflakeExportJob } from '@crowd/snowflake'
 
 import { parsePccRow } from '../parser'
 import type { CdpHierarchyTarget, ParsedPccProject, PccParentMetadata } from '../parser'
@@ -44,6 +44,7 @@ import {
   restoreLfFlagOfSegment,
 } from './insightsLfFlag'
 import { becomesVisibleOnStatusChange } from './insightsVisibility'
+import { claimNextJob } from './jobClaim'
 import {
   countFormationProjectsInLfCollection,
   readLfCollectionId,
@@ -141,7 +142,11 @@ export class PccProjectConsumer {
 
     while (this.running) {
       try {
-        const job = await this.claimNextJob()
+        const job = await claimNextJob(
+          this.metadataStore,
+          CONSUMED_PLATFORMS,
+          this.dryRunProcessedJobIds,
+        )
 
         if (job) {
           this.currentPollingIntervalMs = this.pollingIntervalMs
@@ -177,18 +182,6 @@ export class PccProjectConsumer {
   // ─────────────────────────────────────────────────────────────────────────
   // Job processing
   // ─────────────────────────────────────────────────────────────────────────
-
-  // A dry run releases its claim, so a job it already read stays the oldest pending one of its
-  // platform: claiming per platform keeps that job from hiding the other platform's jobs.
-  private async claimNextJob(): Promise<SnowflakeExportJob | null> {
-    for (const platform of CONSUMED_PLATFORMS) {
-      const job = await this.metadataStore.claimOldestPendingJob(buildPlatformFilter([platform]))
-      if (!job) continue
-      if (!this.dryRun || !this.dryRunProcessedJobIds.has(job.id)) return job
-      await this.releaseClaimBestEffort(job.id)
-    }
-    return null
-  }
 
   private async dispatchJob(job: SnowflakeExportJob): Promise<void> {
     if (job.platform === GITHUB_ORGS_PLATFORM) {

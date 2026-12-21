@@ -54,9 +54,9 @@ export interface GithubOrgsSummary {
   rows: number
   orgs: number
   orgsOnSeveralPccProjects: number
-  markedShared: number
-  onPccProjectsWithChildren: number
-  pccProjectNotFound: number
+  rowsMarkedShared: number
+  rowsOnPccProjectsWithChildren: number
+  rowsWithoutPccProject: number
   byPccProjectStatus: Record<string, number>
 }
 
@@ -82,9 +82,9 @@ export function summarizeGithubOrgs(rows: PccGithubOrg[]): GithubOrgsSummary {
     orgsOnSeveralPccProjects: [...pccProjectsByOrg.values()].filter(
       (pccProjects) => pccProjects.size > 1,
     ).length,
-    markedShared: rows.filter((row) => row.markedShared).length,
-    onPccProjectsWithChildren: rows.filter((row) => row.pccChildProjects > 0).length,
-    pccProjectNotFound: rows.filter((row) => row.pccProjectName === null).length,
+    rowsMarkedShared: rows.filter((row) => row.markedShared).length,
+    rowsOnPccProjectsWithChildren: rows.filter((row) => row.pccChildProjects > 0).length,
+    rowsWithoutPccProject: rows.filter((row) => row.pccProjectName === null).length,
     byPccProjectStatus,
   }
 }
