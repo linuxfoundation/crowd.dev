@@ -849,6 +849,8 @@ export async function updateMember(
 
   const dbInstance = getDbInstance()
 
+  const changed = keys.map((key) => `"${key}" is distinct from $(${key})`).join(' or ')
+
   keys.push('updatedAt')
   // construct custom column set
   const dynamicColumnSet = new dbInstance.helpers.ColumnSet(keys, {
@@ -868,9 +870,9 @@ export async function updateMember(
   )
   const query = dbInstance.helpers.update(prepared, dynamicColumnSet)
 
-  const condition = formatSql('where id = $(id) and "updatedAt" < $(updatedAt)', {
+  const condition = formatSql(`where id = $(id) and "updatedAt" < $(updatedAt) and (${changed})`, {
+    ...prepared,
     id,
-    updatedAt,
   })
 
   return qx.selectOneOrNone(`${query} ${condition} returning *`)

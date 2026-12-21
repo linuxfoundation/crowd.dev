@@ -608,21 +608,22 @@ export async function unmergeMember(
 
   // Update primary member scalar fields — only include fields present in the payload
   // to avoid overwriting NOT NULL columns with null when the frontend omits them
-  const primaryMember = await updateMember(
-    tx,
-    memberId,
-    Object.fromEntries(
-      Object.entries({
-        joinedAt: primary.joinedAt,
-        attributes: primary.attributes,
-        displayName: primary.displayName,
-        reach: primary.reach,
-        contributions: primary.contributions,
-        manuallyChangedFields: primary.manuallyChangedFields,
-        manuallyCreated: primary.manuallyCreated,
-      }).filter(([, v]) => v !== undefined),
-    ) as MemberUpdateInput,
-  )
+  const primaryMember: MemberRow | undefined =
+    (await updateMember(
+      tx,
+      memberId,
+      Object.fromEntries(
+        Object.entries({
+          joinedAt: primary.joinedAt,
+          attributes: primary.attributes,
+          displayName: primary.displayName,
+          reach: primary.reach,
+          contributions: primary.contributions,
+          manuallyChangedFields: primary.manuallyChangedFields,
+          manuallyCreated: primary.manuallyCreated,
+        }).filter(([, v]) => v !== undefined),
+      ) as MemberUpdateInput,
+    )) ?? (await findMemberById(tx, memberId, Object.values(MemberField)))
 
   if (!primaryMember) {
     throw new BadRequestError(`Failed to update member ${memberId}`)
