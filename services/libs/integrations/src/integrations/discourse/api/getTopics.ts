@@ -3,7 +3,12 @@ import axios, { AxiosRequestConfig } from 'axios'
 import { RateLimitError } from '@crowd/types'
 
 import { IProcessStreamContext } from '../../../types'
-import { DiscourseConnectionParams, DiscourseTopicResponse, DiscourseTopicsInput } from '../types'
+import {
+  DISCOURSE_CREDENTIAL_HEADERS,
+  DiscourseConnectionParams,
+  DiscourseTopicResponse,
+  DiscourseTopicsInput,
+} from '../types'
 
 export const getDiscourseTopics = async (
   params: DiscourseConnectionParams,
@@ -23,6 +28,7 @@ export const getDiscourseTopics = async (
       'Api-Key': params.apiKey,
       'Api-Username': params.apiUsername,
     },
+    redact: DISCOURSE_CREDENTIAL_HEADERS,
     params: {
       page: input.page,
     },
@@ -36,7 +42,10 @@ export const getDiscourseTopics = async (
       // wait 5 mins
       throw new RateLimitError(5 * 60, 'discourse/gettopics')
     }
-    ctx.log.error({ err, params }, 'Error while getting Discourse categories')
+    ctx.log.error(
+      { err, forumHostName: params.forumHostname },
+      'Error while getting Discourse categories',
+    )
     throw err
   }
 }
