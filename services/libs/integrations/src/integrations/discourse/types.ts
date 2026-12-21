@@ -86,6 +86,8 @@ export interface DiscourseProcessResult {
     | DiscoursePostsByIdsResponse
 }
 
+export const DISCOURSE_CREDENTIAL_HEADERS = ['Api-Key', 'Api-Username']
+
 export interface DiscourseConnectionParams {
   apiKey: string
   apiUsername: string

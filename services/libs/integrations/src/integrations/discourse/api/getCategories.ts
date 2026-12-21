@@ -4,6 +4,7 @@ import { RateLimitError } from '@crowd/types'
 
 import { IProcessStreamContext } from '../../../types'
 import type { DiscourseCategoryResponse, DiscourseConnectionParams } from '../types'
+import { DISCOURSE_CREDENTIAL_HEADERS } from '../types'
 
 export const getDiscourseCategories = async (
   params: DiscourseConnectionParams,
@@ -21,6 +22,7 @@ export const getDiscourseCategories = async (
       'Api-Key': params.apiKey,
       'Api-Username': params.apiUsername,
     },
+    redact: DISCOURSE_CREDENTIAL_HEADERS,
   }
 
   try {
@@ -31,7 +33,10 @@ export const getDiscourseCategories = async (
       // wait 5 mins
       throw new RateLimitError(5 * 60, 'discourse/getcategories')
     }
-    ctx.log.error({ err, params }, 'Error while getting Discourse categories')
+    ctx.log.error(
+      { err, forumHostName: params.forumHostname },
+      'Error while getting Discourse categories',
+    )
     throw err
   }
 }
