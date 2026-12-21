@@ -8,6 +8,7 @@ import type {
   DiscourseUserResponse,
   DisourseUserByUsernameInput,
 } from '../types'
+import { DISCOURSE_CREDENTIAL_HEADERS } from '../types'
 
 // this methods returns ids of posts in a topic
 // then we need to parse each topic individually (can be batched)
@@ -18,7 +19,7 @@ export const getDiscourseUserByUsername = async (
 ): Promise<DiscourseUserResponse | undefined> => {
   ctx.log.info({
     message: 'Fetching user by username from Discourse',
-    params,
+    forumHostName: params.forumHostname,
     input,
   })
 
@@ -30,6 +31,7 @@ export const getDiscourseUserByUsername = async (
       'Api-Key': params.apiKey,
       'Api-Username': params.apiUsername,
     },
+    redact: DISCOURSE_CREDENTIAL_HEADERS,
   }
 
   try {
@@ -44,7 +46,10 @@ export const getDiscourseUserByUsername = async (
     if (err?.response?.status === 404) {
       return undefined
     }
-    ctx.log.error({ err, params, input }, 'Error while fetching user by username from Discourse ')
+    ctx.log.error(
+      { err, forumHostName: params.forumHostname, input },
+      'Error while fetching user by username from Discourse ',
+    )
     throw err
   }
 }

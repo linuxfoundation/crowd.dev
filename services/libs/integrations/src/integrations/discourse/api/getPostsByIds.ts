@@ -4,6 +4,7 @@ import { RateLimitError } from '@crowd/types'
 
 import { IProcessStreamContext } from '../../../types'
 import {
+  DISCOURSE_CREDENTIAL_HEADERS,
   DiscourseConnectionParams,
   DiscoursePostsByIdsInput,
   DiscoursePostsByIdsResponse,
@@ -30,7 +31,7 @@ export const getDiscoursePostsByIds = async (
 ): Promise<DiscoursePostsByIdsResponse> => {
   ctx.log.info({
     message: 'Fetching posts by ids from Discourse',
-    params,
+    forumHostName: params.forumHostname,
     input,
   })
 
@@ -48,6 +49,7 @@ export const getDiscoursePostsByIds = async (
       'Api-Key': params.apiKey,
       'Api-Username': params.apiUsername,
     },
+    redact: DISCOURSE_CREDENTIAL_HEADERS,
   }
 
   try {
@@ -58,7 +60,10 @@ export const getDiscoursePostsByIds = async (
       // wait 5 mins
       throw new RateLimitError(5 * 60, 'discourse/getpostsbyids')
     }
-    ctx.log.error({ err, params, input }, 'Error while getting posts by ids from Discourse ')
+    ctx.log.error(
+      { err, forumHostName: params.forumHostname, input },
+      'Error while getting posts by ids from Discourse ',
+    )
     throw err
   }
 }
