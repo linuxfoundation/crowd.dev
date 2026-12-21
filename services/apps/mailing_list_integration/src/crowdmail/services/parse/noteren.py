@@ -25,9 +25,6 @@ from crowdmail.errors import CommandExecutionError
 # We want to always be using utf-8
 email.charset.add_charset("utf-8", None)
 
-MAX_AUTHOR_LENGTH = 998
-MAX_MESSAGE_BYTES = 10 * 1024 * 1024
-
 # Policy we use for dealing with mail messages
 emlpolicy = email.policy.EmailPolicy(
     utf8=True,
@@ -191,7 +188,7 @@ def parse_author(author: str) -> tuple[str, str]:
     # We may be handed a full "From: Name <addr>" line from the body, so
     # strip the leading "From: " up front; otherwise it leaks into both
     # name and email when there are no angle brackets to anchor the regex.
-    author = str(author)[:MAX_AUTHOR_LENGTH]
+    author = str(author)
     if author.startswith("From: "):
         author = author[6:]
 
@@ -236,11 +233,6 @@ def parse_email(
     segment_id: str,
     integration_id: str,
 ) -> dict:
-    if len(message) > MAX_MESSAGE_BYTES:
-        raise ValueError(
-            f"message is {len(message)} bytes, over the {MAX_MESSAGE_BYTES} byte limit"
-        )
-
     # Create an email parser so we can dig everything out of this message
     # Do NOT use headersonly=True here, as that prevents the parser from
     # building the multipart structure, which we will properly walk later on

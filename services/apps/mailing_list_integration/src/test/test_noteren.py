@@ -152,11 +152,6 @@ def test_get_body_raw_handles_many_lines_quickly():
     assert time.perf_counter() - started < 2
 
 
-def test_parse_author_ignores_text_past_max_length():
-    padding = "x" * noteren.MAX_AUTHOR_LENGTH
-    assert noteren.parse_author(f"{padding} <late@example.com>") == (padding, padding)
-
-
 def test_get_body_raw_splits_on_blank_line():
     raw = b"From: a@b\nSubject: s\n\nline1\nline2\n"
     assert noteren.get_body_raw(raw) == "line1\nline2\n"
@@ -301,13 +296,6 @@ def test_parse_email_extracts_attributes_and_reference():
     assert data["attributes"]["source"] == "src"
     assert data["member"]["displayName"] == "Alice Example"
     assert data["timestamp"].endswith("Z")
-
-
-def test_parse_email_rejects_message_over_max_size(monkeypatch):
-    raw = b"From: A <a@example.com>\nSubject: s\n\nbody\n"
-    monkeypatch.setattr(noteren, "MAX_MESSAGE_BYTES", len(raw) - 1)
-    with pytest.raises(ValueError):
-        _parse_email(raw, "src", "chan", "c1", "b1")
 
 
 def test_parse_email_first_line_from_overrides_author_once():
