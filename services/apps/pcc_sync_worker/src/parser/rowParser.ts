@@ -44,7 +44,7 @@ const MEMBERSHIP_PROJECT_MODEL = 'membership'
  * Parquet serializes Snowflake NUMBER columns as fixed-width big-endian Buffers.
  * Handle both the plain number case and the Buffer case.
  */
-function parseParquetInt(value: unknown): number {
+export function parseParquetInt(value: unknown): number {
   if (typeof value === 'number') return value
   // Parquet serializes Snowflake NUMBER as a Node.js Buffer (big-endian bytes)
   if (Buffer.isBuffer(value)) {

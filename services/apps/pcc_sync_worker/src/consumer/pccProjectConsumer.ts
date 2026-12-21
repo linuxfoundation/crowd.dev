@@ -35,6 +35,8 @@ import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existin
 import type { CdpSubprojectIndex, ExistingProjectCandidate } from './existingProjects'
 import { findSegmentOfExport } from './exportedSegment'
 import type { SegmentRow } from './exportedSegment'
+import { GITHUB_ORGS_PLATFORM } from './githubOrgs'
+import { processGithubOrgsJob } from './githubOrgsJob'
 import {
   loadFormationProjectsShownAsLf,
   markAsNotLfOnInsights,
@@ -98,6 +100,7 @@ import type { SyncStepMode } from './syncStepMode'
 const log = getServiceChildLogger('pccProjectConsumer')
 
 const PLATFORM = 'pcc'
+const CONSUMED_PLATFORMS = [PLATFORM, GITHUB_ORGS_PLATFORM]
 const MAX_POLLING_INTERVAL_MS = 30 * 60 * 1000 // 30 minutes
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -138,21 +141,14 @@ export class PccProjectConsumer {
 
     while (this.running) {
       try {
-        const job = await this.metadataStore.claimOldestPendingJob(buildPlatformFilter([PLATFORM]))
+        const job = await this.claimNextJob()
 
         if (job) {
-          if (this.dryRun && this.dryRunProcessedJobIds.has(job.id)) {
-            // Already processed in this dry-run lifetime — the claim is about to be
-            // released again; fall through to the "no pending jobs" path so we back
-            // off instead of churning the same job forever.
-            await this.releaseClaimBestEffort(job.id)
-          } else {
-            this.currentPollingIntervalMs = this.pollingIntervalMs
-            await this.processJob(job)
-            if (this.dryRun) this.dryRunProcessedJobIds.add(job.id)
-            await new Promise<void>((resolve) => setImmediate(resolve))
-            continue
-          }
+          this.currentPollingIntervalMs = this.pollingIntervalMs
+          await this.dispatchJob(job)
+          if (this.dryRun) this.dryRunProcessedJobIds.add(job.id)
+          await new Promise<void>((resolve) => setImmediate(resolve))
+          continue
         }
       } catch (err) {
         log.error({ err }, 'Error in consumer loop')
@@ -181,6 +177,30 @@ export class PccProjectConsumer {
   // ─────────────────────────────────────────────────────────────────────────
   // Job processing
   // ─────────────────────────────────────────────────────────────────────────
+
+  // A dry run releases its claim, so a job it already read stays the oldest pending one of its
+  // platform: claiming per platform keeps that job from hiding the other platform's jobs.
+  private async claimNextJob(): Promise<SnowflakeExportJob | null> {
+    for (const platform of CONSUMED_PLATFORMS) {
+      const job = await this.metadataStore.claimOldestPendingJob(buildPlatformFilter([platform]))
+      if (!job) continue
+      if (!this.dryRun || !this.dryRunProcessedJobIds.has(job.id)) return job
+      await this.releaseClaimBestEffort(job.id)
+    }
+    return null
+  }
+
+  private async dispatchJob(job: SnowflakeExportJob): Promise<void> {
+    if (job.platform === GITHUB_ORGS_PLATFORM) {
+      await processGithubOrgsJob(job, {
+        s3Service: this.s3Service,
+        metadataStore: this.metadataStore,
+        dryRun: this.dryRun,
+      })
+      return
+    }
+    await this.processJob(job)
+  }
 
   private async processJob(job: SnowflakeExportJob): Promise<void> {
     log.info({ jobId: job.id, s3Path: job.s3Path, dryRun: this.dryRun }, 'Processing PCC job')
