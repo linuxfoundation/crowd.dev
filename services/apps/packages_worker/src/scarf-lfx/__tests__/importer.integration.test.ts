@@ -710,6 +710,30 @@ describe.skipIf(!HAVE_DB)('scarf-lfx import steps', () => {
     expect(tinybird.imports).toEqual([])
   })
 
+  it.each(Object.keys(TABLE_TARGETS) as LfxTable[])(
+    'imports a %s file with a column the importer does not know',
+    async (table) => {
+      const run = await seedRun(
+        table,
+        '2099-12-10',
+        TABLE_TARGETS[table].hasDownloadsCount ? {} : { downloadsCount: null },
+        {
+          columns: [...TABLE_TARGETS[table].columns, 'scarfFutureColumn'],
+          nullCounts: { scarfFutureColumn: 4 },
+        },
+      )
+
+      await importAndVerify(run)
+
+      expect(tinybird.imports).toEqual([
+        expect.objectContaining({
+          name: TABLE_TARGETS[table].importDatasource,
+          options: expect.objectContaining({ format: 'parquet' }),
+        }),
+      ])
+    },
+  )
+
   describe.each(['totals', 'versions', 'countries', 'companies'] as const)(
     'download splits of %s',
     (table) => {
