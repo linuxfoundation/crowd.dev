@@ -110,7 +110,7 @@ const props = withDefaults(defineProps<{
   storeKey?: string | null;
   disableOption?:(option: AutocompleteOption) => unknown;
 }>(), {
-  modelValue: () => null,
+  modelValue: null,
   placeholder: null,
   fetchFn: () => {},
   createFn: () => {},
