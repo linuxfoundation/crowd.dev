@@ -89,6 +89,7 @@ import {
 import { mergeGithubInsightsIntoProject } from './githubInsightsMerge'
 import { isSupportedGitRemoteUrl } from './gitRemoteUrl'
 import { IServiceOptions } from './IServiceOptions'
+import PermissionChecker from './user/permissionChecker'
 
 const CURATED_INSIGHTS_PROJECT_FIELDS = [
   InsightsProjectField.IS_LF,
@@ -336,6 +337,13 @@ export default class IntegrationService {
     const gitlabWebhookRemovals: Array<{ token: string; projectIds: number[]; hookIds: number[] }> =
       []
     const githubIds: string[] = []
+
+    const segmentIds: string[] = []
+    for (const id of ids) {
+      const integration = await IntegrationRepository.findById(id, this.options)
+      segmentIds.push(integration.segmentId)
+    }
+    new PermissionChecker(this.options).validateAdminOfSegments(segmentIds)
 
     const transaction = await SequelizeRepository.createTransaction(this.options)
 
