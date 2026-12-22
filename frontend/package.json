@@ -68,8 +68,7 @@
     "vue-3-sanitize": "^0.1.4",
     "vue-draggable-next": "^2.2.1",
     "vue-router": "^4.1.6",
-    "vue3-lazyload": "^0.3.6",
-    "yup": "^0.32.11"
+    "vue3-lazyload": "^0.3.6"
   },
   "devDependencies": {
     "@storybook/addon-a11y": "^10.6.8",
