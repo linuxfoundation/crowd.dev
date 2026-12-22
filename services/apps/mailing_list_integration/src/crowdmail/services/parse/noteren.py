@@ -366,7 +366,6 @@ def parse_email(
         "title": subject,
         "body": json_body,
         "url": source.rstrip("/") + "/r/" + urllib.parse.quote(msgid, safe=""),
-        "isContribution": True,
         "type": ActivityType.MESSAGE,
         # Matches groupsio's Groupsio_GRID MESSAGE score (services/libs/integrations/src/integrations/groupsio/grid.ts)
         "score": 6,
