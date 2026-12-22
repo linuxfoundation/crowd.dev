@@ -84,7 +84,6 @@ const en = {
       notSameEmail: `This invitation was sent to {0} but you're signed in as {1}.`,
     },
     errors: {
-      publishedConversationExists: 'Update failed. Tenant already has published conversations.',
       nameRequiredOnCreate: 'Name is required on tenant creation.',
     },
   },

@@ -44,7 +44,6 @@ export const ACTIVITY_ALL_COLUMNS: ActivityColumn[] = [
   'createdById',
   'updatedById',
   'sourceParentId',
-  'conversationId',
   'attributes',
   'title',
   'body',
@@ -86,7 +85,6 @@ export type ActivityColumn =
   | 'createdById'
   | 'updatedById'
   | 'sourceParentId'
-  | 'conversationId'
   | 'attributes'
   | 'title'
   | 'body'
@@ -117,7 +115,6 @@ export const DEFAULT_COLUMNS_TO_SELECT: ActivityColumn[] = [
   'attributes',
   'body',
   'channel',
-  'conversationId',
   'createdAt',
   'createdById',
   'memberId',
@@ -464,7 +461,6 @@ export async function createOrUpdateRelations(
   const checkedObjectMembers = new Map<string, string | null>() // separate cache for objectMemberId lookups
   const checkedOrganizations = new Map<string, boolean>() // id -> exists
   const checkedSegments = new Map<string, boolean>() // id -> exists
-  const checkedConversations = new Map<string, boolean>() // id -> exists
   const valueList: string[] = []
   // ix_unique_activity_relations_dedup_key treats NULL channels as distinct, so a NULL-channel row
   // never conflicts there. These rows conflict on the partial index for NULL channels instead.
@@ -535,33 +531,6 @@ export async function createOrUpdateRelations(
             }
           } else {
             checkedObjectMembers.set(data.objectMemberId, data.objectMemberId)
-          }
-        }
-      }
-
-      // check conversation exists
-      if (data.conversationId !== undefined && data.conversationId !== null) {
-        if (checkedConversations.has(data.conversationId)) {
-          if (!checkedConversations.get(data.conversationId)) {
-            data.conversationId = null
-          }
-        } else {
-          const conversation = await qe.select(
-            `
-      SELECT id
-      FROM conversations
-      WHERE id = $(conversationId)
-    `,
-            {
-              conversationId: data.conversationId,
-            },
-          )
-
-          if (conversation.length === 0) {
-            checkedConversations.set(data.conversationId, false)
-            data.conversationId = null
-          } else {
-            checkedConversations.set(data.conversationId, true)
           }
         }
       }
@@ -680,7 +649,6 @@ export async function createOrUpdateRelations(
     const memberIdParam = `memberId_${index++}`
     const objectMemberIdParam = `objectMemberId_${index++}`
     const organizationIdParam = `organizationId_${index++}`
-    const conversationIdParam = `conversationId_${index++}`
     const parentIdParam = `parentId_${index++}`
     const segmentIdParam = `segmentId_${index++}`
     const platformParam = `platform_${index++}`
@@ -695,14 +663,12 @@ export async function createOrUpdateRelations(
     const gitInsertionsParam = `gitInsertions_${index++}`
     const gitDeletionsParam = `gitDeletions_${index++}`
     const scoreParam = `score_${index++}`
-    const isContributionParam = `isContribution_${index++}`
     const pullRequestReviewStateParam = `pullRequestReviewState_${index++}`
 
     params[activityIdParam] = data.activityId
     params[memberIdParam] = data.memberId
     params[objectMemberIdParam] = data.objectMemberId ?? null
     params[organizationIdParam] = data.organizationId ?? null
-    params[conversationIdParam] = data.conversationId ?? null
     params[parentIdParam] = data.parentId ?? null
     params[segmentIdParam] = data.segmentId
     params[platformParam] = data.platform
@@ -717,7 +683,6 @@ export async function createOrUpdateRelations(
     params[gitInsertionsParam] = data.gitInsertions ?? null
     params[gitDeletionsParam] = data.gitDeletions ?? null
     params[scoreParam] = data.score ?? null
-    params[isContributionParam] = false
     params[pullRequestReviewStateParam] = data.pullRequestReviewState ?? null
 
     if (conflictOn === 'dedupKey') {
@@ -743,7 +708,6 @@ export async function createOrUpdateRelations(
           $(${memberIdParam}), 
           $(${objectMemberIdParam}), 
           $(${organizationIdParam}), 
-          $(${conversationIdParam}), 
           $(${parentIdParam}), 
           $(${segmentIdParam}), 
           $(${platformParam}), 
@@ -758,7 +722,6 @@ export async function createOrUpdateRelations(
           $(${gitInsertionsParam}), 
           $(${gitDeletionsParam}), 
           $(${scoreParam}),
-          $(${isContributionParam}), 
           $(${pullRequestReviewStateParam}), 
           now(), 
           now()
@@ -801,7 +764,6 @@ export async function createOrUpdateRelations(
             "memberId", 
             "objectMemberId", 
             "organizationId",
-            "conversationId",
             "parentId",
             "segmentId",
             "platform",
@@ -816,7 +778,6 @@ export async function createOrUpdateRelations(
             "gitInsertions",
             "gitDeletions",
             "score",
-            "isContribution",
             "pullRequestReviewState",
             "createdAt", 
             "updatedAt")
@@ -841,7 +802,6 @@ export async function createOrUpdateRelations(
         "gitInsertions" = COALESCE(EXCLUDED."gitInsertions", "activityRelations"."gitInsertions"),
         "gitDeletions" = COALESCE(EXCLUDED."gitDeletions", "activityRelations"."gitDeletions"),
         "score" = EXCLUDED."score",
-        "isContribution" = EXCLUDED."isContribution",
         "pullRequestReviewState" = EXCLUDED."pullRequestReviewState"
     RETURNING "activityId", "timestamp", "platform", "type", "sourceId", "channel", "segmentId";
     `,
@@ -898,7 +858,6 @@ export interface IActivityRelationsCreateData {
   createdAt: string
   objectMemberId?: string
   organizationId?: string
-  conversationId?: string
   parentId?: string
   segmentId: string
   platform: string
