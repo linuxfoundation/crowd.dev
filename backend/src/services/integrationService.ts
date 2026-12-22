@@ -39,6 +39,7 @@ import {
   ICreateRepository,
   IRepository,
   IRepositoryMapping,
+  findRepositorySegmentIdsBySourceIntegrations,
   getIntegrationReposMapping,
   getReposForGithubIntegration,
   getRepositoriesBySourceIntegrationId,
@@ -338,12 +339,21 @@ export default class IntegrationService {
       []
     const githubIds: string[] = []
 
+    const integrationIds: string[] = []
     const segmentIds: string[] = []
     for (const id of ids) {
       const integration = await IntegrationRepository.findById(id, this.options)
+      integrationIds.push(integration.id)
       segmentIds.push(integration.segmentId)
     }
-    new PermissionChecker(this.options).validateAdminOfSegments(segmentIds)
+    const repositorySegmentIds = await findRepositorySegmentIdsBySourceIntegrations(
+      SequelizeRepository.getQueryExecutor(this.options),
+      integrationIds,
+    )
+    new PermissionChecker(this.options).validateAdminOfSegments([
+      ...segmentIds,
+      ...repositorySegmentIds,
+    ])
 
     const transaction = await SequelizeRepository.createTransaction(this.options)
 

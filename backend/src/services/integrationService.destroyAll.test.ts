@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { softDeleteMailingListsByIntegrationId } from '@crowd/data-access-layer/src/mailinglist'
-import { softDeleteRepositories } from '@crowd/data-access-layer/src/repositories'
+import {
+  findRepositorySegmentIdsBySourceIntegrations,
+  softDeleteRepositories,
+} from '@crowd/data-access-layer/src/repositories'
 import { PlatformType } from '@crowd/types'
 
 import IntegrationRepository from '../database/repositories/integrationRepository'
@@ -17,6 +20,7 @@ vi.mock('@crowd/data-access-layer/src/mailinglist', async (importOriginal) => ({
 }))
 vi.mock('@crowd/data-access-layer/src/repositories', async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  findRepositorySegmentIdsBySourceIntegrations: vi.fn(),
   softDeleteRepositories: vi.fn(),
 }))
 
@@ -35,7 +39,10 @@ const integrations = {
   },
 }
 
-function serviceFor(user: { roles: string[]; adminSegments: string[] }) {
+function serviceFor(
+  user: { roles: string[]; adminSegments: string[] },
+  repositorySegmentIds: string[] = [],
+) {
   const options = {
     language: 'en',
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -49,6 +56,7 @@ function serviceFor(user: { roles: string[]; adminSegments: string[] }) {
   const service = new IntegrationService(options as never)
   const findIntegration = async (id: string) => integrations[id]
 
+  vi.mocked(findRepositorySegmentIdsBySourceIntegrations).mockResolvedValue(repositorySegmentIds)
   vi.spyOn(service, 'findById').mockImplementation(findIntegration)
   vi.spyOn(IntegrationRepository, 'findById').mockImplementation(findIntegration)
   vi.spyOn(SequelizeRepository, 'getQueryExecutor').mockReturnValue({} as never)
@@ -74,21 +82,31 @@ describe('IntegrationService.destroyAll', () => {
     vi.clearAllMocks()
   })
 
-  it('responds 403 without deleting anything when one integration is outside the admin segments', async () => {
-    const { service, createTransaction, destroy } = serviceFor({
-      roles: ['projectAdmin'],
-      adminSegments: ['segment-a'],
-    })
+  it.each<[string, string[], string[]]>([
+    ['one integration', ['integration-a', 'integration-b'], []],
+    ['a mapped repository', ['integration-a'], ['segment-a', 'segment-b']],
+  ])(
+    'responds 403 without deleting anything when %s is outside the admin segments',
+    async (_, ids, repositorySegmentIds) => {
+      const { service, createTransaction, destroy } = serviceFor(
+        { roles: ['projectAdmin'], adminSegments: ['segment-a'] },
+        repositorySegmentIds,
+      )
 
-    await expect(service.destroyAll(['integration-a', 'integration-b'])).rejects.toMatchObject({
-      code: 403,
-    })
+      await expect(service.destroyAll(ids)).rejects.toMatchObject({
+        code: 403,
+      })
 
-    expect(createTransaction).not.toHaveBeenCalled()
-    expect(destroy).not.toHaveBeenCalled()
-    expect(softDeleteMailingListsByIntegrationId).not.toHaveBeenCalled()
-    expect(softDeleteRepositories).not.toHaveBeenCalled()
-  })
+      expect(findRepositorySegmentIdsBySourceIntegrations).toHaveBeenCalledWith(
+        expect.anything(),
+        ids,
+      )
+      expect(createTransaction).not.toHaveBeenCalled()
+      expect(destroy).not.toHaveBeenCalled()
+      expect(softDeleteMailingListsByIntegrationId).not.toHaveBeenCalled()
+      expect(softDeleteRepositories).not.toHaveBeenCalled()
+    },
+  )
 
   it.each([
     ['a global admin', { roles: ['admin'], adminSegments: [] }, 'integration-b'],

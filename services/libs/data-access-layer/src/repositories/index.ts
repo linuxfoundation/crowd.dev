@@ -304,6 +304,26 @@ export async function findInsightsProjectIdsWithRepositories(
   return rows.map((row) => row.insightsProjectId)
 }
 
+export async function findRepositorySegmentIdsBySourceIntegrations(
+  qx: QueryExecutor,
+  sourceIntegrationIds: string[],
+): Promise<string[]> {
+  if (sourceIntegrationIds.length === 0) {
+    return []
+  }
+
+  const rows: { segmentId: string }[] = await qx.select(
+    `
+    SELECT DISTINCT "segmentId"
+    FROM public.repositories
+    WHERE "sourceIntegrationId" = ANY ($(sourceIntegrationIds)::uuid[])
+      AND "deletedAt" IS NULL
+    `,
+    { sourceIntegrationIds },
+  )
+  return rows.map((row) => row.segmentId)
+}
+
 export async function countRepositoriesBySegment(
   qx: QueryExecutor,
   segmentIds: string[],
