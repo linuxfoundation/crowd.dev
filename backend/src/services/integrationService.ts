@@ -342,7 +342,9 @@ export default class IntegrationService {
     const integrationIds: string[] = []
     const segmentIds: string[] = []
     for (const id of ids) {
-      const integration = await IntegrationRepository.findById(id, this.options)
+      const integration = await IntegrationRepository.findById(id, this.options).catch(() => {
+        throw new Error404()
+      })
       integrationIds.push(integration.id)
       segmentIds.push(integration.segmentId)
     }

@@ -108,6 +108,19 @@ describe('IntegrationService.destroyAll', () => {
     },
   )
 
+  it('responds 404 without deleting anything when an integration lookup fails', async () => {
+    const { service, createTransaction, destroy } = serviceFor({
+      roles: ['admin'],
+      adminSegments: [],
+    })
+    vi.spyOn(IntegrationRepository, 'findById').mockRejectedValue(new Error('lookup failed'))
+
+    await expect(service.destroyAll(['not-an-id'])).rejects.toMatchObject({ code: 404 })
+
+    expect(createTransaction).not.toHaveBeenCalled()
+    expect(destroy).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['a global admin', { roles: ['admin'], adminSegments: [] }, 'integration-b'],
     [
