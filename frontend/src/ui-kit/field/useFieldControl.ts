@@ -12,7 +12,6 @@ export const provideFieldControl = (): Ref<string | undefined> => {
   return controlId;
 };
 
-// The first control inside a field becomes the one its label points to.
 export const useFieldControl = (): string => {
   const id = useId();
   const controlId = inject(fieldControlKey, undefined);
