@@ -4,14 +4,9 @@ interface ImportMetaEnv {
   readonly VUE_APP_BACKEND_URL?: string;
   readonly VUE_APP_WEBSOCKETS_URL?: string;
   readonly VUE_APP_DISCORD_INSTALLATION_URL?: string;
-  readonly VUE_APP_EDITION?: string;
-  readonly VUE_APP_COMMUNITY_PREMIUM?: string;
   readonly VUE_APP_ENV?: string;
   readonly VUE_APP_HOTJAR_KEY?: string;
   readonly VUE_APP_NANGO_URL?: string;
-  readonly VUE_APP_STRIPE_PUBLISHABLE_KEY?: string;
-  readonly VUE_APP_STRIPE_GROWTH_PLAN_PAYMENT_LINK?: string;
-  readonly VUE_APP_STRIPE_CUSTOMER_PORTAL_LINK?: string;
   readonly VUE_APP_AUTH0_DOMAIN?: string;
   readonly VUE_APP_AUTH0_CLIENT_ID?: string;
   readonly VUE_APP_AUTH0_DATABASE?: string;

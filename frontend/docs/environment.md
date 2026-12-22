@@ -34,30 +34,25 @@ A key only reaches the running app in production if it's in **both** places: `EN
 
 ## Key reference
 
-| Key                                       | Read in     | Substituted at container start | In `.env.dist.local` | Status                     |
-| ----------------------------------------- | ----------- | ------------------------------ | -------------------- | -------------------------- |
-| `VUE_APP_AUTH0_CLIENT_ID`                 | `config.ts` | yes                            | no                   | active                     |
-| `VUE_APP_AUTH0_DATABASE`                  | `config.ts` | yes                            | no                   | active                     |
-| `VUE_APP_AUTH0_DOMAIN`                    | `config.ts` | yes                            | no                   | active                     |
-| `VUE_APP_BACKEND_URL`                     | `config.ts` | yes                            | yes                  | active                     |
-| `VUE_APP_COMMUNITY_PREMIUM`               | `config.ts` | yes                            | yes                  | active, owned by N-01/N-02 |
-| `VUE_APP_DATADOG_RUM_APPLICATION_ID`      | `config.ts` | yes                            | no                   | active                     |
-| `VUE_APP_DATADOG_RUM_CLIENT_TOKEN`        | `config.ts` | yes                            | no                   | active                     |
-| `VUE_APP_DISCORD_INSTALLATION_URL`        | `config.ts` | yes                            | yes                  | active                     |
-| `VUE_APP_EDITION`                         | `config.ts` | yes                            | yes                  | active, owned by N-01/N-02 |
-| `VUE_APP_ENV`                             | `config.ts` | yes                            | yes                  | active                     |
-| `VUE_APP_FRONTEND_HOST`                   | `config.ts` | yes                            | yes                  | active                     |
-| `VUE_APP_FRONTEND_PROTOCOL`               | `config.ts` | yes                            | yes                  | active                     |
-| `VUE_APP_HOTJAR_KEY`                      | `config.ts` | yes                            | no                   | active, owned by N-01/N-02 |
-| `VUE_APP_INTERCOM_APP_ID`                 | `config.ts` | yes                            | yes                  | active                     |
-| `VUE_APP_LF_TENANT_ID`                    | `config.ts` | yes                            | no                   | active                     |
-| `VUE_APP_NANGO_URL`                       | `config.ts` | yes                            | yes                  | active                     |
-| `VUE_APP_SEGMENT_KEY`                     | `config.ts` | yes                            | no                   | active                     |
-| `VUE_APP_STRIPE_CUSTOMER_PORTAL_LINK`     | `config.ts` | yes                            | no                   | active, owned by N-01/N-02 |
-| `VUE_APP_STRIPE_GROWTH_PLAN_PAYMENT_LINK` | `config.ts` | yes                            | no                   | active, owned by N-01/N-02 |
-| `VUE_APP_STRIPE_PUBLISHABLE_KEY`          | `config.ts` | yes                            | no                   | active, owned by N-01/N-02 |
-| `VUE_APP_TEAM_USER_IDS`                   | `config.ts` | yes                            | no                   | active                     |
-| `VUE_APP_WEBSOCKETS_URL`                  | `config.ts` | yes                            | yes                  | active                     |
+| Key                                  | Read in     | Substituted at container start | In `.env.dist.local` | Status                     |
+| ------------------------------------ | ----------- | ------------------------------ | -------------------- | -------------------------- |
+| `VUE_APP_AUTH0_CLIENT_ID`            | `config.ts` | yes                            | no                   | active                     |
+| `VUE_APP_AUTH0_DATABASE`             | `config.ts` | yes                            | no                   | active                     |
+| `VUE_APP_AUTH0_DOMAIN`               | `config.ts` | yes                            | no                   | active                     |
+| `VUE_APP_BACKEND_URL`                | `config.ts` | yes                            | yes                  | active                     |
+| `VUE_APP_DATADOG_RUM_APPLICATION_ID` | `config.ts` | yes                            | no                   | active                     |
+| `VUE_APP_DATADOG_RUM_CLIENT_TOKEN`   | `config.ts` | yes                            | no                   | active                     |
+| `VUE_APP_DISCORD_INSTALLATION_URL`   | `config.ts` | yes                            | yes                  | active                     |
+| `VUE_APP_ENV`                        | `config.ts` | yes                            | yes                  | active                     |
+| `VUE_APP_FRONTEND_HOST`              | `config.ts` | yes                            | yes                  | active                     |
+| `VUE_APP_FRONTEND_PROTOCOL`          | `config.ts` | yes                            | yes                  | active                     |
+| `VUE_APP_HOTJAR_KEY`                 | `config.ts` | yes                            | no                   | active, owned by N-01/N-02 |
+| `VUE_APP_INTERCOM_APP_ID`            | `config.ts` | yes                            | yes                  | active                     |
+| `VUE_APP_LF_TENANT_ID`               | `config.ts` | yes                            | no                   | active                     |
+| `VUE_APP_NANGO_URL`                  | `config.ts` | yes                            | yes                  | active                     |
+| `VUE_APP_SEGMENT_KEY`                | `config.ts` | yes                            | no                   | active                     |
+| `VUE_APP_TEAM_USER_IDS`              | `config.ts` | yes                            | no                   | active                     |
+| `VUE_APP_WEBSOCKETS_URL`             | `config.ts` | yes                            | yes                  | active                     |
 
 "owned by N-01/N-02" keys stay in the entrypoint and `composedConfig` until those tickets land — not touched here.
 

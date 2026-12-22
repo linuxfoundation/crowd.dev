@@ -5,19 +5,10 @@ interface AppConfig {
   };
   backendUrl?: string;
   websocketsUrl?: string;
-  tenantMode: string;
-  isPlanEnabled: boolean;
   discordInstallationUrl?: string;
-  edition?: string;
-  communityPremium?: string;
   env?: string;
   hotjarKey?: string;
   nangoUrl?: string;
-  stripe: {
-    publishableKey: string;
-    growthPlanPaymentLink: string;
-    customerPortalLink: string;
-  };
   auth0: {
     domain?: string;
     clientId?: string;
@@ -42,22 +33,7 @@ interface AppConfig {
     auth0UsernameClaim: string;
   };
   segmentKey?: string;
-  isCommunityVersion?: boolean;
-  hasPremiumModules?: boolean;
 }
-
-/**
- * Tenant Mode
- * multi: Allow new users to create new tenants.
- * multi-with-subdomain: Same as multi, but enable access to the tenant via subdomain.
- * single: One tenant, the first user to register will be the admin.
- */
-const tenantMode = 'multi';
-
-/**
- * Plan payments configuration.
- */
-const isPlanEnabled = true;
 
 const defaultConfig: AppConfig = {
   frontendUrl: {
@@ -66,19 +42,10 @@ const defaultConfig: AppConfig = {
   },
   backendUrl: import.meta.env.VUE_APP_BACKEND_URL,
   websocketsUrl: import.meta.env.VUE_APP_WEBSOCKETS_URL,
-  tenantMode,
-  isPlanEnabled,
   discordInstallationUrl: import.meta.env.VUE_APP_DISCORD_INSTALLATION_URL,
-  edition: import.meta.env.VUE_APP_EDITION,
-  communityPremium: import.meta.env.VUE_APP_COMMUNITY_PREMIUM,
   env: import.meta.env.VUE_APP_ENV,
   hotjarKey: import.meta.env.VUE_APP_HOTJAR_KEY,
   nangoUrl: import.meta.env.VUE_APP_NANGO_URL,
-  stripe: {
-    publishableKey: import.meta.env.VUE_APP_STRIPE_PUBLISHABLE_KEY || '',
-    growthPlanPaymentLink: import.meta.env.VUE_APP_STRIPE_GROWTH_PLAN_PAYMENT_LINK || '',
-    customerPortalLink: import.meta.env.VUE_APP_STRIPE_CUSTOMER_PORTAL_LINK || '',
-  },
   auth0: {
     domain: import.meta.env.VUE_APP_AUTH0_DOMAIN,
     clientId: import.meta.env.VUE_APP_AUTH0_CLIENT_ID,
@@ -112,19 +79,10 @@ const composedConfig: AppConfig = {
   },
   backendUrl: 'CROWD_VUE_APP_BACKEND_URL',
   websocketsUrl: 'CROWD_VUE_APP_WEBSOCKETS_URL',
-  tenantMode,
-  isPlanEnabled,
   discordInstallationUrl: 'CROWD_VUE_APP_DISCORD_INSTALLATION_URL',
-  edition: 'CROWD_VUE_APP_EDITION',
-  communityPremium: 'CROWD_VUE_APP_COMMUNITY_PREMIUM',
   env: 'CROWD_VUE_APP_ENV',
   hotjarKey: 'CROWD_VUE_APP_HOTJAR_KEY',
   nangoUrl: 'CROWD_VUE_APP_NANGO_URL',
-  stripe: {
-    publishableKey: 'CROWD_VUE_APP_STRIPE_PUBLISHABLE_KEY',
-    growthPlanPaymentLink: 'CROWD_VUE_APP_STRIPE_GROWTH_PLAN_PAYMENT_LINK',
-    customerPortalLink: 'CROWD_VUE_APP_STRIPE_CUSTOMER_PORTAL_LINK',
-  },
   auth0: {
     domain: 'CROWD_VUE_APP_AUTH0_DOMAIN',
     clientId: 'CROWD_VUE_APP_AUTH0_CLIENT_ID',
@@ -152,8 +110,5 @@ const composedConfig: AppConfig = {
 };
 
 const config = defaultConfig.backendUrl ? defaultConfig : composedConfig;
-
-config.isCommunityVersion = config.edition === 'community';
-config.hasPremiumModules = !config.isCommunityVersion || config.communityPremium === 'true';
 
 export default config;
