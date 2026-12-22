@@ -125,7 +125,6 @@ const requiredKeys: Record<string, string | undefined> = {
   VUE_APP_LF_TENANT_ID: config.lf.tenantId,
 };
 
-// Warns, never throws, about missing keys or placeholders the entrypoint didn't replace.
 export const validateConfig = (): void => {
   if (isProduction) {
     return;
