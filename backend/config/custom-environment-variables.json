@@ -71,8 +71,7 @@
     "key": "CROWD_SENDGRID_KEY",
     "emailFrom": "CROWD_SENDGRID_EMAIL_FROM",
     "nameFrom": "CROWD_SENDGRID_NAME_FROM",
-    "templateCsvExport": "CROWD_SENDGRID_TEMPLATE_CSV_EXPORT",
-    "templateEagleEyeDigest": "CROWD_SENDGRID_TEMPLATE_EAGLE_EYE_DIGEST"
+    "templateCsvExport": "CROWD_SENDGRID_TEMPLATE_CSV_EXPORT"
   },
   "twitter": {
     "clientId": "CROWD_TWITTER_CLIENT_ID",
@@ -123,10 +122,6 @@
   },
   "organizationEnrichment": {
     "apiKey": "CROWD_ORGANIZATION_ENRICHMENT_API_KEY"
-  },
-  "eagleEye": {
-    "url": "CROWD_EAGLE_EYE_URL",
-    "apiKey": "CROWD_EAGLE_EYE_API_KEY"
   },
   "githubToken": {
     "clientId": "GITHUB_TOKEN_CLIENT_ID",

@@ -446,33 +446,6 @@ export async function setMemberEnrichmentUpdatedAt(
   )
 }
 
-export async function findExistingMember(
-  db: DbStore,
-  memberId: string,
-  platform: string,
-  values: string[],
-  type: MemberIdentityType,
-): Promise<string[]> {
-  const results = await db.connection().any(
-    `SELECT mi."memberId"
-       FROM "memberIdentities" mi
-       WHERE mi."deletedAt" is null
-         AND mi."memberId" <> $(memberId)
-         AND mi.platform = $(platform)
-         AND mi.value in ($(values:csv))
-         AND mi.type = $(type)
-         AND EXISTS (SELECT 1 FROM "memberSegments" ms WHERE ms."memberId" = mi."memberId")`,
-    {
-      memberId,
-      platform,
-      values,
-      type,
-    },
-  )
-
-  return results.map((r) => r.memberId)
-}
-
 export async function findOrganizationIdentities(
   tx: DbTransaction,
   organizationId: string,
@@ -572,18 +545,6 @@ export async function deleteMemberOrgById(tx: DbTransaction, id: string): Promis
       WHERE id = $(id);
     `,
     { id },
-  )
-}
-
-export async function findMemberOrgs(db: DbStore, memberId: string, orgId: string) {
-  return await db.connection().query(
-    `SELECT COUNT(*) AS count FROM "memberOrganizations"
-                WHERE "memberId" = $1
-                AND "organizationId" = $2
-                AND "dateStart" IS NOT NULL
-                AND "deletedAt" IS NULL
-              `,
-    [memberId, orgId],
   )
 }
 

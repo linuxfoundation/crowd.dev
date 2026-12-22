@@ -119,16 +119,6 @@ export async function findOrganizationSegments(
   return result as ISegmentIds
 }
 
-export async function markMemberAsManuallyCreated(db: DbStore, memberId: string): Promise<void> {
-  return db.connection().query(
-    `
-      UPDATE members set "manuallyCreated" = true
-      WHERE "id" = $1
-    `,
-    [memberId],
-  )
-}
-
 export async function markOrganizationAsManuallyCreated(
   db: DbStore,
   organizationId: string,

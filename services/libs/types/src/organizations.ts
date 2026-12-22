@@ -137,16 +137,6 @@ export interface IOrganizationSocial {
   url?: string
 }
 
-export interface IOrganizationSyncRemoteData {
-  id?: string
-  organizationId: string
-  sourceId?: string
-  integrationId: string
-  syncFrom: string
-  metaData: string
-  lastSyncedAt?: string
-}
-
 export interface IOrganizationIdentity {
   organizationId?: string
   platform: string
