@@ -73,7 +73,7 @@ const membersEditOrganizations: LogRenderingConfig<MemberOrganizationStateRow[]>
           changes.changes
             .push(`<span>Company:</span> ${org.organizationId ? orgById[org.organizationId] : 'Individual'}
             <br><s>${org.title ? `${escapeHtml(org.title)}: ` : ''}${formatDateRange(org.dateStart, org.dateEnd)}</s>
-            <br>${newOrg.title ? `${escapeHtml(`${org.title}`)}: ` : ''}${formatDateRange(newOrg.dateStart, newOrg.dateEnd)}
+            <br>${newOrg.title ? `${escapeHtml(newOrg.title)}: ` : ''}${formatDateRange(newOrg.dateStart, newOrg.dateEnd)}
           `);
         }
       }
