@@ -12,6 +12,10 @@ server.listen(PORT, () => {
   log.info(`Listening on port ${PORT}`)
 })
 
+process.on('unhandledRejection', (reason) => {
+  log.error({ err: reason }, 'Unhandled promise rejection!')
+})
+
 process.on('SIGTERM', async () => {
   log.warn('Detected SIGTERM signal, started exiting!')
   await new Promise<void>((resolve) => {
