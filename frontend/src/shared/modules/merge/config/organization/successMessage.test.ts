@@ -1,3 +1,6 @@
+// Copyright (c) 2026 The Linux Foundation and each contributor.
+// SPDX-License-Identifier: MIT
+
 import type { VNode } from 'vue';
 import type { Member } from '@/modules/member/types/Member';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
