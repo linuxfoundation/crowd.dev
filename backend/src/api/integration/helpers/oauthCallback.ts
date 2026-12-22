@@ -16,6 +16,9 @@ export interface OAuthCallbackRequest extends Request, IServiceOptions {
 
 const BASE64_PATTERN = /^[A-Za-z0-9+/_-]+={0,2}$/
 
+const isBase64 = (value: string) =>
+  BASE64_PATTERN.test(value) && value.replace(/=+$/, '').length % 4 !== 1
+
 const parseJson = (value: string): unknown => {
   try {
     return JSON.parse(value)
@@ -26,7 +29,7 @@ const parseJson = (value: string): unknown => {
 
 export const parseState = (state: unknown): OAuthState => {
   const parsed =
-    typeof state === 'string' && BASE64_PATTERN.test(state)
+    typeof state === 'string' && isBase64(state)
       ? parseJson(Buffer.from(state, 'base64').toString())
       : null
   if (typeof parsed !== 'object' || parsed === null) {
