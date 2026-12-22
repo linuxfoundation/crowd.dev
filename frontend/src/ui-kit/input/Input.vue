@@ -23,14 +23,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
-
 defineOptions({
   name: 'LfInput',
 });
 
 const props = withDefaults(defineProps<{
-  modelValue: string | number,
   placeholder?: string,
   disabled?: boolean,
   invalid?: boolean,
@@ -42,14 +39,5 @@ const props = withDefaults(defineProps<{
   type: 'text',
 });
 
-const emit = defineEmits<{(e: 'update:modelValue', value: string | number): void}>();
-
-const value = computed<string | number>({
-  get() {
-    return props.modelValue;
-  },
-  set(val: string | number) {
-    emit('update:modelValue', val);
-  },
-});
+const value = defineModel<string | number>({ required: true });
 </script>
