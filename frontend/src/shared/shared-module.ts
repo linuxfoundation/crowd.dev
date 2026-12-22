@@ -1,3 +1,7 @@
+// Copyright (c) 2026 The Linux Foundation and each contributor.
+// SPDX-License-Identifier: MIT
+
+import type { AppModule } from '@/modules/types';
 import AutocompleteOneInput from '@/shared/form/autocomplete-one-input.vue';
 import AutocompleteManyInput from '@/shared/form/autocomplete-many-input.vue';
 import KeywordsInput from '@/shared/form/keywords-input.vue';
@@ -33,4 +37,4 @@ export default {
     'app-page-wrapper': AppPageWrapper,
     'app-image': Image,
   },
-};
+} satisfies AppModule;
