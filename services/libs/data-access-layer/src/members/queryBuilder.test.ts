@@ -45,7 +45,7 @@ describe('queryMembersAdvanced', () => {
     const qx = { select, selectOne: select } as unknown as QueryExecutor
 
     await expect(queryMembersAdvanced(qx, qx, {} as RedisClient, page)).rejects.toMatchObject({
-      code: 400,
+      status: 400,
     })
     expect(select).not.toHaveBeenCalled()
   })
