@@ -3,6 +3,9 @@ import { MemberAttributeType } from '@crowd/types'
 import { JsonColumnInfo, Operator, ParsedJsonColumn } from '@crowd/types'
 
 import { singleOrDefault } from './array'
+import { BadRequestError } from './errors/http'
+
+const JSON_PATH_PART_PATTERN = /^[A-Za-z0-9_-]+$/
 
 // ph for placeholder
 function ph(field: string, { pgPromiseFormat }: { pgPromiseFormat: boolean }): string {
@@ -91,6 +94,10 @@ export class RawQueryParser {
     options: IRawQueryParserOptions,
   ): string {
     const parts = property.parts.slice(1)
+
+    if (!parts.every((part) => JSON_PATH_PART_PATTERN.test(part))) {
+      throw new BadRequestError(`Invalid ${property.info.property} filter key!`)
+    }
 
     let jsonColumn: string
     if (parts.length > 0) {
