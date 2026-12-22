@@ -29,7 +29,7 @@ Commands:
              1. locks the key's NULL-channel copies with NOWAIT: a copy an app transaction holds
                 fails the batch (retried); app writes to locked copies wait until it commits,
              2. ranks only the locked copies and keeps rank 1,
-             3. carries parentId, conversationId and sourceParentId to the kept copy where it
+             3. carries parentId and sourceParentId to the kept copy where it
                 has none. When it changes the kept copy, or the kept copy isn't 2 ms past every
                 deleted copy's updatedAt (Tinybird stores milliseconds), it sets the kept copy's
                 updatedAt to now() (or later, if it already is), so Tinybird's daily merge
@@ -51,7 +51,7 @@ Commands:
   rollback Put the deleted rows of one --batch back into activityRelations, set its keys back
            to pending and remove the restored rows from the backup table. Follows the table's
            foreign keys: a row whose member or segment is gone stays in the backup, a removed
-           organization, conversation or object member is restored as NULL. Kept rows keep
+           organization or object member is restored as NULL. Kept rows keep
            their carried fields and bumped updatedAt.
 
 Usage:
@@ -124,7 +124,7 @@ collect.window, batch.done, batch.retry, batch.deferred, slot.wait, run.progress
 ...); pipe through jq.
 `
 
-const CARRIED_COLUMNS = ['parentId', 'conversationId', 'sourceParentId']
+const CARRIED_COLUMNS = ['parentId', 'sourceParentId']
 const DEFAULT_PLATFORMS = ['meetings', 'linkedin', 'tnc', 'cvent', 'slack', 'stackoverflow']
 const TAG_PATTERN = /^(0[1-9]|[12][0-9]|3[01])_(0[1-9]|1[0-2])_20[0-9]{2}$/
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]+$/
@@ -305,7 +305,6 @@ interface IBatchMetrics {
   crossYear: number
   deletedByYear: Record<string, number>
   carriedParentId: number
-  carriedConversationId: number
   carriedSourceParentId: number
   parentConflicts: number
   segments: number
@@ -935,7 +934,6 @@ const RANKED = (onlyLocked: boolean) => `
     first_value(ar."createdAt") over w as "keptCreatedAt",
     first_value(ar."updatedAt") over w as "keptUpdatedAt",
     first_value(ar."parentId") over w as "keptParentId",
-    first_value(ar."conversationId") over w as "keptConversationId",
     first_value(ar."sourceParentId") over w as "keptSourceParentId",
     row_number() over w as rank
   from "activityRelations" ar
@@ -960,7 +958,6 @@ const STATS = `
     as "deletedByYear",
   (select count(distinct "segmentId") from dropped)::int as segments,
   (select count(*) from plan where "carryParentId")::int as "carriedParentId",
-  (select count(*) from plan where "carryConversationId")::int as "carriedConversationId",
   (select count(*) from plan where "carrySourceParentId")::int as "carriedSourceParentId",
   (select count(*) from plan where "parentConflict")::int as "parentConflicts"
 `
@@ -969,14 +966,13 @@ const STATS = `
 // made the planner (which estimates the CTE at 1-2 rows) scan the whole batch per kept row
 const PLAN = `
   carried as (
-    select "keptActivityId", "keptUpdatedAt", "keptParentId", "keptConversationId", "keptSourceParentId",
+    select "keptActivityId", "keptUpdatedAt", "keptParentId", "keptSourceParentId",
       max("updatedAt") as "maxDroppedUpdatedAt",
       (array_agg("parentId" order by rank) filter (where "parentId" is not null))[1] as "parentId",
       count(distinct "parentId") as "parentIds",
-      (array_agg("conversationId" order by rank) filter (where "conversationId" is not null))[1] as "conversationId",
       (array_agg("sourceParentId" order by rank) filter (where "sourceParentId" is not null))[1] as "sourceParentId"
     from dropped
-    group by "keptActivityId", "keptUpdatedAt", "keptParentId", "keptConversationId", "keptSourceParentId"
+    group by "keptActivityId", "keptUpdatedAt", "keptParentId", "keptSourceParentId"
   ),
   plan as (
     select c."keptActivityId" as "activityId",
@@ -987,12 +983,11 @@ const PLAN = `
       ) as "newUpdatedAt",
       c."keptUpdatedAt" as "oldUpdatedAt",
       c."keptParentId" is null and c."parentId" is not null as "carryParentId",
-      c."keptConversationId" is null and c."conversationId" is not null as "carryConversationId",
       c."keptSourceParentId" is null and c."sourceParentId" is not null as "carrySourceParentId",
       c."parentIds" > 1
         or (c."keptParentId" is not null and c."parentId" is not null and c."keptParentId" <> c."parentId")
         as "parentConflict",
-      c."parentId", c."conversationId", c."sourceParentId"
+      c."parentId", c."sourceParentId"
     from carried c
   )
 `
@@ -1029,7 +1024,7 @@ async function cleanBatch(
           ${PLAN}
           select (select count(*) from ranked)::int as "lockedRows", ${STATS},
             (select count(*) from plan
-              where "newUpdatedAt" <> "oldUpdatedAt" or "carryParentId" or "carryConversationId"
+              where "newUpdatedAt" <> "oldUpdatedAt" or "carryParentId"
                 or "carrySourceParentId")::int as "keptUpdated"
         `,
         params,
@@ -1078,7 +1073,6 @@ async function cleanBatch(
         kept as (
           update "activityRelations" ar set
             "parentId" = case when p."carryParentId" then p."parentId" else ar."parentId" end,
-            "conversationId" = case when p."carryConversationId" then p."conversationId" else ar."conversationId" end,
             "sourceParentId" = case when p."carrySourceParentId" then p."sourceParentId" else ar."sourceParentId" end,
             -- now(): Tinybird's daily merge only takes rows whose updatedAt day is at or after its
             -- last run, so a kept row left with an old updatedAt would never reach the served layer
@@ -1087,7 +1081,7 @@ async function cleanBatch(
           where ar."activityId" = p."activityId"
             and ar.channel is null
             and (p."newUpdatedAt" <> p."oldUpdatedAt" or p."carryParentId"
-              or p."carryConversationId" or p."carrySourceParentId")
+              or p."carrySourceParentId")
           returning ar."activityId"
         ),
         deleted as (
@@ -1605,8 +1599,7 @@ async function clean(db: Session, log: Log, options: ICleanOptions, runId: strin
     totals.keptUpdated += metrics.keptUpdated
     totals.keysNoDuplicates += keys.length - metrics.keysWithDuplicates
     totals.crossYear += metrics.crossYear
-    totals.carried +=
-      metrics.carriedParentId + metrics.carriedConversationId + metrics.carriedSourceParentId
+    totals.carried += metrics.carriedParentId + metrics.carriedSourceParentId
     totals.parentConflicts += metrics.parentConflicts
     totals.serverWalBytes += metrics.serverWalBytes
     platformTotals.batches += 1
