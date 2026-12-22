@@ -1,5 +1,4 @@
 import { createApp } from 'vue';
-// @ts-ignore
 import Vue3Sanitize from 'vue-3-sanitize';
 import VueLazyLoad from 'vue3-lazyload';
 import { createPinia } from 'pinia';
@@ -30,7 +29,7 @@ declare module 'vue' {
  * We're using Immediately Invoked Function Expressions (IIFE) here because of the async/awaits
  * (We should probably revisit/refactor this later to be less confusing)
  */
-/* eslint-disable no-param-reassign, no-underscore-dangle, func-names */
+/* eslint-disable func-names */
 (async function () {
   if (isRealSegmentKey(config.segmentKey)) {
     loadSegment(config.segmentKey!);
@@ -71,36 +70,6 @@ declare module 'vue' {
     });
 
   app.use(router).mount('#app');
-
-  if (config.env === 'production' && config.hotjarKey) {
-    // prettier-ignore
-    (function (h, o, t, j, a, r) {
-      // @ts-ignore
-      h.hj = h.hj
-        // @ts-ignore
-        || function (...args) {
-          // @ts-ignore
-          (h.hj.q = h.hj.q || []).push(args);
-        };
-      // @ts-ignore
-      h._hjSettings = { hjid: config.hotjarKey, hjsv: 6 };
-      // @ts-ignore
-      [a] = o.getElementsByTagName('head');
-      // @ts-ignore
-      r = o.createElement('script');
-      // @ts-ignore
-      r.async = 1;
-      // @ts-ignore
-      r.src = t + h._hjSettings.hjid + j + h._hjSettings.hjsv;
-      // @ts-ignore
-      a.appendChild(r);
-    }(
-      window,
-      document,
-      'https://static.hotjar.com/c/hotjar-',
-      '.js?sv=',
-    ));
-  }
 
   if (config.env === 'production' && config.datadog.rum) {
     initRUM();
