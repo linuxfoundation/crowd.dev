@@ -73,7 +73,6 @@ export default async (req, res: Response) => {
   const callbackUrl = GITLAB_CONFIG.callbackUrl
 
   const gitlabState = {
-    crowdToken: req.query.crowdToken,
     tenantId: req.params.tenantId,
     handle,
   }
