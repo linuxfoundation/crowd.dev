@@ -3,6 +3,8 @@ import { getServiceChildLogger } from '@crowd/logging'
 import { SlackChannel, SlackPersona, sendSlackNotification } from '@crowd/slack'
 import { MetadataStore, S3Service, buildPlatformFilter } from '@crowd/snowflake'
 
+import { GITHUB_ORGS_PLATFORM } from '../consumer/githubOrgs'
+
 const log = getServiceChildLogger('cleanupActivity')
 
 const PLATFORM = 'pcc'
@@ -14,7 +16,7 @@ export async function executeCleanup(intervalHours = 24): Promise<void> {
 
   const jobs = await metadataStore.getCleanableJobS3Paths(
     intervalHours,
-    buildPlatformFilter([PLATFORM]),
+    buildPlatformFilter([PLATFORM, GITHUB_ORGS_PLATFORM]),
     false,
   )
   log.info({ jobCount: jobs.length, intervalHours }, 'Found cleanable PCC jobs')
