@@ -791,9 +791,14 @@ export default class IntegrationService {
       // Note: Repos are synced to public.repositories via mapUnifiedRepositories at the end of this method
 
       const integration = await IntegrationRepository.findById(integrationId, txOptions)
+      const repositorySegmentIds = await findRepositorySegmentIdsBySourceIntegrations(
+        SequelizeRepository.getQueryExecutor(txOptions),
+        [integration.id],
+      )
       new PermissionChecker(this.options).validateAdminOfSegments([
         integration.segmentId,
         ...Object.values(mapping),
+        ...repositorySegmentIds,
       ])
 
       // Build forkedFrom map from repositories table if not provided
@@ -2748,9 +2753,14 @@ export default class IntegrationService {
     projectIds: number[],
   ) {
     const integration = await this.findById(integrationId)
+    const repositorySegmentIds = await findRepositorySegmentIdsBySourceIntegrations(
+      SequelizeRepository.getQueryExecutor(this.options),
+      [integration.id],
+    )
     new PermissionChecker(this.options).validateAdminOfSegments([
       integration.segmentId,
       ...Object.values(mapping),
+      ...repositorySegmentIds,
     ])
 
     const webhooks = await setupGitlabWebhooks(integration.token, projectIds, integrationId)
