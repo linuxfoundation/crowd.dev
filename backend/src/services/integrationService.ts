@@ -791,6 +791,10 @@ export default class IntegrationService {
       // Note: Repos are synced to public.repositories via mapUnifiedRepositories at the end of this method
 
       const integration = await IntegrationRepository.findById(integrationId, txOptions)
+      new PermissionChecker(this.options).validateAdminOfSegments([
+        integration.segmentId,
+        ...Object.values(mapping),
+      ])
 
       // Build forkedFrom map from repositories table if not provided
       if (!forkedFromMap) {
@@ -1434,6 +1438,7 @@ export default class IntegrationService {
       if (!existingIntegration) {
         throw new Error404(this.options.language, 'errors.integration.notFound')
       }
+      new PermissionChecker(this.options).validateAdminOfSegments([existingIntegration.segmentId])
 
       const existingSettings = existingIntegration.settings || {}
       const newSettings = integrationData.settings
@@ -2230,6 +2235,7 @@ export default class IntegrationService {
       if (!existingIntegration) {
         throw new Error404(this.options.language, 'errors.integration.notFound')
       }
+      new PermissionChecker(this.options).validateAdminOfSegments([existingIntegration.segmentId])
 
       const existingSettings = existingIntegration.settings || {}
       const existingAuth = existingSettings.auth || {}
@@ -2742,6 +2748,10 @@ export default class IntegrationService {
     projectIds: number[],
   ) {
     const integration = await this.findById(integrationId)
+    new PermissionChecker(this.options).validateAdminOfSegments([
+      integration.segmentId,
+      ...Object.values(mapping),
+    ])
 
     const webhooks = await setupGitlabWebhooks(integration.token, projectIds, integrationId)
 
