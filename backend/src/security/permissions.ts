@@ -25,7 +25,7 @@ class Permissions {
       },
       auditLogRead: {
         id: 'auditLogRead',
-        allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
+        allowedRoles: [roles.admin, roles.projectAdmin],
       },
       settingsRead: {
         id: 'settingsRead',

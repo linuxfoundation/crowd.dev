@@ -126,6 +126,8 @@ export async function addAuditAction(options: AuditLogRequestOptions, action: Au
   )
 }
 
+const MAX_AUDIT_LOGS_LIMIT = 100
+
 export async function queryAuditLogs(qx: QueryExecutor, { limit, offset, filter }) {
   let actionType: string[] = undefined
   let where = ''
@@ -166,7 +168,7 @@ export async function queryAuditLogs(qx: QueryExecutor, { limit, offset, filter 
       OFFSET $(offset)
     `,
     {
-      limit,
+      limit: Math.min(Number(limit ?? MAX_AUDIT_LOGS_LIMIT), MAX_AUDIT_LOGS_LIMIT),
       offset,
       actorId: filter?.actorId,
       entityId: filter?.entityId,
