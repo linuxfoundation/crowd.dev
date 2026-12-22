@@ -9,7 +9,6 @@ RUN pnpm install --frozen-lockfile --filter 'frontend...'
 COPY ./frontend/.browserslistrc ./frontend/postcss.config.js ./frontend/tailwind.config.js ./frontend/vite.config.ts ./frontend/tsconfig.json ./frontend/index.html ./frontend/
 COPY ./frontend/public ./frontend/public
 COPY ./frontend/src ./frontend/src
-COPY ./frontend/.tailwind ./frontend/.tailwind
 COPY ./frontend/config ./frontend/config
 
 FROM dependencies AS builder

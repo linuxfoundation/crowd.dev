@@ -1,7 +1,4 @@
 import { createApp } from 'vue';
-import VueClickAway from 'vue3-click-away';
-// @ts-ignore
-import VueGridLayout from 'vue-grid-layout';
 // @ts-ignore
 import Vue3Sanitize from 'vue-3-sanitize';
 import VueLazyLoad from 'vue3-lazyload';
@@ -52,9 +49,7 @@ declare module 'vue' {
 
   const router = await createRouter();
 
-  app.use(VueGridLayout);
   app.use(Vue3Sanitize, vueSanitizeOptions);
-  app.use(VueClickAway);
   app.use(marked);
   app.use(VueLazyLoad, {});
 
