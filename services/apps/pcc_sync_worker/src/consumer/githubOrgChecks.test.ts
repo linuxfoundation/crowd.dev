@@ -46,7 +46,7 @@ function stop(overrides: Partial<GithubOrgStop> = {}): GithubOrgStop {
 }
 
 function facts(overrides: Partial<GithubOrgFacts> = {}): GithubOrgFacts {
-  return { targets: [target()], stops: [], ...overrides }
+  return { targets: [target()], pccProjectIdsOnOtherCdpLevels: [], stops: [], ...overrides }
 }
 
 function outcomeOf(row: PccGithubOrg, given: GithubOrgFacts = facts()): string {
@@ -84,6 +84,18 @@ describe('checkGithubOrgs', () => {
   test('waits when CDP has no sub-project with the PCC project id', () => {
     expect(outcomeOf(org(), facts({ targets: [target({ pccProjectId: ZOPEN })] }))).toBe(
       'wait-no-cdp-project',
+    )
+  })
+
+  test('holds when CDP has the PCC project only as a project group or project', () => {
+    const given = facts({ targets: [], pccProjectIdsOnOtherCdpLevels: [SPDX] })
+
+    expect(outcomeOf(org(), given)).toBe('hold-no-cdp-subproject')
+  })
+
+  test('looks at the sub-project when the PCC project id is on other levels too', () => {
+    expect(outcomeOf(org(), facts({ pccProjectIdsOnOtherCdpLevels: [SPDX] }))).toBe(
+      'passes-data-checks',
     )
   })
 

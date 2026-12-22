@@ -3,9 +3,15 @@ import { getServiceChildLogger } from '@crowd/logging'
 import type { MetadataStore, S3Service, SnowflakeExportJob } from '@crowd/snowflake'
 
 import { checkGithubOrgs, countByOutcome, loadGithubOrgFacts } from './githubOrgChecks'
-import { parseGithubOrgRow, readGithubOrgSyncMode, summarizeGithubOrgs } from './githubOrgs'
+import {
+  GITHUB_ORGS_PLATFORM,
+  parseGithubOrgRow,
+  readGithubOrgSyncMode,
+  summarizeGithubOrgs,
+} from './githubOrgs'
 import type { PccGithubOrg } from './githubOrgs'
 import { releaseClaimBestEffort } from './jobClaim'
+import { isSingleFileExport } from './syncErrors'
 
 const log = getServiceChildLogger('githubOrgsJob')
 
@@ -39,10 +45,19 @@ async function readGithubOrgsExport(
 }
 
 async function logGithubOrgChecks(
-  jobId: number,
+  job: SnowflakeExportJob,
   orgs: PccGithubOrg[],
   qx: QueryExecutor,
 ): Promise<void> {
+  const jobId = job.id
+  const wholeExport =
+    job.exportStartedAt !== null &&
+    (await isSingleFileExport(qx, GITHUB_ORGS_PLATFORM, job.exportStartedAt))
+  if (!wholeExport) {
+    log.warn({ jobId }, 'Skipped the PCC GitHub org checks: export is not a single file')
+    return
+  }
+
   const checks = checkGithubOrgs(orgs, await loadGithubOrgFacts(qx, orgs))
   for (const check of checks) {
     log.info({ jobId, ...check }, 'PCC GitHub org checked')
@@ -64,7 +79,7 @@ export async function processGithubOrgsJob(
       { jobId: job.id, mode, invalidRows, ...summarizeGithubOrgs(orgs) },
       'PCC GitHub orgs export read',
     )
-    if (mode !== 'off') await logGithubOrgChecks(job.id, orgs, qx)
+    if (mode !== 'off') await logGithubOrgChecks(job, orgs, qx)
 
     if (dryRun) {
       await releaseClaimBestEffort(metadataStore, job.id)

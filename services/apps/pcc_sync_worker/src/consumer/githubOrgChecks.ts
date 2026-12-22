@@ -1,4 +1,4 @@
-import { DEFAULT_TENANT_ID } from '@crowd/common'
+import { DEFAULT_TENANT_ID, canonicalizeRepoUrl } from '@crowd/common'
 import type { QueryExecutor } from '@crowd/database'
 import { SegmentStatus } from '@crowd/types'
 
@@ -10,6 +10,7 @@ export type GithubOrgOutcome =
   | 'skip-pcc-project-not-found'
   | 'skip-pcc-project-not-active'
   | 'wait-no-cdp-project'
+  | 'hold-no-cdp-subproject'
   | 'hold-several-cdp-projects'
   | 'skip-cdp-project-not-active'
   | 'skip-cdp-project-not-lf'
@@ -42,6 +43,7 @@ export interface GithubOrgTarget {
 
 export interface GithubOrgFacts {
   targets: GithubOrgTarget[]
+  pccProjectIdsOnOtherCdpLevels: string[]
   stops: GithubOrgStop[]
 }
 
@@ -104,6 +106,7 @@ export function checkGithubOrgs(orgs: PccGithubOrg[], facts: GithubOrgFacts): Gi
     facts.stops.map((stop) => [stopKey(stop.githubOrg, stop.pccProjectId), stop]),
   )
   const pccProjectsByOrg = countPccProjectsByOrg(orgs)
+  const onOtherCdpLevels = new Set(facts.pccProjectIdsOnOtherCdpLevels)
 
   const judge = (org: PccGithubOrg): Verdict => {
     if (org.pccProjectName === null) return { outcome: 'skip-pcc-project-not-found' }
@@ -112,7 +115,11 @@ export function checkGithubOrgs(orgs: PccGithubOrg[], facts: GithubOrgFacts): Gi
     }
 
     const targets = targetsByPccProject.get(org.pccProjectId) ?? []
-    if (targets.length === 0) return { outcome: 'wait-no-cdp-project' }
+    if (targets.length === 0) {
+      return onOtherCdpLevels.has(org.pccProjectId)
+        ? { outcome: 'hold-no-cdp-subproject' }
+        : { outcome: 'wait-no-cdp-project' }
+    }
     if (targets.length > 1) return { outcome: 'hold-several-cdp-projects' }
 
     const [target] = targets
@@ -167,10 +174,9 @@ interface TargetSegmentRow {
   isLF: boolean
 }
 
-interface SegmentReposRow {
+interface SegmentRepositoryRow {
   segmentId: string
-  githubOrg: string | null
-  repos: string
+  url: string
 }
 
 export async function loadGithubOrgTargets(
@@ -192,35 +198,50 @@ export async function loadGithubOrgTargets(
   )
   if (segments.length === 0) return []
 
-  const repoCounts: SegmentReposRow[] = await qx.select(
+  const repositories: SegmentRepositoryRow[] = await qx.select(
     `
-    SELECT
-      r."segmentId",
-      CASE
-        WHEN LOWER(r.url) LIKE 'https://github.com/%' THEN LOWER(SPLIT_PART(r.url, '/', 4))
-      END AS "githubOrg",
-      COUNT(*) AS repos
+    SELECT r."segmentId", r.url
     FROM repositories r
     WHERE r."segmentId" = ANY($(segmentIds)::uuid[])
       AND r."deletedAt" IS NULL
-    GROUP BY 1, 2
     `,
     { segmentIds: segments.map(({ segmentId }) => segmentId) },
   )
 
-  const targets = new Map<string, GithubOrgTarget>(
-    segments.map((segment) => [
-      segment.segmentId,
-      { ...segment, repos: 0, githubOrgsWithRepos: [] },
-    ]),
+  const githubOrgsBySegment = new Map<string, Set<string>>(
+    segments.map(({ segmentId }) => [segmentId, new Set<string>()]),
   )
-  for (const { segmentId, githubOrg, repos } of repoCounts) {
-    const target = targets.get(segmentId)
-    if (!target) continue
-    target.repos += parseInt(repos, 10)
-    if (githubOrg) target.githubOrgsWithRepos.push(githubOrg)
+  const reposBySegment = new Map<string, number>()
+  for (const { segmentId, url } of repositories) {
+    reposBySegment.set(segmentId, (reposBySegment.get(segmentId) ?? 0) + 1)
+    const githubOrg = canonicalizeRepoUrl(url)?.owner
+    if (githubOrg) githubOrgsBySegment.get(segmentId)?.add(githubOrg)
   }
-  return [...targets.values()]
+
+  return segments.map((segment) => ({
+    ...segment,
+    repos: reposBySegment.get(segment.segmentId) ?? 0,
+    githubOrgsWithRepos: [...(githubOrgsBySegment.get(segment.segmentId) ?? [])].sort(),
+  }))
+}
+
+export async function loadPccProjectIdsOnOtherCdpLevels(
+  qx: QueryExecutor,
+  pccProjectIds: string[],
+): Promise<string[]> {
+  if (pccProjectIds.length === 0) return []
+
+  const rows: { pccProjectId: string }[] = await qx.select(
+    `
+    SELECT DISTINCT "sourceId" AS "pccProjectId"
+    FROM segments
+    WHERE type <> 'subproject'
+      AND "sourceId" = ANY($(pccProjectIds)::text[])
+      AND "tenantId" = $(tenantId)
+    `,
+    { pccProjectIds, tenantId: DEFAULT_TENANT_ID },
+  )
+  return rows.map(({ pccProjectId }) => pccProjectId)
 }
 
 export async function loadGithubOrgStops(qx: QueryExecutor): Promise<GithubOrgStop[]> {
@@ -238,9 +259,10 @@ export async function loadGithubOrgFacts(
   orgs: PccGithubOrg[],
 ): Promise<GithubOrgFacts> {
   const pccProjectIds = [...new Set(orgs.map(({ pccProjectId }) => pccProjectId))]
-  const [targets, stops] = await Promise.all([
+  const [targets, pccProjectIdsOnOtherCdpLevels, stops] = await Promise.all([
     loadGithubOrgTargets(qx, pccProjectIds),
+    loadPccProjectIdsOnOtherCdpLevels(qx, pccProjectIds),
     loadGithubOrgStops(qx),
   ])
-  return { targets, stops }
+  return { targets, pccProjectIdsOnOtherCdpLevels, stops }
 }

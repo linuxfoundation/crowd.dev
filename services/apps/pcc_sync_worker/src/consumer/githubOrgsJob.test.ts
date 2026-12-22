@@ -12,6 +12,7 @@ const JOB = {
   platform: 'pcc-github',
   sourceName: 'itx-github-orgs',
   s3Path: 's3://bucket/pcc-github/itx-github-orgs/2026/12/21/batch_0.parquet',
+  exportStartedAt: new Date('2026-12-21T02:00:00Z'),
 } as SnowflakeExportJob
 
 function exportOf(rows: Record<string, unknown>[]) {
@@ -39,8 +40,9 @@ function jobStore() {
   }
 }
 
-function database(select = vi.fn().mockResolvedValue([])) {
-  return { select } as unknown as QueryExecutor & { select: typeof select }
+function database(select = vi.fn().mockResolvedValue([]), exportFiles = 1) {
+  const selectOne = vi.fn().mockResolvedValue({ files: exportFiles, lastFiles: 1 })
+  return { select, selectOne } as unknown as QueryExecutor & { select: typeof select }
 }
 
 afterEach(() => {
@@ -126,6 +128,18 @@ describe('processGithubOrgsJob', () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'off')
     const metadataStore = jobStore()
     const qx = database()
+    const s3Service = exportOf([{ GITHUB_ORG: 'spdx', PROJECT_ID: SPDX }])
+
+    await processGithubOrgsJob(JOB, { s3Service, metadataStore, qx, dryRun: false })
+
+    expect(qx.select).not.toHaveBeenCalled()
+    expect(metadataStore.markCompleted).toHaveBeenCalled()
+  })
+
+  test('leaves the checks out when the export came in several files', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
+    const metadataStore = jobStore()
+    const qx = database(undefined, 2)
     const s3Service = exportOf([{ GITHUB_ORG: 'spdx', PROJECT_ID: SPDX }])
 
     await processGithubOrgsJob(JOB, { s3Service, metadataStore, qx, dryRun: false })

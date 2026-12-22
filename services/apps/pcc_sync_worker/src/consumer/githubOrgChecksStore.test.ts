@@ -6,7 +6,11 @@ import { withQx } from '@crowd/test-kit/db'
 import { createSegments } from '@crowd/test-kit/factories'
 import { SegmentStatus } from '@crowd/types'
 
-import { loadGithubOrgStops, loadGithubOrgTargets } from './githubOrgChecks'
+import {
+  loadGithubOrgStops,
+  loadGithubOrgTargets,
+  loadPccProjectIdsOnOtherCdpLevels,
+} from './githubOrgChecks'
 
 const test = withQx(base)
 
@@ -150,7 +154,22 @@ describe('loadGithubOrgTargets', () => {
     const [target] = await loadGithubOrgTargets(qx, [SPDX])
 
     expect(target.repos).toBe(3)
-    expect([...target.githubOrgsWithRepos].sort()).toEqual(['spdx', 'spdx-archive'])
+    expect(target.githubOrgsWithRepos).toEqual(['spdx', 'spdx-archive'])
+  })
+
+  test.for([
+    'http://github.com/spdx/tools-java',
+    'https://www.github.com/spdx/tools-java',
+    'git@github.com:spdx/tools-java.git',
+    'ssh://git@github.com/spdx/tools-java.git',
+    'github.com/spdx/tools-java',
+  ])('names the GitHub org of a repository stored as %s', async (url, { qx }) => {
+    const spdx = await createProject(qx, 'spdx', { pccProjectId: SPDX })
+    await addRepository(qx, spdx, url)
+
+    const [target] = await loadGithubOrgTargets(qx, [SPDX])
+
+    expect(target).toMatchObject({ repos: 1, githubOrgsWithRepos: ['spdx'] })
   })
 
   test('counts repositories that are not on GitHub without naming an org for them', async ({
@@ -195,6 +214,23 @@ describe('loadGithubOrgTargets', () => {
 
     expect(await loadGithubOrgTargets(qx, ['pcc-unknown'])).toEqual([])
     expect(await loadGithubOrgTargets(qx, [])).toEqual([])
+  })
+})
+
+describe('loadPccProjectIdsOnOtherCdpLevels', () => {
+  test('returns the PCC projects that a project group or project carries', async ({ qx }) => {
+    await createProject(qx, 'openjs', { pccProjectId: 'pcc-node', groupPccProjectId: 'pcc-openjs' })
+
+    expect(await loadPccProjectIdsOnOtherCdpLevels(qx, ['pcc-openjs', 'pcc-node'])).toEqual([
+      'pcc-openjs',
+    ])
+  })
+
+  test('returns nothing for PCC projects that CDP does not have', async ({ qx }) => {
+    await createProject(qx, 'openjs', { pccProjectId: 'pcc-node', groupPccProjectId: 'pcc-openjs' })
+
+    expect(await loadPccProjectIdsOnOtherCdpLevels(qx, ['pcc-unknown'])).toEqual([])
+    expect(await loadPccProjectIdsOnOtherCdpLevels(qx, [])).toEqual([])
   })
 })
 
