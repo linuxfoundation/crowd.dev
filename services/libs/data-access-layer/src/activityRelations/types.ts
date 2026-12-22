@@ -3,7 +3,6 @@ export interface IDbActivityRelation {
   memberId: string
   objectMemberId: string | null
   organizationId: string | null
-  conversationId: string | null
   parentId: string | null
   segmentId: string
   platform: string
