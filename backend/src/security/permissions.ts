@@ -25,7 +25,7 @@ class Permissions {
       },
       auditLogRead: {
         id: 'auditLogRead',
-        allowedRoles: [roles.admin, roles.projectAdmin],
+        allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
       },
       settingsRead: {
         id: 'settingsRead',
@@ -186,25 +186,6 @@ class Permissions {
       },
       integrationAutocomplete: {
         id: 'integrationAutocomplete',
-        allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
-      },
-      conversationCreate: {
-        id: 'conversationCreate',
-        allowedRoles: [roles.admin, roles.projectAdmin],
-        allowedStorage: [],
-      },
-      conversationEdit: {
-        id: 'conversationEdit',
-        allowedRoles: [roles.admin, roles.projectAdmin],
-        allowedStorage: [],
-      },
-      conversationDestroy: {
-        id: 'conversationDestroy',
-        allowedRoles: [roles.admin, roles.projectAdmin],
-        allowedStorage: [],
-      },
-      conversationRead: {
-        id: 'conversationRead',
         allowedRoles: [roles.admin, roles.projectAdmin, roles.readonly],
       },
       noteImport: {

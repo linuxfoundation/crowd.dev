@@ -10,6 +10,8 @@ describe('queryAuditLogs', () => {
     ['5000', 100],
     [undefined, 100],
     [null, 100],
+    ['abc', 100],
+    [-5, 100],
   ])('binds a requested limit of %j as %i', async (limit, expected) => {
     const select = vi.fn().mockResolvedValue([])
 
