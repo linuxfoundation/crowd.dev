@@ -92,3 +92,9 @@ class ParseError(CrowdMailError):
 class ParseTimeoutError(CrowdMailError):
     error_message: str = "Parsing the message timed out"
     error_code: ErrorCode = ErrorCode.INTERNAL
+
+
+@dataclass
+class ParseProcessError(CrowdMailError):
+    error_message: str = "The parse process is not available"
+    error_code: ErrorCode = ErrorCode.INTERNAL

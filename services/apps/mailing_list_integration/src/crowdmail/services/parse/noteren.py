@@ -268,6 +268,8 @@ def parse_email(
 
     # Grab the subject
     subject = e.get("Subject", None)
+    if subject is not None:
+        subject = str(subject)
 
     # Grab the date and convert it to ISO format
     date = ""

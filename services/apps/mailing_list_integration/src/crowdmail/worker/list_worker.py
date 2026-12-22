@@ -9,7 +9,7 @@ from crowdmail.database.crud import (
     update_processed_heads,
 )
 from crowdmail.enums import IntegrationResultState, IntegrationResultType, ListState
-from crowdmail.errors import CommandExecutionError
+from crowdmail.errors import CommandExecutionError, ParseProcessError
 from crowdmail.logger import logger
 from crowdmail.models.list import MailingList
 from crowdmail.services.mirror.mirror_service import (
@@ -122,8 +122,7 @@ async def _process_single_list(mailing_list: MailingList):
                     had_shard_read_failure = True
                     break
 
-                heads[shard] = git_id
-                dirty_heads[shard] = git_id
+                parsed = None
                 try:
                     parsed = await parse_email_with_time_limit(
                         message,
@@ -135,6 +134,15 @@ async def _process_single_list(mailing_list: MailingList):
                         mailing_list.integration_id,
                         timeout_sec=PARSE_TIMEOUT_SECONDS,
                     )
+                except ParseProcessError as e:
+                    logger.error(
+                        "Stopping shard {} for retry after parse process failure on commit {}: {}",
+                        shard_path,
+                        git_id,
+                        repr(e),
+                    )
+                    had_shard_read_failure = True
+                    break
                 except Exception as e:
                     logger.error(
                         "Skipping unparseable commit {} in shard {}: {}",
@@ -142,6 +150,9 @@ async def _process_single_list(mailing_list: MailingList):
                         shard_path,
                         repr(e),
                     )
+                heads[shard] = git_id
+                dirty_heads[shard] = git_id
+                if parsed is None:
                     continue
                 activity_data = parsed["activityData"]
                 if not activity_data["timestamp"]:
