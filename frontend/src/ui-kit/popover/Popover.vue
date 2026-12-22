@@ -25,7 +25,7 @@
 
 <script lang="ts" setup>
 import {
-  computed, onBeforeUnmount, ref, watch,
+  computed, onBeforeUnmount, ref, useTemplateRef, watch,
 } from 'vue';
 import type { PopoverPlacement } from '@/ui-kit/popover/types/PopoverPlacement';
 import type { PopoverTrigger } from '@/ui-kit/popover/types/PopoverTrigger';
@@ -56,8 +56,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{(e: 'update:visibility', value: boolean): void }>();
 
-const trigger = ref<HTMLElement | null>(null);
-const popover = ref<HTMLElement | null>(null);
+const trigger = useTemplateRef<HTMLElement>('trigger');
+const popover = useTemplateRef<HTMLElement>('popover');
 const isVisible = ref(props.visibility);
 
 watch(() => props.visibility, (newValue) => {

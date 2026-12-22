@@ -10,7 +10,7 @@
 
 <script setup lang="ts">
 import {
-  onMounted, ref, toValue, watch,
+  onMounted, ref, toValue, useTemplateRef, watch,
 } from 'vue';
 
 defineOptions({
@@ -19,7 +19,7 @@ defineOptions({
 
 const model = defineModel<string>({ required: true });
 
-const editable = ref<HTMLElement | null>(null);
+const editable = useTemplateRef<HTMLElement>('editable');
 const proxy = ref<string>(toValue(model));
 const onInput = (e: Event) => {
   // shortcut: cast hides a null target; input events always have one. revisit: if onInput is reused

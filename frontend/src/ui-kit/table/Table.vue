@@ -23,7 +23,7 @@
 
 <script lang="ts" setup>
 import {
-  ref, onMounted, onBeforeUnmount, computed,
+  computed, onBeforeUnmount, onMounted, ref, useTemplateRef,
 } from 'vue';
 
 defineOptions({
@@ -37,7 +37,7 @@ const props = withDefaults(defineProps<{
   type: 'regular',
 });
 
-const table = ref<HTMLTableElement | null>(null);
+const table = useTemplateRef<HTMLTableElement>('table');
 const scrollPosition = ref(0);
 
 const updateScrollPosition = () => {

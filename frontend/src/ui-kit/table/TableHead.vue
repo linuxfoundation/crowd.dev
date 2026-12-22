@@ -31,6 +31,9 @@ const props = defineProps<{
 const model = defineModel<string>({ default: '' });
 
 const sort = () => {
+  if (!props.property) {
+    return;
+  }
   if (model.value === `${props.property}_DESC`) {
     model.value = `${props.property}_ASC`;
   } else {
