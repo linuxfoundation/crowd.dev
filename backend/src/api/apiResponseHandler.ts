@@ -44,7 +44,7 @@ export default class ApiResponseHandler extends LoggerBase {
     req,
     error,
     code: number,
-    options?: { sql?: string; dbErrorMessage?: string },
+    options?: { dbErrorMessage?: string },
   ): void {
     // NOTE: Temporarily ignore specific query timeout errors for these endpoints
     // Do not remove this until https://linuxfoundation.atlassian.net/browse/CM-872, and https://linuxfoundation.atlassian.net/browse/CM-822 are completed or we have a better solution.
@@ -75,15 +75,6 @@ export default class ApiResponseHandler extends LoggerBase {
       title: 'Error',
       text: `*Name:* \`${errorName}\`\n*Message:* ${errorMessage}`,
     })
-
-    // SQL query section (for Sequelize errors)
-    if (options?.sql) {
-      const truncatedSql = this.truncateForSlack(options.sql, 2700)
-      sections.push({
-        title: 'SQL Query',
-        text: `\`\`\`${truncatedSql}\`\`\``,
-      })
-    }
 
     // DB error message (for Sequelize errors)
     if (options?.dbErrorMessage) {
@@ -124,7 +115,6 @@ export default class ApiResponseHandler extends LoggerBase {
         'Database error while processing REST API request!',
       )
       this.sendServerErrorToSlack(req, error, 500, {
-        sql: error.sql,
         dbErrorMessage: error.original?.message,
       })
       res.status(500).send('Internal Server Error')
