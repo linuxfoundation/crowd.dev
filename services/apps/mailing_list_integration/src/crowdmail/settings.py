@@ -53,3 +53,5 @@ ACTIVITY_FLUSH_BATCH_SIZE = int(load_env_var("ACTIVITY_FLUSH_BATCH_SIZE", defaul
 # Initial public-inbox-clone of a large archive (e.g. linux-kernel) can legitimately
 # take much longer than the default command timeout; incremental fetches stay short.
 CLONE_TIMEOUT_SEC = int(load_env_var("CLONE_TIMEOUT_SEC", default="3600"))
+
+PARSE_TIMEOUT_SECONDS = int(load_env_var("PARSE_TIMEOUT_SECONDS", default="30"))

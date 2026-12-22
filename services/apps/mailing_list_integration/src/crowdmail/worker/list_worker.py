@@ -19,11 +19,12 @@ from crowdmail.services.mirror.mirror_service import (
     read_email,
     shard_index,
 )
-from crowdmail.services.parse.noteren import parse_email
+from crowdmail.services.parse.parse_process import parse_email_with_time_limit
 from crowdmail.services.queue import queue_service
 from crowdmail.settings import (
     ACTIVITY_FLUSH_BATCH_SIZE,
     DEFAULT_TENANT_ID,
+    PARSE_TIMEOUT_SECONDS,
     WORKER_ERROR_BACKOFF_SEC,
     WORKER_POLLING_INTERVAL_SEC,
 )
@@ -124,7 +125,7 @@ async def _process_single_list(mailing_list: MailingList):
                 heads[shard] = git_id
                 dirty_heads[shard] = git_id
                 try:
-                    parsed = parse_email(
+                    parsed = await parse_email_with_time_limit(
                         message,
                         mailing_list.source_url,
                         mailing_list.name,
@@ -132,6 +133,7 @@ async def _process_single_list(mailing_list: MailingList):
                         blob_id,
                         mailing_list.segment_id,
                         mailing_list.integration_id,
+                        timeout_sec=PARSE_TIMEOUT_SECONDS,
                     )
                 except Exception as e:
                     logger.error(

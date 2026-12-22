@@ -80,3 +80,15 @@ class QueueMessageProduceError(CrowdMailError):
 class ValidationError(CrowdMailError):
     error_message: str = "Failed to parse/validate list field(s)"
     error_code: ErrorCode = ErrorCode.VALIDATION
+
+
+@dataclass
+class ParseError(CrowdMailError):
+    error_message: str = "Failed to parse message"
+    error_code: ErrorCode = ErrorCode.INTERNAL
+
+
+@dataclass
+class ParseTimeoutError(CrowdMailError):
+    error_message: str = "Parsing the message timed out"
+    error_code: ErrorCode = ErrorCode.INTERNAL
