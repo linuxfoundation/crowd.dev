@@ -61,8 +61,8 @@ the retry finds the relation and sends the content under the same `activityId`.
 
 The relation row is not just foreign keys. Besides `memberId`, `organizationId`, `segmentId` and
 the other links, it keeps the activity's `type`, `timestamp`, `platform`, `channel`, `sourceId`,
-`sourceParentId`, `sentimentScore`, `score`, `gitInsertions`, `gitDeletions`, `isContribution`
-and `pullRequestReviewState`. What Postgres does **not** keep is the rest of the payload: the
+`sourceParentId`, `sentimentScore`, `score`, `gitInsertions`, `gitDeletions` and
+`pullRequestReviewState`. What Postgres does **not** keep is the rest of the payload: the
 body, the attributes and other free-form fields. Those exist only in Tinybird.
 
 Relations live in Postgres, which is why member merges, affiliation changes and bot flags can be
