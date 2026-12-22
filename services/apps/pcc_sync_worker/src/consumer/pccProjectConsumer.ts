@@ -188,6 +188,7 @@ export class PccProjectConsumer {
       await processGithubOrgsJob(job, {
         s3Service: this.s3Service,
         metadataStore: this.metadataStore,
+        qx: pgpQx(this.db),
         dryRun: this.dryRun,
       })
       return

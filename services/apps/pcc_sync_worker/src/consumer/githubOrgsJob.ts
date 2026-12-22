@@ -1,6 +1,8 @@
+import type { QueryExecutor } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 import type { MetadataStore, S3Service, SnowflakeExportJob } from '@crowd/snowflake'
 
+import { checkGithubOrgs, countByOutcome, loadGithubOrgFacts } from './githubOrgChecks'
 import { parseGithubOrgRow, readGithubOrgSyncMode, summarizeGithubOrgs } from './githubOrgs'
 import type { PccGithubOrg } from './githubOrgs'
 import { releaseClaimBestEffort } from './jobClaim'
@@ -10,6 +12,7 @@ const log = getServiceChildLogger('githubOrgsJob')
 interface GithubOrgsJobDeps {
   s3Service: Pick<S3Service, 'streamParquetRows'>
   metadataStore: Pick<MetadataStore, 'markCompleted' | 'markFailed' | 'releaseClaim'>
+  qx: QueryExecutor
   dryRun: boolean
 }
 
@@ -35,19 +38,33 @@ async function readGithubOrgsExport(
   return { orgs, invalidRows }
 }
 
+async function logGithubOrgChecks(
+  jobId: number,
+  orgs: PccGithubOrg[],
+  qx: QueryExecutor,
+): Promise<void> {
+  const checks = checkGithubOrgs(orgs, await loadGithubOrgFacts(qx, orgs))
+  for (const check of checks) {
+    log.info({ jobId, ...check }, 'PCC GitHub org checked')
+  }
+  log.info({ jobId, checked: checks.length, ...countByOutcome(checks) }, 'PCC GitHub orgs checked')
+}
+
 export async function processGithubOrgsJob(
   job: SnowflakeExportJob,
-  { s3Service, metadataStore, dryRun }: GithubOrgsJobDeps,
+  { s3Service, metadataStore, qx, dryRun }: GithubOrgsJobDeps,
 ): Promise<void> {
   const startTime = Date.now()
   log.info({ jobId: job.id, s3Path: job.s3Path, dryRun }, 'Processing PCC GitHub orgs job')
 
   try {
+    const mode = readGithubOrgSyncMode()
     const { orgs, invalidRows } = await readGithubOrgsExport(job.s3Path, s3Service)
     log.info(
-      { jobId: job.id, mode: readGithubOrgSyncMode(), invalidRows, ...summarizeGithubOrgs(orgs) },
+      { jobId: job.id, mode, invalidRows, ...summarizeGithubOrgs(orgs) },
       'PCC GitHub orgs export read',
     )
+    if (mode !== 'off') await logGithubOrgChecks(job.id, orgs, qx)
 
     if (dryRun) {
       await releaseClaimBestEffort(metadataStore, job.id)
