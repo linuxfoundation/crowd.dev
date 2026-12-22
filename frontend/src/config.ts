@@ -26,11 +26,6 @@ interface AppConfig {
   lf: {
     tenantId?: string;
   };
-  isGitEnabled?: string;
-  isGroupsioEnabled?: string;
-  isConfluenceEnabled?: string | boolean;
-  isGerritEnabled?: string;
-  isTwitterEnabled?: string;
   datadog: {
     rum: {
       applicationId?: string;
@@ -49,9 +44,6 @@ interface AppConfig {
   segmentKey?: string;
   isCommunityVersion?: boolean;
   hasPremiumModules?: boolean;
-  isGitIntegrationEnabled?: boolean;
-  isGroupsioIntegrationEnabled?: boolean;
-  isTwitterIntegrationEnabled?: boolean;
 }
 
 /**
@@ -95,11 +87,6 @@ const defaultConfig: AppConfig = {
   lf: {
     tenantId: import.meta.env.VUE_APP_LF_TENANT_ID,
   },
-  isGitEnabled: import.meta.env.VUE_APP_IS_GIT_ENABLED,
-  isGroupsioEnabled: import.meta.env.VUE_APP_IS_GROUPSIO_ENABLED,
-  isConfluenceEnabled: import.meta.env.VUE_APP_IS_CONFLUENCE_ENABLED,
-  isGerritEnabled: import.meta.env.VUE_APP_IS_GERRIT_ENABLED,
-  isTwitterEnabled: import.meta.env.VUE_APP_IS_TWITTER_ENABLED,
   datadog: {
     rum: {
       applicationId: import.meta.env.VUE_APP_DATADOG_RUM_APPLICATION_ID,
@@ -146,11 +133,6 @@ const composedConfig: AppConfig = {
   lf: {
     tenantId: 'CROWD_VUE_APP_LF_TENANT_ID',
   },
-  isGitEnabled: 'CROWD_VUE_APP_IS_GIT_ENABLED',
-  isGroupsioEnabled: 'CROWD_VUE_APP_IS_GROUPSIO_ENABLED',
-  isTwitterEnabled: 'CROWD_VUE_APP_IS_TWITTER_ENABLED',
-  isConfluenceEnabled: 'CROWD_VUE_APP_IS_CONFLUENCE_ENABLED',
-  isGerritEnabled: 'CROWD_VUE_APP_IS_GERRIT_ENABLED',
   datadog: {
     rum: {
       applicationId: 'CROWD_VUE_APP_DATADOG_RUM_APPLICATION_ID',
@@ -173,9 +155,5 @@ const config = defaultConfig.backendUrl ? defaultConfig : composedConfig;
 
 config.isCommunityVersion = config.edition === 'community';
 config.hasPremiumModules = !config.isCommunityVersion || config.communityPremium === 'true';
-config.isGitIntegrationEnabled = config.isGitEnabled === 'true';
-config.isGroupsioIntegrationEnabled = config.isGroupsioEnabled === 'true';
-config.isTwitterIntegrationEnabled = config.isTwitterEnabled === 'true';
-config.isConfluenceEnabled = config.isConfluenceEnabled === 'true';
 
 export default config;
