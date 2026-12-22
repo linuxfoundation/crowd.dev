@@ -1,5 +1,6 @@
 import type { LogRenderingConfig } from '@/modules/lf/config/audit-logs/log-rendering/index';
 import { lfIdentities } from '@/config/identities';
+import escapeHtml from 'lodash/escape';
 
 // shortcut: backend now stores identity row arrays, not this map. revisit: when this renderer is fixed.
 type MemberIdentitiesState = Record<string, string[]>;
@@ -18,7 +19,9 @@ const membersEditIdentities: LogRenderingConfig<MemberIdentitiesState> = {
           log.newState[platform].length === 0 ||
           !log.newState[platform].includes(identity)
         ) {
-          removals.push(`${lfIdentities[platform]?.name || platform} username: ${identity}`);
+          removals.push(
+            `${escapeHtml(lfIdentities[platform]?.name || platform)} username: ${escapeHtml(identity)}`,
+          );
         }
       });
     });
@@ -27,18 +30,20 @@ const membersEditIdentities: LogRenderingConfig<MemberIdentitiesState> = {
     Object.keys(log.newState).forEach((platform) => {
       log.newState[platform].forEach((identity) => {
         if (!log.oldState[platform] || !log.oldState[platform].includes(identity)) {
-          additions.push(`${lfIdentities[platform]?.name || platform} username: ${identity}`);
+          additions.push(
+            `${escapeHtml(lfIdentities[platform]?.name || platform)} username: ${escapeHtml(identity)}`,
+          );
         }
       });
     });
 
     return { removals, additions, changes };
   },
-  description: (log) => `ID: ${log.entityId}`,
+  description: (log) => `ID: ${escapeHtml(log.entityId)}`,
   properties: (log) => [
     {
       label: 'Profile',
-      value: `<span>ID: ${log.entityId}</span>`,
+      value: `<span>ID: ${escapeHtml(log.entityId)}</span>`,
     },
   ],
 };
