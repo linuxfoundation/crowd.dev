@@ -2,7 +2,7 @@ import { datadogRum } from '@datadog/browser-rum';
 import type { User } from '@auth0/auth0-spa-js';
 import config from '@/config';
 
-// shortcut: nothing calls this, so RUM stays off. revisit: lfx-cdp-insights-ops#469 settles sampling and masking
+// TODO(linuxfoundation/lfx-cdp-insights-ops#469): call this once sampling and masking are settled
 export function initRUM(): void {
   datadogRum.init({
     applicationId: config.datadog.rum.applicationId!,
