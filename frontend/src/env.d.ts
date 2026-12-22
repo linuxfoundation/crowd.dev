@@ -16,11 +16,6 @@ interface ImportMetaEnv {
   readonly VUE_APP_AUTH0_CLIENT_ID?: string;
   readonly VUE_APP_AUTH0_DATABASE?: string;
   readonly VUE_APP_LF_TENANT_ID?: string;
-  readonly VUE_APP_IS_GIT_ENABLED?: string;
-  readonly VUE_APP_IS_GROUPSIO_ENABLED?: string;
-  readonly VUE_APP_IS_CONFLUENCE_ENABLED?: string;
-  readonly VUE_APP_IS_GERRIT_ENABLED?: string;
-  readonly VUE_APP_IS_TWITTER_ENABLED?: string;
   readonly VUE_APP_DATADOG_RUM_APPLICATION_ID?: string;
   readonly VUE_APP_DATADOG_RUM_CLIENT_TOKEN?: string;
   readonly VUE_APP_TEAM_USER_IDS?: string;
