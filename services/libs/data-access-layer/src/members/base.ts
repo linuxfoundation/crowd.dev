@@ -208,6 +208,10 @@ export async function queryMembersAdvanced(
     attributeSettings = [] as IDbMemberAttributeSetting[],
   },
 ): Promise<PageData<IDbMemberData>> {
+  if (![limit, offset].every((value) => Number.isSafeInteger(value) && value >= 0)) {
+    throw new Error400('en', 'Invalid limit or offset')
+  }
+
   // Initialize cache
   const cache = new MemberQueryCache(redis)
 
