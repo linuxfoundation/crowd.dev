@@ -23,6 +23,7 @@ describe('parseState', () => {
     ['missing', undefined],
     ['not a string', ['a']],
     ['undecodable', '!!'],
+    ['valid base64 followed by another character', `${encode('{}')}!`],
     ['null once decoded', encode('null')],
     ['a number once decoded', encode('1')],
   ])('rejects a state that is %s', (_case, state) => {
