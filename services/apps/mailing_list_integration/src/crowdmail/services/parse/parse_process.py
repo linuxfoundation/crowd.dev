@@ -1,5 +1,6 @@
 import asyncio
 import multiprocessing
+from collections.abc import Callable
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 
@@ -28,20 +29,17 @@ def _serve(connection: Connection) -> None:
         connection.send(response)
 
 
-async def _receive(connection: Connection, timeout_sec: float):
-    loop = asyncio.get_running_loop()
-    readable = loop.create_future()
-
-    def mark_readable() -> None:
-        if not readable.done():
-            readable.set_result(None)
-
-    loop.add_reader(connection.fileno(), mark_readable)
+async def _within_time_limit[T](transfer: Callable[[], T], timeout_sec: float) -> T:
+    running = asyncio.get_running_loop().run_in_executor(None, transfer)
     try:
-        await asyncio.wait_for(readable, timeout_sec)
-    finally:
-        loop.remove_reader(connection.fileno())
-    return connection.recv()
+        return await asyncio.wait_for(asyncio.shield(running), timeout_sec)
+    except BaseException:
+        if not running.done():
+            _process.kill()
+            await asyncio.wait([running])
+        if not running.cancelled():
+            running.exception()
+        raise
 
 
 async def _start_process() -> Connection:
@@ -57,7 +55,7 @@ async def _start_process() -> Connection:
     finally:
         child_end.close()
     _process, _connection = process, parent_end
-    await _receive(parent_end, _START_TIMEOUT_SECONDS)
+    await _within_time_limit(parent_end.recv, _START_TIMEOUT_SECONDS)
     return parent_end
 
 
@@ -90,9 +88,13 @@ def stop_parse_process() -> int | None:
 
 async def _parse_in_process(args: tuple, timeout_sec: float) -> tuple[dict | None, str | None]:
     connection = await _running_connection()
-    try:
+
+    def exchange() -> tuple[dict | None, str | None]:
         connection.send(args)
-        return await _receive(connection, timeout_sec)
+        return connection.recv()
+
+    try:
+        return await _within_time_limit(exchange, timeout_sec)
     except TimeoutError as e:
         stop_parse_process()
         raise ParseTimeoutError(f"Parsing took longer than {timeout_sec}s") from e

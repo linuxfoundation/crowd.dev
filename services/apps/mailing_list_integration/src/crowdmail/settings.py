@@ -55,3 +55,5 @@ ACTIVITY_FLUSH_BATCH_SIZE = int(load_env_var("ACTIVITY_FLUSH_BATCH_SIZE", defaul
 CLONE_TIMEOUT_SEC = int(load_env_var("CLONE_TIMEOUT_SEC", default="3600"))
 
 PARSE_TIMEOUT_SECONDS = int(load_env_var("PARSE_TIMEOUT_SECONDS", default="30"))
+if PARSE_TIMEOUT_SECONDS <= 0:
+    raise ValueError("PARSE_TIMEOUT_SECONDS must be positive")
