@@ -89,11 +89,9 @@ All scripts run from `frontend/` via `pnpm run <script>`.
 | `build:production`     | `vite build --mode prod`                                                                                                                                                                |
 | `build:staging`        | `vite build --mode staging`                                                                                                                                                             |
 | `analyze`              | `ANALYZE=1 vite build --mode localhost` — also writes the bundle treemap to `analyse.html` (gitignored)                                                                                 |
-| `docs:tailwind`        | Opens the Tailwind config viewer                                                                                                                                                        |
 | `docs:storybook`       | Runs Storybook dev server on port 6006                                                                                                                                                  |
 | `docs:storybook:build` | Builds the static Storybook site                                                                                                                                                        |
 | `docs:storybook:ci`    | Same as `docs:storybook:build`, with `--quiet` for less log output                                                                                                                      |
-| `docs`                 | Runs `docs:tailwind` and `docs:storybook` together                                                                                                                                      |
 
 ## Checks before you push
 
