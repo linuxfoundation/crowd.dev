@@ -1,6 +1,6 @@
 import passport from 'passport'
 
-import { DEFAULT_TENANT_ID } from '@crowd/common'
+import { BadRequestError, DEFAULT_TENANT_ID, UnauthorizedError } from '@crowd/common'
 import { RedisCache } from '@crowd/redis'
 
 import { API_CONFIG, SLACK_CONFIG, TWITTER_CONFIG } from '../../conf'
@@ -15,6 +15,17 @@ const decodeBase64Url = (data) => {
     data += '='
   }
   return atob(data)
+}
+
+const parseState = (state: unknown, decode: (value: string) => string) => {
+  if (typeof state !== 'string') {
+    throw new BadRequestError('Invalid state')
+  }
+  try {
+    return JSON.parse(decode(state))
+  } catch {
+    throw new BadRequestError('Invalid state')
+  }
 }
 
 export default (app) => {
@@ -141,31 +152,35 @@ export default (app) => {
       //   session: false,
       //   failureRedirect: `${API_CONFIG.frontendUrl}/integrations?error=true`,
       // }),
-      async (req, _res, next) => {
-        const stateQueryParam = req.query.state
-        const decodedState = decodeBase64Url(stateQueryParam)
-        req.state = JSON.parse(decodedState)
+      safeWrap(async (req: any, _res, next) => {
+        req.state = parseState(req.query.state, decodeBase64Url)
         next()
-      },
+      }),
       (req, _res, next) => {
         const { crowdToken } = req.state
         req.headers.authorization = `Bearer ${crowdToken}`
         next()
       },
       authMiddleware,
-      async (req, _res, next) => {
+      safeWrap(async (req: any, _res, next) => {
         const tenantId = DEFAULT_TENANT_ID
         req.currentTenant = await new TenantService(req).findById(tenantId)
         next()
-      },
-      async (req, _res, next) => {
+      }),
+      safeWrap(async (req: any, _res, next) => {
+        if (!req.currentUser) {
+          throw new UnauthorizedError()
+        }
         const cache = new RedisCache('twitterPKCE', req.redis, req.log)
         const state = await cache.get(req.currentUser.id)
+        if (!state) {
+          throw new BadRequestError('Invalid state')
+        }
         const { segmentIds } = JSON.parse(state)
         const segmentRepository = new SegmentRepository(req)
         req.currentSegments = await segmentRepository.findInIds(segmentIds)
         next()
-      },
+      }),
       safeWrap(require('./helpers/twitterAuthenticateCallback').default),
     )
   }
@@ -185,27 +200,27 @@ export default (app) => {
         session: false,
         failureRedirect: `${API_CONFIG.frontendUrl}/integrations?slack-error=true`,
       }),
-      async (req, _res, next) => {
-        req.state = JSON.parse(Buffer.from(req.query.state, 'base64').toString())
+      safeWrap(async (req: any, _res, next) => {
+        req.state = parseState(req.query.state, (value) => Buffer.from(value, 'base64').toString())
         next()
-      },
+      }),
       (req, _res, next) => {
         const { crowdToken } = req.state
         req.headers.authorization = `Bearer ${crowdToken}`
         next()
       },
       authMiddleware,
-      async (req, _res, next) => {
+      safeWrap(async (req: any, _res, next) => {
         const tenantId = DEFAULT_TENANT_ID
         req.currentTenant = await new TenantService(req).findById(tenantId)
         next()
-      },
-      async (req, _res, next) => {
+      }),
+      safeWrap(async (req: any, _res, next) => {
         const { segmentIds } = req.state
         const segmentRepository = new SegmentRepository(req)
         req.currentSegments = await segmentRepository.findInIds(segmentIds)
         next()
-      },
+      }),
       safeWrap(require('./helpers/slackAuthenticateCallback').default),
     )
   }
