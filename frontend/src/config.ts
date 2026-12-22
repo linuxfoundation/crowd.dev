@@ -13,8 +13,6 @@ interface AppConfig {
   env?: string;
   hotjarKey?: string;
   nangoUrl?: string;
-  typeformId?: string;
-  typeformTitle?: string;
   stripe: {
     publishableKey: string;
     growthPlanPaymentLink: string;
@@ -86,10 +84,8 @@ const defaultConfig: AppConfig = {
   nangoUrl: import.meta.env.VUE_APP_NANGO_URL,
   stripe: {
     publishableKey: import.meta.env.VUE_APP_STRIPE_PUBLISHABLE_KEY || '',
-    growthPlanPaymentLink:
-      import.meta.env.VUE_APP_STRIPE_GROWTH_PLAN_PAYMENT_LINK || '',
-    customerPortalLink:
-      import.meta.env.VUE_APP_STRIPE_CUSTOMER_PORTAL_LINK || '',
+    growthPlanPaymentLink: import.meta.env.VUE_APP_STRIPE_GROWTH_PLAN_PAYMENT_LINK || '',
+    customerPortalLink: import.meta.env.VUE_APP_STRIPE_CUSTOMER_PORTAL_LINK || '',
   },
   auth0: {
     domain: import.meta.env.VUE_APP_AUTH0_DOMAIN,
@@ -137,8 +133,6 @@ const composedConfig: AppConfig = {
   env: 'CROWD_VUE_APP_ENV',
   hotjarKey: 'CROWD_VUE_APP_HOTJAR_KEY',
   nangoUrl: 'CROWD_VUE_APP_NANGO_URL',
-  typeformId: 'CROWD_VUE_APP_TYPEFORM_ID',
-  typeformTitle: 'CROWD_VUE_APP_TYPEFORM_TITLE',
   stripe: {
     publishableKey: 'CROWD_VUE_APP_STRIPE_PUBLISHABLE_KEY',
     growthPlanPaymentLink: 'CROWD_VUE_APP_STRIPE_GROWTH_PLAN_PAYMENT_LINK',
