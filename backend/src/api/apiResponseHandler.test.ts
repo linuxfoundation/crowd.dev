@@ -62,7 +62,7 @@ describe('ApiResponseHandler.error', () => {
     },
   )
 
-  it('logs the sql of a database error and leaves it out of the alert', async () => {
+  it('leaves the sql of a database error out of the log and the alert', async () => {
     const sql = 'select id from members'
     const response = await respondTo(
       Object.assign(new Error('Query failed'), { name: 'SequelizeDatabaseError', sql }),
@@ -70,7 +70,7 @@ describe('ApiResponseHandler.error', () => {
 
     expect(response.status).toHaveBeenCalledWith(500)
     expect(response.send).toHaveBeenCalledWith('Internal Server Error')
-    expect(JSON.stringify(response.logError.mock.calls)).toContain(sql)
+    expect(JSON.stringify(response.logError.mock.calls[0].slice(1))).not.toContain(sql)
     expect(JSON.stringify(sendSlackNotification.mock.calls)).not.toContain(sql)
     for (const report of [response.logError, sendSlackNotification]) {
       expectReportWithoutRequestFields(report)

@@ -109,7 +109,6 @@ export default class ApiResponseHandler extends LoggerBase {
           code: 500,
           url: requestPath(req),
           method: req.method,
-          query: error.sql,
           errorMessage: error.original?.message,
         },
         'Database error while processing REST API request!',
