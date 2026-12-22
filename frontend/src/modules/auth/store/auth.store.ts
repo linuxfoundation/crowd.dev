@@ -15,7 +15,7 @@ import { LfRole } from '@/shared/modules/permissions/types/Roles';
 import Errors from '@/shared/error/errors';
 import { disconnectSocket, connectSocket, isSocketConnected } from '@/modules/auth/auth.socket';
 import identify from '@/shared/modules/monitoring/identify';
-import config from '@/config';
+import config, { isProduction, isStaging } from '@/config';
 import { setRumUser } from '@/utils/datadog/rum';
 import useSessionTracking from '@/shared/modules/monitoring/useSessionTracking';
 import { boot as bootIntercom, shutdown as shutdownIntercom } from '@/utils/intercom';
@@ -123,7 +123,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function handleLocalAuth() {
-    if (['production', 'staging'].includes(config.env!)) {
+    if (isProduction || isStaging) {
       return Promise.reject();
     }
     const localToken =

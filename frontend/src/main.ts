@@ -6,13 +6,12 @@ import { createPinia } from 'pinia';
 import 'element-plus/dist/index.css';
 import { createRouter } from '@/router';
 import modules from '@/modules';
-import config from '@/config';
+import config, { isLocal, validateConfig } from '@/config';
 
 import App from '@/app.vue';
 import { vueSanitizeOptions } from '@/shared/plugins/sanitize';
 import marked from '@/shared/plugins/marked';
 import { useLogRocket } from '@/utils/logRocket';
-import { initRUM } from '@/utils/datadog/rum';
 import { loadSegment, isRealSegmentKey } from '@/utils/segment';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import { queryClient } from '@/shared/queries/client';
@@ -31,6 +30,8 @@ declare module 'vue' {
  */
 /* eslint-disable func-names */
 (async function () {
+  validateConfig();
+
   if (isRealSegmentKey(config.segmentKey)) {
     loadSegment(config.segmentKey!);
   }
@@ -54,7 +55,7 @@ declare module 'vue' {
 
   app.config.errorHandler = (err: unknown) => {
     console.error(err);
-    if (config.env !== 'local') {
+    if (!isLocal) {
       captureException(err as Error);
     }
   };
@@ -70,8 +71,4 @@ declare module 'vue' {
     });
 
   app.use(router).mount('#app');
-
-  if (config.env === 'production' && config.datadog.rum) {
-    initRUM();
-  }
 })();

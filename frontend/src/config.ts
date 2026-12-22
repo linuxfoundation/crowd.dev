@@ -78,7 +78,8 @@ const composedConfig: AppConfig = {
   backendUrl: 'CROWD_VUE_APP_BACKEND_URL',
   websocketsUrl: 'CROWD_VUE_APP_WEBSOCKETS_URL',
   discordInstallationUrl: 'CROWD_VUE_APP_DISCORD_INSTALLATION_URL',
-  env: 'CROWD_VUE_APP_ENV',
+  // trim() stops the bundler folding env checks against the unreplaced placeholder
+  env: 'CROWD_VUE_APP_ENV'.trim(),
   nangoUrl: 'CROWD_VUE_APP_NANGO_URL',
   auth0: {
     domain: 'CROWD_VUE_APP_AUTH0_DOMAIN',
@@ -107,5 +108,34 @@ const composedConfig: AppConfig = {
 };
 
 const config = defaultConfig.backendUrl ? defaultConfig : composedConfig;
+
+export const isProduction = config.env === 'production';
+export const isStaging = config.env === 'staging';
+export const isLocal = config.env === 'local';
+
+const requiredKeys: Record<string, string | undefined> = {
+  VUE_APP_FRONTEND_HOST: config.frontendUrl.host,
+  VUE_APP_FRONTEND_PROTOCOL: config.frontendUrl.protocol,
+  VUE_APP_BACKEND_URL: config.backendUrl,
+  VUE_APP_WEBSOCKETS_URL: config.websocketsUrl,
+  VUE_APP_ENV: config.env,
+  VUE_APP_AUTH0_DOMAIN: config.auth0.domain,
+  VUE_APP_AUTH0_CLIENT_ID: config.auth0.clientId,
+  VUE_APP_AUTH0_DATABASE: config.auth0.database,
+  VUE_APP_LF_TENANT_ID: config.lf.tenantId,
+};
+
+// Warns, never throws, about missing keys or placeholders the entrypoint didn't replace.
+export const validateConfig = (): void => {
+  if (isProduction) {
+    return;
+  }
+  const missing = Object.entries(requiredKeys)
+    .filter(([, value]) => !value || value.startsWith('CROWD_'))
+    .map(([key]) => key);
+  if (missing.length) {
+    console.warn(`[config] missing or unsubstituted: ${missing.join(', ')}`);
+  }
+};
 
 export default config;
