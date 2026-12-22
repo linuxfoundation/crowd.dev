@@ -42,7 +42,7 @@ const app = express()
 
 const server = http.createServer(app)
 
-setImmediate(async () => {
+async function initialize() {
   const redis = await getRedisClient(REDIS_CONFIG, true)
 
   const opensearch = await getOpensearchClient(OPENSEARCH_CONFIG)
@@ -155,6 +155,10 @@ setImmediate(async () => {
       next(new BadRequestError('Invalid JSON body'))
       return
     }
+    if (err.status >= 400 && err.status < 500) {
+      next(new BadRequestError(err.message))
+      return
+    }
     next(err)
   })
 
@@ -261,6 +265,13 @@ setImmediate(async () => {
   app.use('/', routes)
 
   app.use(errorMiddleware)
+}
+
+setImmediate(() => {
+  initialize().catch((err) => {
+    serviceLogger.error(err, 'Error while initializing the API!')
+    process.exit(1)
+  })
 })
 
 export default server
