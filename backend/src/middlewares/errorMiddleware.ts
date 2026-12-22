@@ -16,7 +16,9 @@ export async function errorMiddleware(error, req, res, next) {
     }
   } catch (err) {
     log.error(err, 'Error while answering a failed request!')
-    if (!res.headersSent) {
+    if (res.headersSent) {
+      next(err)
+    } else {
       res.status(500).end()
     }
   }

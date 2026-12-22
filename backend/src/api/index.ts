@@ -11,7 +11,6 @@ import { QueryTypes } from 'sequelize'
 
 import SequelizeRepository from '@/database/repositories/sequelizeRepository'
 import { productDatabaseMiddleware } from '@/middlewares/productDbMiddleware'
-import { BadRequestError } from '@crowd/common'
 import { getDbConnection } from '@crowd/data-access-layer/src/database'
 import { getServiceLogger } from '@crowd/logging'
 import { getOpensearchClient } from '@crowd/opensearch'
@@ -22,6 +21,7 @@ import { ApiWebsocketMessage } from '@crowd/types'
 
 import { OPENSEARCH_CONFIG, PRODUCT_DB_CONFIG, REDIS_CONFIG, TEMPORAL_CONFIG } from '../conf'
 import { authMiddleware } from '../middlewares/authMiddleware'
+import { bodyParserErrorMiddleware } from '../middlewares/bodyParserErrorMiddleware'
 import { databaseMiddleware } from '../middlewares/databaseMiddleware'
 import { errorMiddleware } from '../middlewares/errorMiddleware'
 import { languageMiddleware } from '../middlewares/languageMiddleware'
@@ -150,17 +150,7 @@ async function initialize() {
 
   app.use(bodyParser.urlencoded({ limit: '5mb', extended: true }))
 
-  app.use((err: any, req: any, res: any, next: any) => {
-    if (err.type === 'entity.parse.failed') {
-      next(new BadRequestError('Invalid JSON body'))
-      return
-    }
-    if (err.status >= 400 && err.status < 500) {
-      next(new BadRequestError(err.message))
-      return
-    }
-    next(err)
-  })
+  app.use(bodyParserErrorMiddleware)
 
   app.use((req, res, next) => {
     // @ts-ignore

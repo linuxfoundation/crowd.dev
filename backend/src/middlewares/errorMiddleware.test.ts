@@ -43,4 +43,16 @@ describe('errorMiddleware', () => {
     expect(res.status).toHaveBeenCalledWith(500)
     expect(res.end).toHaveBeenCalledOnce()
   })
+
+  it('passes the failure on when the response has already started', async () => {
+    const res = { ...createResponse(), headersSent: true }
+    const failure = new Error('handler failed')
+    const req = { responseHandler: { error: vi.fn().mockRejectedValue(failure) } }
+    const forward = vi.fn()
+
+    await errorMiddleware(new Error('original'), req, res, forward)
+
+    expect(forward).toHaveBeenCalledWith(failure)
+    expect(res.end).not.toHaveBeenCalled()
+  })
 })
