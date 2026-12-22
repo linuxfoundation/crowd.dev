@@ -271,7 +271,7 @@ const copyToClipboard = async (type: string) => {
 
 const onShowToken = () => {
   showToken.value = true;
-  inputRef.value.focus();
+  inputRef.value?.focus();
 };
 
 function generateRandomSecret(length: number) {

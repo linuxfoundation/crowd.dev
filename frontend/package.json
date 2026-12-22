@@ -64,7 +64,7 @@
     "pluralize": "^8.0.0",
     "qs": "^6.16.1",
     "socket.io-client": "^4.8.3",
-    "vue": "^3.3.1",
+    "vue": "^3.5.48",
     "vue-3-sanitize": "^0.1.4",
     "vue-draggable-next": "^2.2.1",
     "vue-router": "^4.1.6",
