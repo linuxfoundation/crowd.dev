@@ -43,7 +43,6 @@ export default [
         '**/storybook-static/**',
         '**/coverage/**',
         '**/tailwind.config.js',
-        '**/.tailwind/**',
         '**/components.d.ts',
       ],
     },
