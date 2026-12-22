@@ -9,35 +9,33 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import {
+  onMounted, ref, toValue, watch,
+} from 'vue';
 
 defineOptions({
   name: 'LfConteneditable',
 });
 
-const props = defineProps<{
-  modelValue: string,
-}>();
-
-const emit = defineEmits<{(e: 'update:modelValue', value: string): void}>();
+const model = defineModel<string>({ required: true });
 
 const editable = ref<HTMLElement | null>(null);
-const proxy = ref<string>(props.modelValue);
+const proxy = ref<string>(toValue(model));
 const onInput = (e: Event) => {
   // shortcut: cast hides a null target; input events always have one. revisit: if onInput is reused
   const value = (e.target as HTMLElement).innerText;
   proxy.value = value;
-  emit('update:modelValue', value);
+  model.value = value;
 };
 
 const setDefualtValue = () => {
   if (editable.value) {
-    editable.value.innerText = props.modelValue;
+    editable.value.innerText = model.value;
   }
 };
 
-watch(() => props.modelValue, () => {
-  if (proxy.value !== props.modelValue) {
+watch(model, () => {
+  if (proxy.value !== model.value) {
     setDefualtValue();
   }
 });

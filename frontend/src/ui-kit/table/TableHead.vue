@@ -17,7 +17,6 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue';
 import LfIcon from '@/ui-kit/icon/Icon.vue';
 
 defineOptions({
@@ -25,21 +24,11 @@ defineOptions({
 });
 
 const props = defineProps<{
-  modelValue?: string,
   property?: string,
   sticky?: boolean,
 }>();
 
-const emit = defineEmits<{(e: 'update:modelValue', value: string): void}>();
-
-const model = computed<string>({
-  get() {
-    return props.modelValue || '';
-  },
-  set(value: string) {
-    emit('update:modelValue', value);
-  },
-});
+const model = defineModel<string>({ default: '' });
 
 const sort = () => {
   if (model.value === `${props.property}_DESC`) {

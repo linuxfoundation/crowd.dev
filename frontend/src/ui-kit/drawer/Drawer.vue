@@ -11,14 +11,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, watch } from 'vue';
+import { watch } from 'vue';
 
 defineOptions({
   name: 'LfDrawer',
 });
 
 const props = withDefaults(defineProps<{
-  modelValue: boolean,
   width?: string,
   closeFunction?:() => boolean,
 }>(), {
@@ -26,19 +25,10 @@ const props = withDefaults(defineProps<{
   closeFunction: () => true,
 });
 
-const emit = defineEmits<{(e:'update:modelValue', value: boolean): void}>();
-
-const isDrawerOpened = computed<boolean>({
-  get() {
-    return props.modelValue;
-  },
-  set(value: boolean) {
-    emit('update:modelValue', value);
-  },
-});
+const isDrawerOpened = defineModel<boolean>({ required: true });
 
 const close = () => {
-  emit('update:modelValue', false);
+  isDrawerOpened.value = false;
 };
 
 const clickOutsideClose = () => {
@@ -54,7 +44,7 @@ const onEscapeKeyUp = (event: KeyboardEvent) => {
   }
 };
 
-watch(() => isDrawerOpened.value, (show: boolean) => {
+watch(isDrawerOpened, (show: boolean) => {
   if (!show) {
     window.removeEventListener('keyup', onEscapeKeyUp);
   } else {
