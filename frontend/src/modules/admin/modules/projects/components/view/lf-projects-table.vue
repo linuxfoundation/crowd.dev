@@ -100,7 +100,7 @@ import LfIcon from '@/ui-kit/icon/Icon.vue';
 import LfButton from '@/ui-kit/button/Button.vue';
 import LfProjectStatusPill from '@/modules/admin/modules/projects/components/fragments/lf-status-pill.vue';
 import { computed } from 'vue';
-import config from '@/config';
+import config, { isProduction } from '@/config';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import type { Project } from '@/modules/lf/segments/types/Segments';
 import type { IntegrationProgress } from '@/modules/integration/types/IntegrationProgress';
@@ -129,9 +129,8 @@ const { hasPermission, hasAccessToSegmentId } = usePermissions();
 const authStore = useAuthStore();
 const userId = computed(() => authStore.user?.id);
 const teamUserIds = computed(() => config.permissions.teamUserIds);
-const env = computed(() => config.env);
 
-const isTeamUser = computed(() => env.value !== 'production' || teamUserIds.value?.includes(userId.value as string));
+const isTeamUser = computed(() => !isProduction || teamUserIds.value?.includes(userId.value as string));
 
 </script>
 

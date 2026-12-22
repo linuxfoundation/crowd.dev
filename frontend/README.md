@@ -7,8 +7,8 @@ by the LF `ui-kit` (`src/ui-kit/`) as part of the frontend modernization epic (s
 [Modernization plan](#modernization-plan)).
 
 This app is a thin client over the CDP backend (`../backend/`) — it does not talk to the database
-directly. In the browser it does call a few third parties itself: Auth0 for login, plus Segment,
-Datadog RUM and Hotjar for analytics and telemetry when their keys are configured. Segment loads
+directly. In the browser it does call a few third parties itself: Auth0 for login, plus Segment
+and Datadog RUM for analytics and telemetry when their keys are configured. Segment loads
 through the LFX Segments library (`src/utils/segment.ts`) and only when Transcend allows the
 Analytics purpose: opt-in regimes wait for the visitor's choice, and `US_DNSS` (opt-out) loads it
 unless the visitor opts out.
@@ -89,11 +89,9 @@ All scripts run from `frontend/` via `pnpm run <script>`.
 | `build:production`     | `vite build --mode prod`                                                                                                                                                                |
 | `build:staging`        | `vite build --mode staging`                                                                                                                                                             |
 | `analyze`              | `ANALYZE=1 vite build --mode localhost` — also writes the bundle treemap to `analyse.html` (gitignored)                                                                                 |
-| `docs:tailwind`        | Opens the Tailwind config viewer                                                                                                                                                        |
 | `docs:storybook`       | Runs Storybook dev server on port 6006                                                                                                                                                  |
 | `docs:storybook:build` | Builds the static Storybook site                                                                                                                                                        |
 | `docs:storybook:ci`    | Same as `docs:storybook:build`, with `--quiet` for less log output                                                                                                                      |
-| `docs`                 | Runs `docs:tailwind` and `docs:storybook` together                                                                                                                                      |
 
 ## Checks before you push
 

@@ -3,6 +3,11 @@ import { format } from 'util'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { handleDiscordError } from './discord/api/errorHandler'
+import { getDiscourseCategories } from './discourse/api/getCategories'
+import { getDiscoursePostsByIds } from './discourse/api/getPostsByIds'
+import { getDiscoursePostsFromTopic } from './discourse/api/getPostsFromTopic'
+import { getDiscourseTopics } from './discourse/api/getTopics'
+import { getDiscourseUserByUsername } from './discourse/api/getUser'
 import { handleLinkedinError } from './linkedin/api/handleError'
 import { getNangoToken } from './nango'
 import { handleRedditError } from './reddit/api/errorHandler'
@@ -12,8 +17,14 @@ import twitterGenerateStreams from './twitter/generateStreams'
 import twitterProcessStream from './twitter/processStream'
 import { getLoggableUrl, redactCredentials } from './utils'
 
-const { axiosGet, axiosPost } = vi.hoisted(() => ({ axiosGet: vi.fn(), axiosPost: vi.fn() }))
-vi.mock('axios', () => ({ default: { get: axiosGet, post: axiosPost } }))
+const { axiosRequest, axiosGet, axiosPost } = vi.hoisted(() => ({
+  axiosRequest: vi.fn(),
+  axiosGet: vi.fn(),
+  axiosPost: vi.fn(),
+}))
+vi.mock('axios', () => ({
+  default: Object.assign(axiosRequest, { get: axiosGet, post: axiosPost }),
+}))
 
 const CREDENTIAL = 'cred-0123456789'
 
@@ -187,6 +198,42 @@ describe('API error handlers', () => {
       expect.objectContaining({ input: { subreddit: 'x', nangoId: 'n1' } }),
       expect.stringContaining('Reddit API'),
     )
+  })
+})
+
+describe('discourse client', () => {
+  it('logs the forum hostname without the api key or username on success and failure', async () => {
+    const logger = buildLogger()
+    const ctx = { log: logger } as never
+    const apiUsername = 'sync-bot-4821'
+    const params = { apiKey: CREDENTIAL, apiUsername, forumHostname: 'https://forum.example.org' }
+    const calls = [
+      () => getDiscourseCategories(params, ctx),
+      () => getDiscourseTopics(params, { category_id: 7, category_slug: 'general', page: 0 }, ctx),
+      () =>
+        getDiscoursePostsFromTopic(params, { topic_id: 11, topic_slug: 'welcome', page: 0 }, ctx),
+      () => getDiscoursePostsByIds(params, { topic_id: 11, post_ids: [1, 2] }, ctx),
+      () => getDiscourseUserByUsername(params, { username: 'jane' }, ctx),
+    ]
+
+    axiosRequest.mockResolvedValue({ data: {} })
+    for (const call of calls) await call()
+
+    axiosRequest.mockRejectedValue(httpError(500))
+    for (const call of calls) await expect(call()).rejects.toThrow()
+
+    expect(axiosRequest).toHaveBeenCalledTimes(calls.length * 2)
+    for (const [config] of axiosRequest.mock.calls) {
+      expect(config.redact).toEqual(Object.keys(config.headers))
+    }
+    expect(logger.info).toHaveBeenCalledTimes(calls.length * 2)
+    expect(logger.error).toHaveBeenCalledTimes(calls.length)
+    for (const [fields] of [...logger.info.mock.calls, ...logger.error.mock.calls]) {
+      expect(fields).toMatchObject({ forumHostName: params.forumHostname })
+    }
+    const logged = loggedFieldsAndFormattedMessages(logger)
+    expect(logged).not.toContain(CREDENTIAL)
+    expect(logged).not.toContain(apiUsername)
   })
 })
 

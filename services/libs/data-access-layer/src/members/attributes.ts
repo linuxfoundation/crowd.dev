@@ -33,6 +33,7 @@ export async function updateMemberAttributes(
               attributes = $(attributes),
               "updatedAt" = NOW()
           WHERE "id" = $(memberId)
+            AND attributes IS DISTINCT FROM $(attributes)::jsonb
       `,
     {
       memberId,

@@ -481,6 +481,8 @@ export async function updateOrganization(
     return null
   }
 
+  const changed = columns.map((c) => `"${c}" is distinct from $(${c})`).join(' or ')
+
   const updatedAt = new Date()
   columns.push('updatedAt')
 
@@ -491,7 +493,7 @@ export async function updateOrganization(
   const query = `
     update organizations set
       ${columns.map((c) => `"${c}" = ${c === 'updatedAt' ? updatedAtExpr : `$(${c})`}`).join(',\n')}
-    where id = $(organizationId)
+    where id = $(organizationId) and (${changed})
     returning id;
   `
 

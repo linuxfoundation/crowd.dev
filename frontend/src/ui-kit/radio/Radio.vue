@@ -14,7 +14,6 @@
 
 <script setup lang="ts">
 import type { RadioSize } from '@/ui-kit/radio/types/RadioSize';
-import { computed } from 'vue';
 
 defineOptions({
   name: 'LfRadio',
@@ -22,7 +21,6 @@ defineOptions({
 
 const props = withDefaults(defineProps<{
   size?: RadioSize,
-  modelValue: string,
   value?: string,
   name?: string,
   disabled?: boolean,
@@ -33,14 +31,5 @@ const props = withDefaults(defineProps<{
   disabled: false,
 });
 
-const emit = defineEmits<{(e: 'update:modelValue', value: string | boolean): void}>();
-
-const checked = computed<string | boolean>({
-  get() {
-    return props.modelValue;
-  },
-  set(val: string | boolean) {
-    emit('update:modelValue', val);
-  },
-});
+const checked = defineModel<string>({ required: true });
 </script>
