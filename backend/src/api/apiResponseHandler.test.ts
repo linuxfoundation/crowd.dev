@@ -12,12 +12,26 @@ vi.mock('@crowd/slack', () => ({
 
 import ApiResponseHandler from './apiResponseHandler'
 
+const REQUEST_MARKER = 'request-marker-value'
+
 async function respondTo(error: Error) {
   const send = vi.fn()
   const res = { status: vi.fn(() => ({ send })) }
-  const req = { url: '/event-mapping/confirm', method: 'POST', log: { error: vi.fn() } }
+  const req = {
+    url: `/event-mapping/confirm?value=${REQUEST_MARKER}`,
+    method: 'POST',
+    body: { value: REQUEST_MARKER },
+    query: { value: REQUEST_MARKER },
+    log: { error: vi.fn() },
+  }
   await new ApiResponseHandler({ log: req.log } as never).error(req, res, error)
-  return { status: res.status, send }
+  return { status: res.status, send, logError: req.log.error }
+}
+
+function expectReportWithoutRequestFields(report: ReturnType<typeof vi.fn>) {
+  const reported = JSON.stringify(report.mock.calls)
+  expect(reported).toContain('/event-mapping/confirm')
+  expect(reported).not.toContain(REQUEST_MARKER)
 }
 
 function errorWithCode(message: string, code: number) {
@@ -35,11 +49,30 @@ describe('ApiResponseHandler.error', () => {
     [new ServiceUnavailableError('Upstream is down'), 500, true],
     [errorWithCode('Member not found', 404), 404, false],
     [new Error('Unexpected failure'), 500, true],
-  ])('answers %s with status %i, alerting: %s', async (error, status, alerted) => {
-    const response = await respondTo(error)
+  ])(
+    'answers %s with status %i without reporting request fields, alerting: %s',
+    async (error, status, alerted) => {
+      const response = await respondTo(error)
 
-    expect(response.status).toHaveBeenCalledWith(status)
-    expect(response.send).toHaveBeenCalledWith(error.message)
-    expect(sendSlackNotification).toHaveBeenCalledTimes(alerted ? 1 : 0)
+      expect(response.status).toHaveBeenCalledWith(status)
+      expect(response.send).toHaveBeenCalledWith(error.message)
+      expect(sendSlackNotification).toHaveBeenCalledTimes(alerted ? 1 : 0)
+      expectReportWithoutRequestFields(response.logError)
+      if (alerted) expectReportWithoutRequestFields(sendSlackNotification)
+    },
+  )
+
+  it('reports the sql of a database error without request fields', async () => {
+    const sql = 'select id from members'
+    const response = await respondTo(
+      Object.assign(new Error('Query failed'), { name: 'SequelizeDatabaseError', sql }),
+    )
+
+    expect(response.status).toHaveBeenCalledWith(500)
+    expect(response.send).toHaveBeenCalledWith('Internal Server Error')
+    for (const report of [response.logError, sendSlackNotification]) {
+      expect(JSON.stringify(report.mock.calls)).toContain(sql)
+      expectReportWithoutRequestFields(report)
+    }
   })
 })
