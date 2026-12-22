@@ -7,7 +7,6 @@ interface AppConfig {
   websocketsUrl?: string;
   discordInstallationUrl?: string;
   env?: string;
-  hotjarKey?: string;
   nangoUrl?: string;
   auth0: {
     domain?: string;
@@ -44,7 +43,6 @@ const defaultConfig: AppConfig = {
   websocketsUrl: import.meta.env.VUE_APP_WEBSOCKETS_URL,
   discordInstallationUrl: import.meta.env.VUE_APP_DISCORD_INSTALLATION_URL,
   env: import.meta.env.VUE_APP_ENV,
-  hotjarKey: import.meta.env.VUE_APP_HOTJAR_KEY,
   nangoUrl: import.meta.env.VUE_APP_NANGO_URL,
   auth0: {
     domain: import.meta.env.VUE_APP_AUTH0_DOMAIN,
@@ -81,7 +79,6 @@ const composedConfig: AppConfig = {
   websocketsUrl: 'CROWD_VUE_APP_WEBSOCKETS_URL',
   discordInstallationUrl: 'CROWD_VUE_APP_DISCORD_INSTALLATION_URL',
   env: 'CROWD_VUE_APP_ENV',
-  hotjarKey: 'CROWD_VUE_APP_HOTJAR_KEY',
   nangoUrl: 'CROWD_VUE_APP_NANGO_URL',
   auth0: {
     domain: 'CROWD_VUE_APP_AUTH0_DOMAIN',
