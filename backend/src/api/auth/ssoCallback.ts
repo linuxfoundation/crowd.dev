@@ -15,6 +15,11 @@ const jwks = jwksClient({
 
 async function getKey(header, callback) {
   jwks.getSigningKey(header.kid, (err, key: any) => {
+    if (err) {
+      callback(err)
+      return
+    }
+
     const signingKey = key.publicKey || key.rsaPublicKey
     callback(null, signingKey)
   })
@@ -30,6 +35,7 @@ export default async (req, res) => {
         if (err) {
           req.log.error('Error verifying token', err)
           reject(new Error401())
+          return
         }
 
         const { aud } = decoded as any
@@ -37,6 +43,7 @@ export default async (req, res) => {
         if (aud !== AUTH0_CONFIG.clientId) {
           req.log.error(`Invalid audience: ${aud}`)
           reject(new Error401())
+          return
         }
 
         resolve(decoded)
@@ -60,7 +67,7 @@ export default async (req, res) => {
     )
     return res.send(token)
   } catch (err) {
-    req.log.error('Error verifying token', err)
-    return res.status(401).send({ error: err })
+    req.log.error(err, 'Error signing in with SSO')
+    return res.status(401).send({ error: 'Unauthorized' })
   }
 }

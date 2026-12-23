@@ -233,32 +233,6 @@ class IntegrationRepository {
     return this._populateRelationsForRows(records, SequelizeRepository.getQueryExecutor(options))
   }
 
-  static async findByStatus(
-    status: string,
-    page: number,
-    perPage: number,
-    options: IRepositoryOptions,
-  ): Promise<any[]> {
-    const query = `
-      select * from integrations where status = :status
-      limit ${perPage} offset ${(page - 1) * perPage}
-    `
-
-    const seq = SequelizeRepository.getSequelize(options)
-
-    const transaction = SequelizeRepository.getTransaction(options)
-
-    const integrations = await seq.query(query, {
-      replacements: {
-        status,
-      },
-      type: QueryTypes.SELECT,
-      transaction,
-    })
-
-    return integrations as any[]
-  }
-
   static async findById(id, options: IRepositoryOptions) {
     const transaction = SequelizeRepository.getTransaction(options)
 
