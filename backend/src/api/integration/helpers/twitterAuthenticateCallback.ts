@@ -32,14 +32,14 @@ export default async (req, res) => {
 
   const existingValue = await cache.get(userId)
   if (!existingValue) {
-    res.redirect(errorURL)
+    return res.redirect(errorURL)
   }
 
   const stateObj = JSON.parse(existingValue)
 
   await cache.delete(userId)
   if (stateObj.handle !== handle) {
-    res.redirect(errorURL)
+    return res.redirect(errorURL)
   }
 
   const callbackUrl = stateObj.callbackUrl
