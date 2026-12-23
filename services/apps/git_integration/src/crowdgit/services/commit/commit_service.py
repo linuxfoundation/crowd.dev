@@ -747,6 +747,13 @@ class CommitService(BaseService):
         chunk: list[str] = []
         completed_chunks = 0
 
+        async def process_chunk(commit_texts: list[str]) -> None:
+            try:
+                await self.process_commits_chunk(commit_texts, batch_info, repository)
+            except Exception as e:
+                self.logger.error(f"Error processing chunk: {repr(e)}")
+                raise
+
         async def start_chunk(commit_texts: list[str]) -> None:
             nonlocal running_chunks, completed_chunks
             if len(running_chunks) >= self.MAX_CONCURRENT_CHUNKS:
@@ -754,8 +761,6 @@ class CommitService(BaseService):
                     running_chunks, return_when=asyncio.FIRST_COMPLETED
                 )
                 errors = [task.exception() for task in done if task.exception()]
-                for error in errors[1:]:
-                    self.logger.error(f"Chunk processing failed: {repr(error)}")
                 if errors:
                     raise errors[0]
                 completed_chunks += len(done)
@@ -763,11 +768,7 @@ class CommitService(BaseService):
                     f"Progress: {completed_chunks} chunks, "
                     f"{self._metrics_context['total_commits']} commits read"
                 )
-            running_chunks.add(
-                asyncio.create_task(
-                    self.process_commits_chunk(commit_texts, batch_info, repository)
-                )
-            )
+            running_chunks.add(asyncio.create_task(process_chunk(commit_texts)))
 
         try:
             for raw_commit in raw_commits:
