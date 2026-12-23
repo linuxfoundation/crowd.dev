@@ -188,7 +188,9 @@ export function checkGithubOrgs(orgs: PccGithubOrg[], facts: GithubOrgFacts): Gi
 
   return orgs.map((org) => {
     const { outcome, target, reason } = judge(org)
-    const { onOtherProjects, removed } = orgReposInCdp(org, target)
+    const candidates = targetsByPccProject.get(org.pccProjectId) ?? []
+    const ownTarget = target ?? (candidates.length === 1 ? candidates[0] : undefined)
+    const { onOtherProjects, removed } = orgReposInCdp(org, ownTarget)
     return {
       githubOrg: org.githubOrg,
       pccProjectId: org.pccProjectId,

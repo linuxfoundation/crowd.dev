@@ -478,14 +478,6 @@ export async function findGithubOwnersWithNonLfRepos(
   return new Set(rows.map((row) => row.owner))
 }
 
-/**
- * Soft deletes repositories by setting deletedAt = NOW()
- * Only deletes repos matching both the URLs and sourceIntegrationId
- * @param qx - Query executor
- * @param urls - Array of repository URLs to soft delete
- * @param sourceIntegrationId - Only delete repos belonging to this integration
- * @returns Number of rows affected
- */
 export interface IGithubOwnerRepoPlacement {
   owner: string
   segmentId: string
@@ -493,7 +485,6 @@ export interface IGithubOwnerRepoPlacement {
   removedRepos: number
 }
 
-// One row per owner and segment, counting live and soft-deleted repositories apart.
 // Returned owners are lowercased, matching canonicalizeRepoUrl's `owner`.
 export async function findGithubOwnerRepoPlacements(
   qx: QueryExecutor,
@@ -532,6 +523,14 @@ export async function findGithubOwnerRepoPlacements(
   )
 }
 
+/**
+ * Soft deletes repositories by setting deletedAt = NOW()
+ * Only deletes repos matching both the URLs and sourceIntegrationId
+ * @param qx - Query executor
+ * @param urls - Array of repository URLs to soft delete
+ * @param sourceIntegrationId - Only delete repos belonging to this integration
+ * @returns Number of rows affected
+ */
 export async function softDeleteRepositories(
   qx: QueryExecutor,
   urls: string[],

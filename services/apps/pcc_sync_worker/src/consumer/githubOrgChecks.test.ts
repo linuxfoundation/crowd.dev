@@ -211,6 +211,21 @@ describe('checkGithubOrgs', () => {
     })
   })
 
+  test('leaves the own project out of the count for an org skipped for its PCC status', () => {
+    const given = facts({
+      targets: [target({ repos: 12, githubOrgsWithRepos: ['spdx'] })],
+      orgRepoPlacements: [
+        { owner: 'spdx', segmentId: SPDX_SEGMENT, repos: 12, removedRepos: 0 },
+        { owner: 'spdx', segmentId: OTHER_SEGMENT, repos: 4, removedRepos: 0 },
+      ],
+    })
+
+    expect(checkGithubOrgs([org({ pccProjectStatus: 'Archived' })], given)[0]).toMatchObject({
+      outcome: 'skip-pcc-project-not-active',
+      orgReposOnOtherCdpProjects: 4,
+    })
+  })
+
   test('holds an org that PCC marks as shared', () => {
     expect(outcomeOf(org({ markedShared: true }))).toBe('hold-marked-shared')
   })
