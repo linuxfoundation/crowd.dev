@@ -49,7 +49,6 @@ export interface IDbActivityCreateData {
   objectMemberUsername?: string
   isTeamMemberActivity?: boolean
   isBotActivity?: boolean
-  conversationId?: string
   createdById?: string
   updatedById?: string
   createdAt?: string
@@ -66,7 +65,6 @@ export interface IActivityRelationCreateOrUpdateData {
   memberId: string
   objectMemberId?: string
   organizationId?: string
-  conversationId?: string
   parentId?: string
   segmentId: string
   platform: string
@@ -89,7 +87,6 @@ export interface IActivityRelationUpdateById {
   memberId?: string
   objectMemberId?: string
   organizationId?: string
-  conversationId?: string
   parentId?: string
   segmentId?: string
   platform?: string
@@ -115,7 +112,6 @@ export interface IDbActivityUpdateData {
   channel?: string
   url?: string
   organizationId?: string
-  conversationId?: string
   platform?: PlatformType
   isTeamMemberActivity?: boolean
   isBotActivity?: boolean

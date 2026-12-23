@@ -2116,7 +2116,10 @@ export default class IntegrationService {
         group: response?.data?.data?.group_id,
       }
     } catch (err) {
-      this.options.log.error('Error verifying groups.io group.', err)
+      this.options.log.error(
+        { status: err.response?.status, errorType: err.response?.data?.type, message: err.message },
+        'Error verifying groups.io group.',
+      )
       throw new Error400(this.options.language, 'errors.groupsio.invalidGroup')
     }
   }
@@ -2126,7 +2129,14 @@ export default class IntegrationService {
       const subscriptions = await getUserSubscriptions(cookie)
       return subscriptions
     } catch (error) {
-      this.options.log.error('Error fetching groups.io user subscriptions:', error)
+      this.options.log.error(
+        {
+          status: error.response?.status,
+          errorType: error.response?.data?.type,
+          message: error.message,
+        },
+        'Error fetching groups.io user subscriptions:',
+      )
       throw new Error400(this.options.language, 'errors.groupsio.fetchSubscriptionsFailed')
     }
   }

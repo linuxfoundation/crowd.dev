@@ -64,7 +64,14 @@ export const getUserSubscriptions = async (cookie: string): Promise<Subscription
       allSubscriptions = [...allSubscriptions, ...response.data.data]
       nextPageToken = response.data.next_page_token
     } catch (error) {
-      log.error('Error fetching groups.io subscriptions:', error)
+      log.error(
+        {
+          status: error.response?.status,
+          errorType: error.response?.data?.type,
+          message: error.message,
+        },
+        'Error fetching groups.io subscriptions:',
+      )
       throw error
     }
   } while (nextPageToken)
