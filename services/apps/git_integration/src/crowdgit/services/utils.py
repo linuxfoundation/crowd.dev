@@ -360,67 +360,81 @@ async def run_shell_command(
         raise CommandTimeoutError(f"Command timed out after {timeout}s: {command_str}") from None
 
 
-FILE_READ_SIZE = 1 << 20
+STDOUT_READ_SIZE = 1 << 20
 
 
-def _read_blocks(path: str, read_size: int) -> Iterator[bytes]:
-    with open(path, "rb") as file:
-        while block := file.read(read_size):
-            yield block
+def _split_records(buffer: bytearray, separator: bytes, search_from: int) -> list[bytes]:
+    records = []
+    record_start = 0
+    while (separator_index := buffer.find(separator, search_from)) != -1:
+        records.append(bytes(buffer[record_start:separator_index]))
+        record_start = separator_index + len(separator)
+        search_from = record_start
+    del buffer[:record_start]
+    return records
 
 
-def detect_file_encoding(path: str, read_size: int = FILE_READ_SIZE) -> str:
-    """Return the encoding safe_decode would pick for the whole file content."""
-    decoder = codecs.getincrementaldecoder("utf-8")()
-    try:
-        for block in _read_blocks(path, read_size):
-            decoder.decode(block)
-        decoder.decode(b"", final=True)
-        return "utf-8"
-    except UnicodeDecodeError:
-        logger.warning("Failed to decode output to utf-8")
-        logger.info("Trying iso-8859-1 decoding")
-        return "iso-8859-1"
-
-
-def read_file_records(
-    path: str, separator: bytes, encoding: str, read_size: int = FILE_READ_SIZE
-) -> Iterator[str]:
-    """Yield the file content split on separator, each record decoded with encoding."""
-    buffer = bytearray()
-    for block in _read_blocks(path, read_size):
-        search_from = max(len(buffer) - len(separator) + 1, 0)
-        buffer += block
-        record_start = 0
-        while (separator_index := buffer.find(separator, search_from)) != -1:
-            yield buffer[record_start:separator_index].decode(encoding)
-            record_start = separator_index + len(separator)
-            search_from = record_start
-        del buffer[:record_start]
-    yield buffer.decode(encoding)
-
-
-async def write_command_output(cmd: list[str], output_path: str) -> None:
-    """Run cmd with stdout written to output_path; errors are classified like run_shell_command."""
+async def read_command_records(
+    cmd: list[str], separator: bytes, read_size: int = STDOUT_READ_SIZE
+) -> tuple[list[bytes], str]:
+    """
+    Return stdout split on separator as raw records, and the encoding safe_decode would pick
+    for the whole output. Errors are classified like run_shell_command.
+    """
     command_str = " ".join(cmd)
     env = {**os.environ, **GIT_ENV_OVERRIDES} if cmd and cmd[0] == "git" else None
-    with open(output_path, "wb") as output_file:
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            env=env,
-            start_new_session=True,
-            stdout=output_file,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            _, stderr = await process.communicate()
-        finally:
-            if process.returncode is None:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
-                await process.wait()
+    process = await asyncio.create_subprocess_exec(
+        *cmd,
+        env=env,
+        start_new_session=True,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stderr_task = asyncio.create_task(process.stderr.read())
+    utf8_decoder = codecs.getincrementaldecoder("utf-8")()
+    is_utf8 = True
+    records: list[bytes] = []
+    buffer = bytearray()
+    try:
+        while block := await process.stdout.read(read_size):
+            if is_utf8:
+                try:
+                    utf8_decoder.decode(block)
+                except UnicodeDecodeError:
+                    is_utf8 = False
+            search_from = max(len(buffer) - len(separator) + 1, 0)
+            buffer += block
+            records.extend(_split_records(buffer, separator, search_from))
+        records.append(bytes(buffer))
+        returncode = await process.wait()
+        stderr = await stderr_task
+    finally:
+        if process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            await process.wait()
+        if not stderr_task.done():
+            stderr_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await stderr_task
 
-    if process.returncode != 0:
-        handle_shell_errors(
-            process.returncode, safe_decode(stderr).strip() if stderr else "", command_str
-        )
+    if returncode != 0:
+        handle_shell_errors(returncode, safe_decode(stderr).strip() if stderr else "", command_str)
+
+    if is_utf8:
+        try:
+            utf8_decoder.decode(b"", final=True)
+        except UnicodeDecodeError:
+            is_utf8 = False
+    if is_utf8:
+        return records, "utf-8"
+    logger.warning("Failed to decode output to utf-8")
+    logger.info("Trying iso-8859-1 decoding")
+    return records, "iso-8859-1"
+
+
+def decode_records(records: list[bytes], encoding: str) -> Iterator[str]:
+    """Yield each record decoded, releasing it from records once yielded."""
+    for index, record in enumerate(records):
+        records[index] = b""
+        yield record.decode(encoding)

@@ -7,12 +7,7 @@ import pytest
 from crowdgit.errors import CommandExecutionError
 from crowdgit.models import CloneBatchInfo, Repository
 from crowdgit.services.commit.commit_service import CommitService
-from crowdgit.services.utils import (
-    detect_file_encoding,
-    read_file_records,
-    safe_decode,
-    write_command_output,
-)
+from crowdgit.services.utils import decode_records, read_command_records, safe_decode
 
 SEPARATOR = CommitService.COMMIT_START_SPLITTER
 
@@ -27,10 +22,11 @@ def _whole_output_commits(payload: bytes) -> list[str]:
     return [c.strip() for c in raw_commits.split(SEPARATOR) if c.strip()]
 
 
-def _file_commits(path: str, read_size: int) -> list[str]:
-    encoding = detect_file_encoding(path, read_size=read_size)
-    records = read_file_records(path, SEPARATOR.encode(), encoding, read_size=read_size)
-    return [c.strip() for c in records if c.strip()]
+async def _record_commits(payload: bytes, read_size: int) -> list[str]:
+    records, encoding = await read_command_records(
+        _print_bytes_command(payload), SEPARATOR.encode(), read_size=read_size
+    )
+    return [c.strip() for c in decode_records(records, encoding) if c.strip()]
 
 
 @pytest.mark.parametrize(
@@ -45,17 +41,14 @@ def _file_commits(path: str, read_size: int) -> list[str]:
 )
 @pytest.mark.parametrize("read_size", [1, 3, 1 << 20])
 @pytest.mark.asyncio
-async def test_file_records_match_whole_output_decoding(tmp_path, payload, read_size):
-    log_path = tmp_path / "git.log"
-    await write_command_output(_print_bytes_command(payload), str(log_path))
-
-    assert _file_commits(str(log_path), read_size) == _whole_output_commits(payload)
+async def test_records_match_whole_output_decoding(payload, read_size):
+    assert await _record_commits(payload, read_size) == _whole_output_commits(payload)
 
 
 @pytest.mark.asyncio
-async def test_write_command_output_raises_on_failure(tmp_path):
+async def test_read_command_records_raises_on_failure():
     with pytest.raises(CommandExecutionError):
-        await write_command_output(_print_bytes_command(b"partial", 1), str(tmp_path / "git.log"))
+        await read_command_records(_print_bytes_command(b"partial", 1), SEPARATOR.encode())
 
 
 @pytest.mark.asyncio

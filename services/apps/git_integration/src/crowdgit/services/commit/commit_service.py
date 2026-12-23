@@ -1,9 +1,7 @@
 import asyncio
 import datetime
 import hashlib
-import os
 import re
-import tempfile
 import time
 import uuid
 from collections.abc import Iterator
@@ -34,11 +32,10 @@ from crowdgit.services.base.base_service import BaseService
 from crowdgit.services.commit.activitymap import ActivityMap
 from crowdgit.services.queue.queue_service import QueueService
 from crowdgit.services.utils import (
-    detect_file_encoding,
+    decode_records,
     get_default_branch,
-    read_file_records,
+    read_command_records,
     run_shell_command,
-    write_command_output,
 )
 from crowdgit.settings import DEFAULT_TENANT_ID
 
@@ -135,15 +132,10 @@ class CommitService(BaseService):
                 batch_info.clone_with_batches,
                 repository.last_processed_commit,
             )
-            with tempfile.TemporaryDirectory(prefix="git-log-") as log_dir:
-                log_path = os.path.join(log_dir, "git.log")
-                await self._write_git_log(batch_info.repo_path, commit_range, log_path)
-                encoding = await asyncio.to_thread(detect_file_encoding, log_path)
-                await self._process_activities_from_commits(
-                    read_file_records(log_path, self.COMMIT_START_SPLITTER.encode(), encoding),
-                    batch_info,
-                    repository,
-                )
+            raw_commits, encoding = await self._read_git_log(batch_info.repo_path, commit_range)
+            await self._process_activities_from_commits(
+                decode_records(raw_commits, encoding), batch_info, repository
+            )
 
             execution_time = round(time.time() - start_time, 2)
 
@@ -231,8 +223,11 @@ class CommitService(BaseService):
         wait=wait_fixed(1),
         reraise=True,
     )
-    async def _write_git_log(self, repo_path: str, commit_range: str, log_path: str) -> None:
-        await write_command_output(self._build_git_log_command(repo_path, commit_range), log_path)
+    async def _read_git_log(self, repo_path: str, commit_range: str) -> tuple[list[bytes], str]:
+        return await read_command_records(
+            self._build_git_log_command(repo_path, commit_range),
+            self.COMMIT_START_SPLITTER.encode(),
+        )
 
     @retry(
         stop=stop_after_attempt(5),
@@ -758,8 +753,11 @@ class CommitService(BaseService):
                 done, running_chunks = await asyncio.wait(
                     running_chunks, return_when=asyncio.FIRST_COMPLETED
                 )
-                for task in done:
-                    task.result()
+                errors = [task.exception() for task in done if task.exception()]
+                for error in errors[1:]:
+                    self.logger.error(f"Chunk processing failed: {repr(error)}")
+                if errors:
+                    raise errors[0]
                 completed_chunks += len(done)
                 self.logger.info(
                     f"Progress: {completed_chunks} chunks, "
