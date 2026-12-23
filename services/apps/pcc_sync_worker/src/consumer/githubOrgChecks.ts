@@ -1,4 +1,6 @@
 import { DEFAULT_TENANT_ID, canonicalizeRepoUrl } from '@crowd/common'
+import { findGithubOwnerRepoPlacements } from '@crowd/data-access-layer/src/repositories'
+import type { IGithubOwnerRepoPlacement } from '@crowd/data-access-layer/src/repositories'
 import type { QueryExecutor } from '@crowd/database'
 import { SegmentStatus } from '@crowd/types'
 
@@ -20,6 +22,8 @@ export type GithubOrgOutcome =
   | 'hold-org-on-several-pcc-projects'
   | 'hold-marked-shared'
   | 'hold-project-has-code'
+  | 'hold-org-repos-on-other-cdp-projects'
+  | 'hold-org-repos-removed-from-cdp'
   | 'passes-data-checks'
 
 export type GithubOrgStopDecision = 'hold' | 'fix-in-pcc'
@@ -44,6 +48,7 @@ export interface GithubOrgTarget {
 export interface GithubOrgFacts {
   targets: GithubOrgTarget[]
   pccProjectIdsOnOtherCdpLevels: string[]
+  orgRepoPlacements: IGithubOwnerRepoPlacement[]
   stops: GithubOrgStop[]
 }
 
@@ -54,6 +59,8 @@ export interface GithubOrgCheck {
   outcome: GithubOrgOutcome
   cdpProjectSlug: string | null
   reposOnCdpProject: number
+  orgReposOnOtherCdpProjects: number
+  orgReposRemovedFromCdp: number
   reason: string | null
 }
 
@@ -86,6 +93,36 @@ function countPccProjectsByOrg(orgs: PccGithubOrg[]): Map<string, number> {
   return new Map([...pccProjectsByOrg].map(([org, pccProjects]) => [org, pccProjects.size]))
 }
 
+function groupPlacementsByOrg(
+  placements: IGithubOwnerRepoPlacement[],
+): Map<string, IGithubOwnerRepoPlacement[]> {
+  const byOrg = new Map<string, IGithubOwnerRepoPlacement[]>()
+  for (const placement of placements) {
+    const sameOrg = byOrg.get(placement.owner)
+    if (sameOrg) sameOrg.push(placement)
+    else byOrg.set(placement.owner, [placement])
+  }
+  return byOrg
+}
+
+interface OrgReposInCdp {
+  onOtherProjects: number
+  removed: number
+}
+
+function countOrgReposInCdp(
+  placements: IGithubOwnerRepoPlacement[],
+  targetSegmentId: string | undefined,
+): OrgReposInCdp {
+  let onOtherProjects = 0
+  let removed = 0
+  for (const placement of placements) {
+    if (placement.segmentId !== targetSegmentId) onOtherProjects += placement.repos
+    removed += placement.removedRepos
+  }
+  return { onOtherProjects, removed }
+}
+
 interface Verdict {
   outcome: GithubOrgOutcome
   target?: GithubOrgTarget
@@ -107,6 +144,9 @@ export function checkGithubOrgs(orgs: PccGithubOrg[], facts: GithubOrgFacts): Gi
   )
   const pccProjectsByOrg = countPccProjectsByOrg(orgs)
   const onOtherCdpLevels = new Set(facts.pccProjectIdsOnOtherCdpLevels)
+  const placementsByOrg = groupPlacementsByOrg(facts.orgRepoPlacements)
+  const orgReposInCdp = (org: PccGithubOrg, target: GithubOrgTarget | undefined): OrgReposInCdp =>
+    countOrgReposInCdp(placementsByOrg.get(orgKey(org.githubOrg)) ?? [], target?.segmentId)
 
   const judge = (org: PccGithubOrg): Verdict => {
     if (org.pccProjectName === null) return { outcome: 'skip-pcc-project-not-found' }
@@ -139,11 +179,16 @@ export function checkGithubOrgs(orgs: PccGithubOrg[], facts: GithubOrgFacts): Gi
     if (org.markedShared) return { outcome: 'hold-marked-shared', target }
     if (target.repos > 0) return { outcome: 'hold-project-has-code', target }
 
+    const { onOtherProjects, removed } = orgReposInCdp(org, target)
+    if (onOtherProjects > 0) return { outcome: 'hold-org-repos-on-other-cdp-projects', target }
+    if (removed > 0) return { outcome: 'hold-org-repos-removed-from-cdp', target }
+
     return { outcome: 'passes-data-checks', target }
   }
 
   return orgs.map((org) => {
     const { outcome, target, reason } = judge(org)
+    const { onOtherProjects, removed } = orgReposInCdp(org, target)
     return {
       githubOrg: org.githubOrg,
       pccProjectId: org.pccProjectId,
@@ -151,6 +196,8 @@ export function checkGithubOrgs(orgs: PccGithubOrg[], facts: GithubOrgFacts): Gi
       outcome,
       cdpProjectSlug: target?.slug ?? null,
       reposOnCdpProject: target?.repos ?? 0,
+      orgReposOnOtherCdpProjects: onOtherProjects,
+      orgReposRemovedFromCdp: removed,
       reason: reason ?? null,
     }
   })
@@ -259,10 +306,12 @@ export async function loadGithubOrgFacts(
   orgs: PccGithubOrg[],
 ): Promise<GithubOrgFacts> {
   const pccProjectIds = [...new Set(orgs.map(({ pccProjectId }) => pccProjectId))]
-  const [targets, pccProjectIdsOnOtherCdpLevels, stops] = await Promise.all([
+  const githubOrgs = [...new Set(orgs.map(({ githubOrg }) => orgKey(githubOrg)))]
+  const [targets, pccProjectIdsOnOtherCdpLevels, orgRepoPlacements, stops] = await Promise.all([
     loadGithubOrgTargets(qx, pccProjectIds),
     loadPccProjectIdsOnOtherCdpLevels(qx, pccProjectIds),
+    findGithubOwnerRepoPlacements(qx, githubOrgs),
     loadGithubOrgStops(qx),
   ])
-  return { targets, pccProjectIdsOnOtherCdpLevels, stops }
+  return { targets, pccProjectIdsOnOtherCdpLevels, orgRepoPlacements, stops }
 }

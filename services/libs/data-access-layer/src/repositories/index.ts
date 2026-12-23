@@ -486,6 +486,52 @@ export async function findGithubOwnersWithNonLfRepos(
  * @param sourceIntegrationId - Only delete repos belonging to this integration
  * @returns Number of rows affected
  */
+export interface IGithubOwnerRepoPlacement {
+  owner: string
+  segmentId: string
+  repos: number
+  removedRepos: number
+}
+
+// One row per owner and segment, counting live and soft-deleted repositories apart.
+// Returned owners are lowercased, matching canonicalizeRepoUrl's `owner`.
+export async function findGithubOwnerRepoPlacements(
+  qx: QueryExecutor,
+  owners: string[],
+): Promise<IGithubOwnerRepoPlacement[]> {
+  if (owners.length === 0) {
+    return []
+  }
+
+  return qx.select(
+    `
+    WITH candidates AS (
+      SELECT DISTINCT lower(unnest($(owners)::text[])) AS owner
+    ),
+    placed AS (
+      SELECT
+        split_part(
+          lower(regexp_replace(r.url, '${GITHUB_URL_PREFIX_PATTERN}', '', 'i')), '/', 1
+        ) AS owner,
+        r."segmentId",
+        r."deletedAt"
+      FROM public.repositories r
+      WHERE r.url ~* '^${GITHUB_URL_PREFIX_PATTERN}[^/]+/[^/]+'
+    )
+    SELECT
+      p.owner,
+      p."segmentId",
+      (COUNT(*) FILTER (WHERE p."deletedAt" IS NULL))::int AS repos,
+      (COUNT(*) FILTER (WHERE p."deletedAt" IS NOT NULL))::int AS "removedRepos"
+    FROM placed p
+    JOIN candidates c ON c.owner = p.owner
+    GROUP BY p.owner, p."segmentId"
+    ORDER BY p.owner, p."segmentId"
+    `,
+    { owners },
+  )
+}
+
 export async function softDeleteRepositories(
   qx: QueryExecutor,
   urls: string[],

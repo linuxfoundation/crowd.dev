@@ -8,6 +8,8 @@ import type { PccGithubOrg } from './githubOrgs'
 
 const SPDX = 'a0941000002wBz9AAE'
 const ZOPEN = 'a09410000182dD2AAI'
+const SPDX_SEGMENT = '6f5c3c0e-5f0b-4d53-9f0e-2f0c1c1f7a01'
+const OTHER_SEGMENT = 'b1b9d0a4-7d55-4c58-8d0e-0a2f6c2b9c02'
 
 function org(overrides: Partial<PccGithubOrg> = {}): PccGithubOrg {
   return {
@@ -24,7 +26,7 @@ function org(overrides: Partial<PccGithubOrg> = {}): PccGithubOrg {
 
 function target(overrides: Partial<GithubOrgTarget> = {}): GithubOrgTarget {
   return {
-    segmentId: '6f5c3c0e-5f0b-4d53-9f0e-2f0c1c1f7a01',
+    segmentId: SPDX_SEGMENT,
     slug: 'spdx',
     pccProjectId: SPDX,
     status: SegmentStatus.ACTIVE,
@@ -46,7 +48,13 @@ function stop(overrides: Partial<GithubOrgStop> = {}): GithubOrgStop {
 }
 
 function facts(overrides: Partial<GithubOrgFacts> = {}): GithubOrgFacts {
-  return { targets: [target()], pccProjectIdsOnOtherCdpLevels: [], stops: [], ...overrides }
+  return {
+    targets: [target()],
+    pccProjectIdsOnOtherCdpLevels: [],
+    orgRepoPlacements: [],
+    stops: [],
+    ...overrides,
+  }
 }
 
 function outcomeOf(row: PccGithubOrg, given: GithubOrgFacts = facts()): string {
@@ -63,6 +71,8 @@ describe('checkGithubOrgs', () => {
         outcome: 'passes-data-checks',
         cdpProjectSlug: 'spdx',
         reposOnCdpProject: 0,
+        orgReposOnOtherCdpProjects: 0,
+        orgReposRemovedFromCdp: 0,
         reason: null,
       },
     ])
@@ -100,7 +110,7 @@ describe('checkGithubOrgs', () => {
   })
 
   test('holds when several CDP sub-projects carry the same PCC project id', () => {
-    const targets = [target(), target({ segmentId: 'b1b9d0a4-7d55-4c58-8d0e-0a2f6c2b9c02' })]
+    const targets = [target(), target({ segmentId: OTHER_SEGMENT })]
 
     expect(outcomeOf(org(), facts({ targets }))).toBe('hold-several-cdp-projects')
   })
@@ -139,6 +149,66 @@ describe('checkGithubOrgs', () => {
     expect(outcomeOf(org(), facts({ targets: [target({ repos: 40 })] }))).toBe(
       'hold-project-has-code',
     )
+  })
+
+  test('holds an org whose repositories sit on another CDP project', () => {
+    const orgRepoPlacements = [
+      { owner: 'spdx', segmentId: OTHER_SEGMENT, repos: 4, removedRepos: 0 },
+    ]
+
+    expect(
+      checkGithubOrgs([org({ githubOrg: 'SPDX' })], facts({ orgRepoPlacements }))[0],
+    ).toMatchObject({
+      outcome: 'hold-org-repos-on-other-cdp-projects',
+      orgReposOnOtherCdpProjects: 4,
+      orgReposRemovedFromCdp: 0,
+    })
+  })
+
+  test('holds an org whose repositories were removed from CDP before', () => {
+    const orgRepoPlacements = [
+      { owner: 'spdx', segmentId: SPDX_SEGMENT, repos: 0, removedRepos: 2 },
+      { owner: 'spdx', segmentId: OTHER_SEGMENT, repos: 0, removedRepos: 1 },
+    ]
+
+    expect(checkGithubOrgs([org()], facts({ orgRepoPlacements }))[0]).toMatchObject({
+      outcome: 'hold-org-repos-removed-from-cdp',
+      orgReposOnOtherCdpProjects: 0,
+      orgReposRemovedFromCdp: 3,
+    })
+  })
+
+  test('ignores the repositories that other orgs have in CDP', () => {
+    const orgRepoPlacements = [
+      { owner: 'spdx-archive', segmentId: OTHER_SEGMENT, repos: 4, removedRepos: 2 },
+    ]
+
+    expect(outcomeOf(org(), facts({ orgRepoPlacements }))).toBe('passes-data-checks')
+  })
+
+  test('holds for the code of the project before looking at the org elsewhere in CDP', () => {
+    const given = facts({
+      targets: [target({ repos: 3, githubOrgsWithRepos: ['spdx-archive'] })],
+      orgRepoPlacements: [{ owner: 'spdx', segmentId: OTHER_SEGMENT, repos: 4, removedRepos: 0 }],
+    })
+
+    expect(outcomeOf(org(), given)).toBe('hold-project-has-code')
+  })
+
+  test('reports where else the org has repositories when it is already on the project', () => {
+    const given = facts({
+      targets: [target({ repos: 12, githubOrgsWithRepos: ['spdx'] })],
+      orgRepoPlacements: [
+        { owner: 'spdx', segmentId: SPDX_SEGMENT, repos: 12, removedRepos: 1 },
+        { owner: 'spdx', segmentId: OTHER_SEGMENT, repos: 4, removedRepos: 0 },
+      ],
+    })
+
+    expect(checkGithubOrgs([org()], given)[0]).toMatchObject({
+      outcome: 'already-in-cdp',
+      orgReposOnOtherCdpProjects: 4,
+      orgReposRemovedFromCdp: 1,
+    })
   })
 
   test('holds an org that PCC marks as shared', () => {
