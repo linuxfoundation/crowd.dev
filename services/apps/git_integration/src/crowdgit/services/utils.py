@@ -3,6 +3,7 @@ import contextlib
 import os
 import re
 import signal
+from collections.abc import AsyncIterator
 from urllib.parse import urlparse
 
 from crowdgit.errors import (
@@ -356,3 +357,51 @@ async def run_shell_command(
                 os.killpg(process.pid, signal.SIGKILL)
             await process.wait()
         raise CommandTimeoutError(f"Command timed out after {timeout}s: {command_str}") from None
+
+
+STREAM_READ_SIZE = 1 << 20
+
+
+async def stream_command_records(
+    cmd: list[str], separator: bytes, read_size: int = STREAM_READ_SIZE
+) -> AsyncIterator[str]:
+    """
+    Yield stdout split on separator; the last record comes only after the command succeeds.
+    Close the iterator (contextlib.aclosing) to kill the command when stopping early.
+    """
+    command_str = " ".join(cmd)
+    env = {**os.environ, **GIT_ENV_OVERRIDES} if cmd and cmd[0] == "git" else None
+    process = await asyncio.create_subprocess_exec(
+        *cmd,
+        env=env,
+        start_new_session=True,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stderr_task = asyncio.create_task(process.stderr.read())
+    buffer = bytearray()
+    try:
+        while block := await process.stdout.read(read_size):
+            search_from = max(len(buffer) - len(separator) + 1, 0)
+            buffer += block
+            record_start = 0
+            while (separator_index := buffer.find(separator, search_from)) != -1:
+                yield safe_decode(buffer[record_start:separator_index])
+                record_start = separator_index + len(separator)
+                search_from = record_start
+            del buffer[:record_start]
+
+        returncode = await process.wait()
+        stderr = await stderr_task
+        if returncode != 0:
+            handle_shell_errors(returncode, safe_decode(stderr).strip(), command_str)
+        yield safe_decode(buffer)
+    finally:
+        if process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            await process.wait()
+        if not stderr_task.done():
+            stderr_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await stderr_task
