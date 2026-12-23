@@ -39,7 +39,7 @@ from crowdgit.settings import DEFAULT_TENANT_ID
 class CommitService(BaseService):
     """Service for processing repository commits"""
 
-    COMMIT_START_SPLITTER = "---CROWD_COMMIT_START---"
+    COMMIT_START_SPLITTER = "\x00"
     NUMSTAT_SPLITTER = "---CROWD_NUMSTAT_START---"
     MIN_COMMIT_FIELDS = 8
     DATETIME_FORMAT = "%Y-%m-%dT%H:%M:%S%z"
@@ -65,8 +65,8 @@ class CommitService(BaseService):
 
     @property
     def git_log_format(self) -> str:
-        """Git log format string with commit splitter"""
-        return f"{self.COMMIT_START_SPLITTER}%n%H%n%aI%n%an%n%ae%n%cI%n%cn%n%ce%n%P%n%d%n%B%n{self.NUMSTAT_SPLITTER}"
+        """Git expands %x00 to the NUL record separator, which cannot be passed in argv."""
+        return f"%x00%H%n%aI%n%an%n%ae%n%cI%n%cn%n%ce%n%P%n%d%n%B%n{self.NUMSTAT_SPLITTER}"
 
     def is_valid_commit_hash(self, commit_hash: str) -> bool:
         """Check if the given commit hash is valid.
