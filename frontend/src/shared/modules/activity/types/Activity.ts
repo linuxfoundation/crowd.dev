@@ -32,7 +32,6 @@ export interface Activity {
   memberId: string;
   segmentId: string;
   objectMemberId: string;
-  conversationId: string;
   parentId: string;
   tenantId: string;
   createdById: string;
