@@ -51,8 +51,13 @@ async def test_read_command_records_raises_on_failure():
         await read_command_records(_print_bytes_command(b"partial", 1), SEPARATOR.encode())
 
 
+class ChunkFailedError(Exception):
+    pass
+
+
 @pytest.mark.asyncio
-async def test_commits_are_processed_in_bounded_chunks():
+@pytest.mark.parametrize("failing_call", [None, 2])
+async def test_commits_are_processed_in_bounded_chunks(failing_call):
     service = CommitService(queue_service=MagicMock())
     service._metrics_context = {"total_commits": 0}
     running = 0
@@ -64,20 +69,28 @@ async def test_commits_are_processed_in_bounded_chunks():
         running += 1
         max_running = max(max_running, running)
         await asyncio.sleep(0)
-        processed.extend(commit_texts)
         running -= 1
+        if service.process_commits_chunk.await_count == failing_call:
+            raise ChunkFailedError()
+        processed.extend(commit_texts)
 
     service.process_commits_chunk = AsyncMock(side_effect=fake_process_chunk)
     commit_count = CommitService.MAX_CHUNK_SIZE * 5 + 7
     raw_commits = ["", *(f"  commit-{index}\n" for index in range(commit_count))]
-
-    await service._process_activities_from_commits(
+    run = service._process_activities_from_commits(
         iter(raw_commits),
         CloneBatchInfo(repo_path=".", remote="r", latest_commit_in_repo="a" * 40),
         Repository(id="r", url="r", segment_id="s", integration_id="i"),
     )
 
-    assert sorted(processed) == sorted(f"commit-{index}" for index in range(commit_count))
-    assert service.process_commits_chunk.await_count == 6
-    assert service._metrics_context["total_commits"] == commit_count
+    if failing_call is None:
+        await run
+        assert sorted(processed) == sorted(f"commit-{index}" for index in range(commit_count))
+        assert service.process_commits_chunk.await_count == 6
+        assert service._metrics_context["total_commits"] == commit_count
+    else:
+        with pytest.raises(ChunkFailedError):
+            await run
+        assert service.process_commits_chunk.await_count < 6
+        assert [task for task in asyncio.all_tasks() if task is not asyncio.current_task()] == []
     assert max_running <= CommitService.MAX_CONCURRENT_CHUNKS
