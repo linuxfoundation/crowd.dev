@@ -66,11 +66,12 @@ async def test_commits_are_processed_in_bounded_chunks(failing_call):
 
     async def fake_process_chunk(commit_texts, _batch_info, _repository):
         nonlocal running, max_running
+        call_number = service.process_commits_chunk.await_count
         running += 1
         max_running = max(max_running, running)
-        await asyncio.sleep(0)
+        await asyncio.sleep(0.01 if call_number == 1 else 0)
         running -= 1
-        if service.process_commits_chunk.await_count == failing_call:
+        if call_number == failing_call:
             raise ChunkFailedError()
         processed.extend(commit_texts)
 
@@ -92,5 +93,6 @@ async def test_commits_are_processed_in_bounded_chunks(failing_call):
         with pytest.raises(ChunkFailedError):
             await run
         assert service.process_commits_chunk.await_count < 6
+        assert processed == [f"commit-{index}" for index in range(CommitService.MAX_CHUNK_SIZE)]
         assert [task for task in asyncio.all_tasks() if task is not asyncio.current_task()] == []
     assert max_running <= CommitService.MAX_CONCURRENT_CHUNKS
