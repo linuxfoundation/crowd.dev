@@ -1,0 +1,45 @@
+version: "0.5"
+
+environment:
+  - STACK=test
+
+log_location: "${CROWD_STACK_STATE}/log/process-compose.log"
+
+processes:
+  test-db:
+    command: "scripts/stacks/common/bin/run-postgres.sh test-db 5440 -c wal_level=logical -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+    readiness_probe:
+      exec: { command: "bash scripts/stacks/common/bin/probe-postgres.sh 5440" }
+      period_seconds: 1
+      failure_threshold: 60
+    shutdown: { signal: 2 }
+
+  test-packages-db:
+    command: "scripts/stacks/common/bin/run-postgres.sh test-packages-db 5441 -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+    readiness_probe:
+      exec: { command: "bash scripts/stacks/common/bin/probe-postgres.sh 5441" }
+      period_seconds: 1
+      failure_threshold: 60
+    shutdown: { signal: 2 }
+
+  migrate-template:
+    command: "scripts/stacks/common/bin/run-flyway.sh test-db 5440 test_template backend/src/database/migrations scripts/scaffold/sequin/postgres-docker-entrypoint-initdb.d/create-sequin-database.sql --recreate"
+    depends_on: { test-db: { condition: process_healthy } }
+    availability: { restart: "no" }
+
+  migrate-packages:
+    command: "scripts/stacks/common/bin/run-flyway.sh test-packages-db 5441 packages-db backend/src/osspckgs/migrations --recreate"
+    depends_on: { test-packages-db: { condition: process_healthy } }
+    availability: { restart: "no" }
+
+  tests:
+    command: "scripts/stacks/test/bin/run-tests.sh"
+    log_location: "${CROWD_STACK_STATE}/log/tests.log"
+    disabled: ${TESTS_DISABLED:-true}
+    depends_on:
+      migrate-template: { condition: process_completed_successfully }
+      migrate-packages: { condition: process_completed_successfully }
+    availability:
+      restart: "no"
+      exit_on_end: true
+      exit_on_skipped: true

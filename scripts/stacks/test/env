@@ -1,0 +1,5 @@
+# Test state is disposable: fsync is disabled.
+STATE_DIR="${CROWD_STACKS_STATE:-$HOME/.local/state/crowd-stacks}/test"
+PG_PASSWORD=example
+TEST_DB_PORT=5440
+TEST_PACKAGES_DB_PORT=5441
