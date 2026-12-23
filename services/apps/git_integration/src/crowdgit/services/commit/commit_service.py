@@ -1,11 +1,12 @@
 import asyncio
 import datetime
 import hashlib
+import os
 import re
+import tempfile
 import time
 import uuid
-from collections.abc import AsyncIterator
-from contextlib import aclosing
+from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
 
@@ -33,9 +34,11 @@ from crowdgit.services.base.base_service import BaseService
 from crowdgit.services.commit.activitymap import ActivityMap
 from crowdgit.services.queue.queue_service import QueueService
 from crowdgit.services.utils import (
+    detect_file_encoding,
     get_default_branch,
+    read_file_records,
     run_shell_command,
-    stream_command_records,
+    write_command_output,
 )
 from crowdgit.settings import DEFAULT_TENANT_ID
 
@@ -62,7 +65,6 @@ class CommitService(BaseService):
 
     MAX_CHUNK_SIZE = 250
     MAX_CONCURRENT_CHUNKS = 2
-    STREAMED_GIT_LOG_MIN_COMMITS = 50_000
     MAX_ACTIVITY_BODY_CHARS = 10_000
 
     def __init__(self, queue_service: QueueService):
@@ -133,24 +135,15 @@ class CommitService(BaseService):
                 batch_info.clone_with_batches,
                 repository.last_processed_commit,
             )
-            git_log_command = self._build_git_log_command(batch_info.repo_path, commit_range)
-            commit_count = await self._count_commits(batch_info.repo_path, commit_range)
-
-            if commit_count < self.STREAMED_GIT_LOG_MIN_COMMITS:
-                raw_commits = (await self._read_git_log(git_log_command)).split(
-                    self.COMMIT_START_SPLITTER
-                )
+            with tempfile.TemporaryDirectory(prefix="git-log-") as log_dir:
+                log_path = os.path.join(log_dir, "git.log")
+                await self._write_git_log(batch_info.repo_path, commit_range, log_path)
+                encoding = await asyncio.to_thread(detect_file_encoding, log_path)
                 await self._process_activities_from_commits(
-                    self._iterate_raw_commits(raw_commits), batch_info, repository
+                    read_file_records(log_path, self.COMMIT_START_SPLITTER.encode(), encoding),
+                    batch_info,
+                    repository,
                 )
-            else:
-                self.logger.info(f"Streaming git log for {commit_count} commits")
-                async with aclosing(
-                    stream_command_records(git_log_command, self.COMMIT_START_SPLITTER.encode())
-                ) as raw_commits:
-                    await self._process_activities_from_commits(
-                        raw_commits, batch_info, repository
-                    )
 
             execution_time = round(time.time() - start_time, 2)
 
@@ -233,23 +226,13 @@ class CommitService(BaseService):
 
         return (insertions, deletions)
 
-    async def _count_commits(self, repo_path: str, commit_range: str) -> int:
-        output = await run_shell_command(
-            ["git", "-C", repo_path, "rev-list", "--count", commit_range]
-        )
-        return int(output)
-
     @retry(
         stop=stop_after_attempt(5),
         wait=wait_fixed(1),
         reraise=True,
     )
-    async def _read_git_log(self, git_log_command: list[str]) -> str:
-        return await run_shell_command(git_log_command)
-
-    async def _iterate_raw_commits(self, raw_commits: list[str]) -> AsyncIterator[str]:
-        for raw_commit in raw_commits:
-            yield raw_commit
+    async def _write_git_log(self, repo_path: str, commit_range: str, log_path: str) -> None:
+        await write_command_output(self._build_git_log_command(repo_path, commit_range), log_path)
 
     @retry(
         stop=stop_after_attempt(5),
@@ -760,10 +743,10 @@ class CommitService(BaseService):
         del activities_db, activities_queue
 
     async def _process_activities_from_commits(
-        self, raw_commits: AsyncIterator[str], batch_info: CloneBatchInfo, repository: Repository
+        self, raw_commits: Iterator[str], batch_info: CloneBatchInfo, repository: Repository
     ):
         """
-        Process raw commits into activities as git log produces them, one chunk at a time.
+        Process raw commits into activities one chunk at a time, without holding them all.
         """
         running_chunks: set[asyncio.Task] = set()
         chunk: list[str] = []
@@ -789,7 +772,7 @@ class CommitService(BaseService):
             )
 
         try:
-            async for raw_commit in raw_commits:
+            for raw_commit in raw_commits:
                 commit_text = raw_commit.strip()
                 if not commit_text:
                     continue
@@ -802,12 +785,15 @@ class CommitService(BaseService):
             if chunk:
                 await start_chunk(chunk)
             await asyncio.gather(*running_chunks)
-        except BaseException as e:
+        except asyncio.CancelledError:
+            for task in running_chunks:
+                task.cancel()
+            await asyncio.gather(*running_chunks, return_exceptions=True)
+            raise
+        except Exception as e:
             self.logger.error(
                 f"Error during chunk processing after {completed_chunks} chunks: {repr(e)}"
             )
-            for task in running_chunks:
-                task.cancel()
             await asyncio.gather(*running_chunks, return_exceptions=True)
             raise
 

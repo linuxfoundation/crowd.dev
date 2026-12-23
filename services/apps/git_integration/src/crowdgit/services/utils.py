@@ -1,9 +1,10 @@
 import asyncio
+import codecs
 import contextlib
 import os
 import re
 import signal
-from collections.abc import AsyncIterator
+from collections.abc import Iterator
 from urllib.parse import urlparse
 
 from crowdgit.errors import (
@@ -359,49 +360,67 @@ async def run_shell_command(
         raise CommandTimeoutError(f"Command timed out after {timeout}s: {command_str}") from None
 
 
-STREAM_READ_SIZE = 1 << 20
+FILE_READ_SIZE = 1 << 20
 
 
-async def stream_command_records(
-    cmd: list[str], separator: bytes, read_size: int = STREAM_READ_SIZE
-) -> AsyncIterator[str]:
-    """
-    Yield stdout split on separator; the last record comes only after the command succeeds.
-    Close the iterator (contextlib.aclosing) to kill the command when stopping early.
-    """
+def _read_blocks(path: str, read_size: int) -> Iterator[bytes]:
+    with open(path, "rb") as file:
+        while block := file.read(read_size):
+            yield block
+
+
+def detect_file_encoding(path: str, read_size: int = FILE_READ_SIZE) -> str:
+    """Return the encoding safe_decode would pick for the whole file content."""
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    try:
+        for block in _read_blocks(path, read_size):
+            decoder.decode(block)
+        decoder.decode(b"", final=True)
+        return "utf-8"
+    except UnicodeDecodeError:
+        logger.warning("Failed to decode output to utf-8")
+        logger.info("Trying iso-8859-1 decoding")
+        return "iso-8859-1"
+
+
+def read_file_records(
+    path: str, separator: bytes, encoding: str, read_size: int = FILE_READ_SIZE
+) -> Iterator[str]:
+    """Yield the file content split on separator, each record decoded with encoding."""
+    buffer = bytearray()
+    for block in _read_blocks(path, read_size):
+        search_from = max(len(buffer) - len(separator) + 1, 0)
+        buffer += block
+        record_start = 0
+        while (separator_index := buffer.find(separator, search_from)) != -1:
+            yield buffer[record_start:separator_index].decode(encoding)
+            record_start = separator_index + len(separator)
+            search_from = record_start
+        del buffer[:record_start]
+    yield buffer.decode(encoding)
+
+
+async def write_command_output(cmd: list[str], output_path: str) -> None:
+    """Run cmd with stdout written to output_path; errors are classified like run_shell_command."""
     command_str = " ".join(cmd)
     env = {**os.environ, **GIT_ENV_OVERRIDES} if cmd and cmd[0] == "git" else None
-    process = await asyncio.create_subprocess_exec(
-        *cmd,
-        env=env,
-        start_new_session=True,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stderr_task = asyncio.create_task(process.stderr.read())
-    buffer = bytearray()
-    try:
-        while block := await process.stdout.read(read_size):
-            search_from = max(len(buffer) - len(separator) + 1, 0)
-            buffer += block
-            record_start = 0
-            while (separator_index := buffer.find(separator, search_from)) != -1:
-                yield safe_decode(buffer[record_start:separator_index])
-                record_start = separator_index + len(separator)
-                search_from = record_start
-            del buffer[:record_start]
+    with open(output_path, "wb") as output_file:
+        process = await asyncio.create_subprocess_exec(
+            *cmd,
+            env=env,
+            start_new_session=True,
+            stdout=output_file,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            _, stderr = await process.communicate()
+        finally:
+            if process.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                await process.wait()
 
-        returncode = await process.wait()
-        stderr = await stderr_task
-        if returncode != 0:
-            handle_shell_errors(returncode, safe_decode(stderr).strip(), command_str)
-        yield safe_decode(buffer)
-    finally:
-        if process.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            await process.wait()
-        if not stderr_task.done():
-            stderr_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await stderr_task
+    if process.returncode != 0:
+        handle_shell_errors(
+            process.returncode, safe_decode(stderr).strip() if stderr else "", command_str
+        )
