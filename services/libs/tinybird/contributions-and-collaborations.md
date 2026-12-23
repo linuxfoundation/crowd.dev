@@ -39,8 +39,8 @@ standard replication path (Postgres, Sequin, Kafka, Kafka Connect) into the Tiny
 `platform, activityType`, versioned by `updatedAt`. See [dataflow.md](./dataflow.md) and
 [sequin.md](./sequin.md) for the path.
 
-Metric pipes join on `activityTypes`. They do not read the `isContribution` column that
-`activityRelations` carries.
+Metric pipes join on `activityTypes`. They do not read the `isContribution` column that the
+`activityRelations` datasource still has. Postgres no longer has that column.
 
 ## How pipes apply the classification
 
