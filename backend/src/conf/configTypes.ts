@@ -132,10 +132,6 @@ export interface StackExchangeConfiguration {
   key: string
 }
 
-export interface IntegrationProcessingConfiguration {
-  maxRetries: number
-}
-
 export interface IOpenSearchConfig {
   node: string
   username: string

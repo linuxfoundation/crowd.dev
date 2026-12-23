@@ -15,7 +15,6 @@ const ALL_ACTIVITY_RELATION_COLUMNS: IActivityRelationColumn[] = [
   'memberId',
   'objectMemberId',
   'organizationId',
-  'conversationId',
   'parentId',
   'segmentId',
   'platform',
@@ -48,15 +47,6 @@ export async function queryActivityRelations(
   arg.offset = arg.offset || 0
   arg.limit = arg.limit || 20
   arg.countOnly = arg.countOnly || false
-
-  // Clean up empty conversationId arrays
-  if (arg.filter.and) {
-    for (const f of arg.filter.and) {
-      if (f.conversationId && f.conversationId.in && f.conversationId.in.length === 0) {
-        delete f.conversationId
-      }
-    }
-  }
 
   // Parse orderBy entries
   const parsedOrderBys = arg.orderBy.map((orderByPart) => {
