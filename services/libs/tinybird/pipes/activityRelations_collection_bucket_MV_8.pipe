@@ -13,7 +13,7 @@ SQL >
 
 NODE collection_fanout_8
 SQL >
-    SELECT a.*, arrayJoin(p.collectionsSlugs) AS collectionSlug
+    SELECT a.* EXCEPT (conversationId, isContribution), arrayJoin(p.collectionsSlugs) AS collectionSlug
     FROM activityRelations a
     LEFT JOIN insights_projects_populated_ds p ON p.segmentId = a.segmentId
     WHERE

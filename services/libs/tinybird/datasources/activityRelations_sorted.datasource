@@ -3,7 +3,6 @@ DESCRIPTION >
     - Created via copy pipe from deduplicated activity relations with query-optimized sorting for performance.
     - Same schema as `activityRelations_deduplicated_ds` but with different sorting key for segment/member/organization analytics.
     - `activityId` is the unique identifier linking to the main activity record.
-    - `conversationId` groups related activities into conversation threads.
     - `createdAt` and `updatedAt` are standard timestamp fields for record lifecycle tracking and deduplication.
     - `memberId` identifies the member who performed the activity.
     - `objectMemberId` and `objectMemberUsername` identify target members for activities (e.g., mentions, assignments).
@@ -15,7 +14,6 @@ DESCRIPTION >
 
 SCHEMA >
     `activityId` String,
-    `conversationId` String,
     `createdAt` DateTime64(3),
     `updatedAt` DateTime64(3),
     `memberId` String,

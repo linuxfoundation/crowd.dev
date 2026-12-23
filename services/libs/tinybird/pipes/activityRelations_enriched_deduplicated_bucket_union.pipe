@@ -11,11 +11,11 @@ DESCRIPTION >
 
 NODE activityRelations_enriched_deduplicated_BUCKET_UNION_0
 SQL >
-    SELECT *
+    SELECT * EXCEPT (conversationId, isContribution)
     FROM activityRelations_enriched_deduplicated_bucket_0_ds
     UNION ALL
-    SELECT *
+    SELECT * EXCEPT (conversationId, isContribution)
     FROM activityRelations_enriched_deduplicated_bucket_1_ds
     UNION ALL
-    SELECT *
+    SELECT * EXCEPT (conversationId, isContribution)
     FROM activityRelations_enriched_deduplicated_bucket_2_ds

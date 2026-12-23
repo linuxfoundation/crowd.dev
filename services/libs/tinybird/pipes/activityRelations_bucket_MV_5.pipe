@@ -1,6 +1,8 @@
 NODE bucket_activityRelations_5
 SQL >
-    SELECT * FROM activityRelations WHERE cityHash64(segmentId) % 10 = 5
+    SELECT * EXCEPT (conversationId, isContribution)
+    FROM activityRelations
+    WHERE cityHash64(segmentId) % 10 = 5
 
 TYPE MATERIALIZED
 DATASOURCE activityRelations_bucket_MV_ds_5
