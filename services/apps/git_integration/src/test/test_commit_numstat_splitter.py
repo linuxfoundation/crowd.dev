@@ -6,6 +6,8 @@ import pytest
 from crowdgit.models import CloneBatchInfo, Repository
 from crowdgit.services.commit.commit_service import CommitService
 
+from .fixtures.build_test_repo import create_commit, initialize_repo
+
 
 def _make_service() -> tuple[CommitService, MagicMock]:
     queue_service = MagicMock()
@@ -36,6 +38,37 @@ def _make_repo_and_batch() -> tuple[Repository, CloneBatchInfo]:
         clone_with_batches=False,
     )
     return repository, batch_info
+
+
+@pytest.mark.asyncio
+async def test_git_log_preserves_commit_marker_in_message(tmp_path):
+    service, _ = _make_service()
+    repository, batch_info = _make_repo_and_batch()
+    batch_info.repo_path = str(tmp_path / "repo")
+    initialize_repo(batch_info.repo_path)
+
+    messages = ["First", "Document the parser\n\nUse ---CROWD_COMMIT_START--- here.", "Last"]
+    for message in messages:
+        create_commit(
+            batch_info.repo_path,
+            {
+                "author": {"name": "Alice", "email": "alice@example.com"},
+                "message": message,
+                "files": [{"path": "notes.txt", "content": message + "\n"}],
+            },
+        )
+
+    raw_commits = await service._execute_git_log(batch_info.repo_path, clone_with_batches=False)
+    with patch("crowdgit.services.commit.commit_service.batch_insert_activities") as insert:
+        await service._process_activities_from_commits(raw_commits, batch_info, repository)
+
+    activities = [orjson.loads(row[2])["data"] for row in insert.await_args.args[0]]
+    assert [activity["body"] for activity in activities] == messages[::-1]
+    assert activities[1]["attributes"]["insertions"] == 3
+    assert activities[1]["attributes"]["deletions"] == 1
+    assert service._metrics_context["total_commits"] == 3
+    assert service._metrics_context["processed_commits"] == 3
+    assert service._metrics_context["bad_commits"] == 0
 
 
 @pytest.mark.asyncio
