@@ -27,9 +27,8 @@ export default ({ primaryOrganization, secondaryOrganization }: SuccessMessage) 
   if (primaryDisplayName && secondaryDisplayName) {
     const descriptionElement = h(
       'span',
-      {
-        innerHTML: `${secondaryDisplayName} merged with ${primaryDisplayName}.`,
-      },
+      {},
+      `${secondaryDisplayName} merged with ${primaryDisplayName}.`,
     );
 
     messageElements.unshift(descriptionElement);
