@@ -11,7 +11,6 @@ DESCRIPTION >
     - `platform`: Optional string filter for source platform (e.g., 'github', 'discord', 'slack').
     - `activity_type`: Optional string filter for a single activity type (e.g., 'star', 'authored-commit').
     - `activity_types`: Optional array of activity types.
-    - `onlyContributions`: Optional boolean, defaults to 1 (contributions only), set to 0 for all activities.
     - `page`: Optional integer page index for pagination (OFFSET-based), defaults to 0.
     - `pageSize`: Optional integer page size, defaults to 10.
     - Response (final node): all relation fields from Node 1 plus `url`, `body`, `title` from activities.

@@ -10,7 +10,7 @@ SQL >
         indexOf(codes, o.countryCode) AS idx,
         if(idx = 0, ('Unknown', 'XX', 0), mapping[idx]) AS country_data
     SELECT
-        activityRelations.* EXCEPT (conversationId, isContribution),
+        activityRelations.*,
         (gitInsertions + gitDeletions) as gitChangedLines,
         case
             when gitChangedLines > 0 and gitChangedLines < 10

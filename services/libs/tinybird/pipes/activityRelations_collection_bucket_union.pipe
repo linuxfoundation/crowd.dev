@@ -18,42 +18,42 @@ DESCRIPTION >
 NODE activityRelations_collection_bucket_union_0
 SQL >
     %
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_0_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
     UNION ALL
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_1_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
     UNION ALL
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_2_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
     UNION ALL
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_3_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
     UNION ALL
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_4_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
     UNION ALL
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_5_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
     UNION ALL
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_6_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
     UNION ALL
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_7_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
     UNION ALL
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_8_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
     UNION ALL
-    SELECT * EXCEPT (conversationId, isContribution)
+    SELECT *
     FROM activityRelations_collection_deduplicated_cleaned_bucket_9_ds
     WHERE collectionSlug = {{ String(collectionSlug, required=True) }}
