@@ -188,16 +188,7 @@ class AuthService {
           user.id,
         )
       }
-      if (invitationToken) {
-        await this.handleOnboard(
-          user,
-          { invitationToken, tenantId, roles },
-          {
-            ...options,
-            transaction,
-          },
-        )
-      } else if (user.tenants.length === 0) {
+      if (user.tenants.length === 0) {
         // if email ends with '@crowd.dev'
         if (email.endsWith('@crowd.dev') && SSO_CONFIG.crowdTenantId) {
           await this.handleOnboard(
