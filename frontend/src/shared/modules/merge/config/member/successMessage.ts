@@ -14,12 +14,7 @@ export default ({ primaryMember, secondaryMember, selectedProjectGroupId }: Succ
         class: 'flex flex-col gap-2',
       },
       [
-        h(
-          'span',
-          {
-            innerHTML: `${secondaryDisplayName} merged with ${primaryDisplayName}.`,
-          },
-        ),
+        h('span', {}, `${secondaryDisplayName} merged with ${primaryDisplayName}.`),
         h(
           'button',
           {
@@ -39,8 +34,7 @@ export default ({ primaryMember, secondaryMember, selectedProjectGroupId }: Succ
       ],
     ),
     {
-      title:
-        'Profiles merged successfully',
+      title: 'Profiles merged successfully',
     },
   );
 };
