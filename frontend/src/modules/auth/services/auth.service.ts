@@ -11,7 +11,7 @@ class AuthServiceClass {
 
   logout() {
     localStorage.removeItem('jwt');
-    Auth0Service.logout();
+    return Auth0Service.logout();
   }
 
   isDevmode() {
