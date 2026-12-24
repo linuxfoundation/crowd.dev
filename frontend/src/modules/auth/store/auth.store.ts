@@ -90,7 +90,7 @@ export const useAuthStore = defineStore('auth', () => {
     disconnectSocket();
     shutdownIntercom();
     user.value = null;
-    return Auth0Service.logout();
+    return AuthService.logout();
   }
 
   function authCallback(token: string | null): Promise<User | void> {
