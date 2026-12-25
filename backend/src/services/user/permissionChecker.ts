@@ -55,6 +55,16 @@ export default class PermissionChecker {
     }
   }
 
+  public validateAdminOfSegments(segmentIds: string[]) {
+    if (this.currentUserRolesIds.includes(roles.admin)) {
+      return
+    }
+
+    if (!segmentIds.every((id) => this.adminSegments?.includes(id))) {
+      throw new Error403(this.language)
+    }
+  }
+
   /**
    * Checks if the user has a specific permission.
    */
