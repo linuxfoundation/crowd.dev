@@ -50,9 +50,6 @@ export default function track(
     }
 
     try {
-      if (event === 'Conversation created') {
-        log.trace('Added conversation')
-      }
       analytics.track(payload)
     } catch (error) {
       log.error(error, { payload }, 'ERROR: Could not send the following payload to Segment')

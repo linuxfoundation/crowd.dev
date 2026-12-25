@@ -1,4 +1,8 @@
-import type { LogRenderingConfig, MergeLogState } from '@/modules/lf/config/audit-logs/log-rendering/index';
+import type {
+  LogRenderingConfig,
+  MergeLogState,
+} from '@/modules/lf/config/audit-logs/log-rendering/index';
+import escapeHtml from 'lodash/escape';
 
 const organizationsMerge: LogRenderingConfig<MergeLogState> = {
   label: 'Companies merged',
@@ -7,30 +11,40 @@ const organizationsMerge: LogRenderingConfig<MergeLogState> = {
     const secondary = log.oldState?.secondary;
     const merged = log.newState?.primary;
     return {
-      removals: merged ? [
-        `${primary?.displayName}<span> ・ ID: ${primary?.id}</span>`,
-        `${secondary?.displayName}<span> ・ ID: ${secondary?.id}</span>`,
-      ] : [],
-      additions: merged ? [
-        `${merged?.displayName || primary.displayName}<span> ・ ID: ${merged?.id || primary.id}</span>`,
-      ] : [],
+      removals: merged
+        ? [
+          `${escapeHtml(primary?.displayName)}<span> ・ ID: ${escapeHtml(primary?.id)}</span>`,
+          `${escapeHtml(secondary?.displayName)}<span> ・ ID: ${escapeHtml(secondary?.id)}</span>`,
+        ]
+        : [],
+      additions: merged
+        ? [
+          `${escapeHtml(merged?.displayName || primary.displayName)}<span> ・ ID: ${escapeHtml(merged?.id || primary.id)}</span>`,
+        ]
+        : [],
       changes: [],
     };
   },
   description: (log) => {
-    const organization = log.newState?.primary?.displayName || log.oldState?.primary?.displayName;
+    const organization = escapeHtml(
+      log.newState?.primary?.displayName || log.oldState?.primary?.displayName,
+    );
     if (organization) {
-      return `${organization}<br>ID: ${log.entityId}`;
+      return `${organization}<br>ID: ${escapeHtml(log.entityId)}`;
     }
     return '';
   },
   properties: (log) => {
-    const organization = log.newState?.primary?.displayName || log.oldState?.primary?.displayName;
+    const organization = escapeHtml(
+      log.newState?.primary?.displayName || log.oldState?.primary?.displayName,
+    );
     if (organization) {
-      return [{
-        label: 'Company',
-        value: `${organization}<br><span>ID: ${log.entityId}</span>`,
-      }];
+      return [
+        {
+          label: 'Company',
+          value: `${organization}<br><span>ID: ${escapeHtml(log.entityId)}</span>`,
+        },
+      ];
     }
     return [];
   },

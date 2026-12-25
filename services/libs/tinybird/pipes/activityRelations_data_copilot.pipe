@@ -29,7 +29,6 @@ NODE activityRelations_data_copilot_0
 SQL >
     SELECT
         activityId,
-        conversationId,
         createdAt,
         updatedAt,
         memberId,
