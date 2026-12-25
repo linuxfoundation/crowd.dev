@@ -1,0 +1,12 @@
+# Dev infrastructure stack. Ports match scripts/scaffold.yaml so backend/.env.dist.local works
+# unchanged; that also means it can't run alongside the docker scaffold.
+STATE_DIR="${CROWD_STACKS_STATE:-$HOME/.local/state/crowd-stacks}/scaffold"
+PG_PASSWORD=example
+DB_PORT=5432
+PRODUCT_DB_PORT=5433
+PACKAGES_DB_PORT=5434
+REDIS_PORT=6379
+REDIS_PASSWORD=crowdtest
+TEMPORAL_PORT=7233
+TEMPORAL_UI_PORT=8233
+TINYBIRD_PORT=7181
