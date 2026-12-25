@@ -12,6 +12,8 @@ import { IServiceOptions } from '../services/IServiceOptions'
 // Slack section text limit is 3000 chars. Keep conservative to account for title + formatting.
 const SLACK_SECTION_TEXT_LIMIT = 2800
 
+const requestPath = (req: { url: string }): string => req.url.split('?')[0]
+
 /* eslint-disable class-methods-use-this */
 export default class ApiResponseHandler extends LoggerBase {
   public constructor(options: IServiceOptions) {
@@ -42,7 +44,7 @@ export default class ApiResponseHandler extends LoggerBase {
     req,
     error,
     code: number,
-    options?: { sql?: string; dbErrorMessage?: string },
+    options?: { dbErrorMessage?: string },
   ): void {
     // NOTE: Temporarily ignore specific query timeout errors for these endpoints
     // Do not remove this until https://linuxfoundation.atlassian.net/browse/CM-872, and https://linuxfoundation.atlassian.net/browse/CM-822 are completed or we have a better solution.
@@ -63,7 +65,7 @@ export default class ApiResponseHandler extends LoggerBase {
     // Request info section
     sections.push({
       title: 'Request',
-      text: `*Method:* \`${req.method}\`\n*URL:* \`${req.url}\`\n*Status Code:* \`${code}\``,
+      text: `*Method:* \`${req.method}\`\n*URL:* \`${requestPath(req)}\`\n*Status Code:* \`${code}\``,
     })
 
     // Error info section
@@ -74,40 +76,11 @@ export default class ApiResponseHandler extends LoggerBase {
       text: `*Name:* \`${errorName}\`\n*Message:* ${errorMessage}`,
     })
 
-    // SQL query section (for Sequelize errors)
-    if (options?.sql) {
-      const truncatedSql = this.truncateForSlack(options.sql, 2700)
-      sections.push({
-        title: 'SQL Query',
-        text: `\`\`\`${truncatedSql}\`\`\``,
-      })
-    }
-
     // DB error message (for Sequelize errors)
     if (options?.dbErrorMessage) {
       sections.push({
         title: 'Database Error',
         text: this.truncateForSlack(options.dbErrorMessage, 2700),
-      })
-    }
-
-    // Request body section (if present)
-    if (req.body && Object.keys(req.body).length > 0) {
-      const bodyStr = JSON.stringify(req.body, null, 2)
-      const truncatedBody = this.truncateForSlack(bodyStr, 2700)
-      sections.push({
-        title: 'Request Body',
-        text: `\`\`\`${truncatedBody}\`\`\``,
-      })
-    }
-
-    // Query params section (if present)
-    if (req.query && Object.keys(req.query).length > 0) {
-      const queryStr = JSON.stringify(req.query, null, 2)
-      const truncatedQuery = this.truncateForSlack(queryStr, 2700)
-      sections.push({
-        title: 'Query Params',
-        text: `\`\`\`${truncatedQuery}\`\`\``,
       })
     }
 
@@ -123,7 +96,7 @@ export default class ApiResponseHandler extends LoggerBase {
     sendSlackNotification(
       SlackChannel.CDP_ALERTS,
       SlackPersona.ERROR_REPORTER,
-      `API Error ${code}: ${req.method} ${req.url}`,
+      `API Error ${code}: ${req.method} ${requestPath(req)}`,
       sections,
     )
   }
@@ -134,30 +107,27 @@ export default class ApiResponseHandler extends LoggerBase {
         error,
         {
           code: 500,
-          url: req.url,
+          url: requestPath(req),
           method: req.method,
-          query: error.sql,
-          body: req.body,
           errorMessage: error.original?.message,
         },
         'Database error while processing REST API request!',
       )
       this.sendServerErrorToSlack(req, error, 500, {
-        sql: error.sql,
         dbErrorMessage: error.original?.message,
       })
       res.status(500).send('Internal Server Error')
     } else if (error instanceof HttpError && error.status < 500) {
       req.log.error(
         error,
-        { code: error.status, url: req.url, method: req.method, query: req.query, body: req.body },
+        { code: error.status, url: requestPath(req), method: req.method },
         'Client error while processing REST API request!',
       )
       res.status(error.status).send(error.message)
     } else if (error && [400, 401, 403, 404].includes(error.code)) {
       req.log.error(
         error,
-        { code: error.code, url: req.url, method: req.method, query: req.query, body: req.body },
+        { code: error.code, url: requestPath(req), method: req.method },
         'Client error while processing REST API request!',
       )
       res.status(error.code).send(error.message)
@@ -172,7 +142,7 @@ export default class ApiResponseHandler extends LoggerBase {
 
       req.log.error(
         error,
-        { code: error.code, url: req.url, method: req.method, query: req.query, body: req.body },
+        { code: error.code, url: requestPath(req), method: req.method },
         'Error while processing REST API request!',
       )
 
