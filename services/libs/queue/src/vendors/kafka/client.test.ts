@@ -193,9 +193,13 @@ describe('KafkaQueueService consumer crash', () => {
   it('exits with an error code only when the library will not restart the consumer', async () => {
     vi.useFakeTimers({ toFake: ['setInterval'] })
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
-    const { service, consumer, handlers } = buildService()
+    const { service, consumer, handlers, deliver } = buildService()
     Object.assign(service, { RECONNECT_DELAY: 20 })
-    await startQueue(service, async () => undefined, 2)
+    const job = deferred()
+    const hook = vi.fn()
+    service.onShutdown(hook)
+    await startQueue(service, () => job.promise, 2)
+    await deliver({ type: 'process_stream' })
     const crash = (restart: boolean) =>
       handlers.get('crash')?.({ payload: { error: new Error('broker failed'), restart } })
 
@@ -203,8 +207,16 @@ describe('KafkaQueueService consumer crash', () => {
     expect(consumer.connect).toHaveBeenCalledTimes(2)
     expect(exit).not.toHaveBeenCalled()
 
-    await crash(false)
+    void crash(false)
+    await new Promise((r) => setTimeout(r, 250))
     expect(consumer.disconnect).toHaveBeenCalledTimes(1)
+    expect(exit).not.toHaveBeenCalled()
+
+    job.resolve()
+    await waitUntil(() => exit.mock.calls.length > 0)
+
+    expect(hook).toHaveBeenCalledTimes(1)
+    expect(consumer.connect).toHaveBeenCalledTimes(2)
     expect(exit).toHaveBeenCalledExactlyOnceWith(1)
   })
 })
