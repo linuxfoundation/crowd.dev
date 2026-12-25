@@ -179,6 +179,36 @@ describe('KafkaQueueService drain', () => {
   })
 })
 
+describe('KafkaQueueService consumer crash', () => {
+  beforeEach(() => {
+    listenersBefore = Object.fromEntries(signals.map((s) => [s, process.listeners(s)]))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    removeAddedSignalListeners()
+  })
+
+  it('exits with an error code only when the library will not restart the consumer', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+    const { service, consumer, handlers } = buildService()
+    Object.assign(service, { RECONNECT_DELAY: 20 })
+    await startQueue(service, async () => undefined, 2)
+    const crash = (restart: boolean) =>
+      handlers.get('crash')?.({ payload: { error: new Error('broker failed'), restart } })
+
+    await crash(true)
+    expect(consumer.connect).toHaveBeenCalledTimes(2)
+    expect(exit).not.toHaveBeenCalled()
+
+    await crash(false)
+    expect(consumer.disconnect).toHaveBeenCalledTimes(1)
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1)
+  })
+})
+
 describe('KafkaQueueService shutdown signals', () => {
   beforeEach(() => {
     listenersBefore = Object.fromEntries(signals.map((s) => [s, process.listeners(s)]))

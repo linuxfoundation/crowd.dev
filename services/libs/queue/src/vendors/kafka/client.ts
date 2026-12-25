@@ -218,6 +218,10 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
             `the consumer crashed and won't restart: ${event.payload.error?.message}`,
           )
         }
+        if (!event.payload.restart) {
+          await this.exitForRestart()
+          return
+        }
         await this.handleConsumerError(groupId, consumer)
       })
       this.consumers.set(groupId, consumer)
@@ -279,14 +283,22 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
         `Max reconnection attempts (${this.MAX_RECONNECT_ATTEMPTS}) reached for consumer ${groupId}`,
       )
 
-      // try to gracefully shutdown but with an error code so that the service is restarted
-      this.stop()
-      await timeout(1000)
-      if (this.stopping) {
-        return
-      }
-      process.exit(1)
+      await this.exitForRestart()
     }
+  }
+
+  private async exitForRestart() {
+    if (this.stopping) {
+      return
+    }
+
+    // try to gracefully shutdown but with an error code so that the service is restarted
+    this.stop()
+    await timeout(1000)
+    if (this.stopping) {
+      return
+    }
+    process.exit(1)
   }
 
   private async connectConsumer(consumer: Consumer) {
