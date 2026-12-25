@@ -64,8 +64,8 @@ repository):
 2. **Pending re-onboard** (Saturday and Sunday UTC only): `state = 'pending_reonboard'`. On
    acquisition the worker clears `lastProcessedCommit` and `branch` and increments
    `reOnboardingCount` in the same statement, so the repository goes through a fresh onboarding.
-3. **Recurrent**: any state except `pending`, `processing`, `pending_reonboard` and
-   `auth_required`, last processed more than `REPOSITORY_UPDATE_INTERVAL_HOURS` ago (or
+3. **Recurrent**: any state except `pending`, `processing`, `pending_reonboard`, `auth_required`
+   and `stuck`, last processed more than `REPOSITORY_UPDATE_INTERVAL_HOURS` ago (or
    `FAILED_RETRY_INTERVAL_HOURS` for `failed`), ordered by `priority`, then oldest
    `lastProcessedAt`. A hard-coded guard lets only one repository from a rate-limited Gerrit host
    run at a time.
@@ -187,6 +187,7 @@ The worker sets the final state, `lastProcessedAt` and `priority = 2`, then clea
 | `requires_parent`   | Fork whose parent is missing or not recently completed; retried on the recurrent cadence |
 | `pending_reonboard` | History rewrite or timeout; re-onboarded on the next weekend                             |
 | `auth_required`     | Clone failed with an authentication or "not found" error; never picked again             |
+| `stuck`             | Lock went stale again after 5 automatic releases; never picked until reset by hand       |
 
 ## Tables
 
@@ -279,15 +280,21 @@ LIMIT 20;
 ```
 
 **A repository stays in `processing`.** The worker clears `lockedAt` in a `finally` block, so a
-lock that outlives any reasonable run means the worker process died (for example, out of memory or
-killed during shutdown). Neither queue picks a locked row, and a dead onboarding run still counts
-against `MAX_CONCURRENT_ONBOARDINGS`. Check that no worker is running it, then release it. A
-repository that was never processed goes back to `pending`, because the recurrent queue needs a
-`lastProcessedAt` and would never pick it up as `failed`:
+lock that outlives any reasonable run means the worker process died or could not reach the
+database to release it. Neither queue picks a locked row, and an abandoned onboarding run still
+counts against `MAX_CONCURRENT_ONBOARDINGS`. The hourly `staleGitLocksSweep` Temporal workflow in
+`connectors_worker` releases locks older than 24 hours, at most 5 times per repository; a `completed` run resets that
+count (`staleLockReleases`). The next stale lock sets the state to `stuck` and sends a Slack alert.
+Set a `stuck` repository back to `pending` to resume it.
+
+To release a lock sooner, check that no worker is running it. A repository that never finished
+onboarding goes back to `pending`, because the recurrent queue needs a `lastProcessedAt` and would
+never pick it up as `failed`:
 
 ```sql
 UPDATE git."repositoryProcessing" rp
-SET state = CASE WHEN rp."lastProcessedAt" IS NULL THEN 'pending' ELSE 'failed' END,
+SET state = CASE WHEN rp."lastProcessedCommit" IS NULL OR rp."lastProcessedAt" IS NULL
+                 THEN 'pending' ELSE 'failed' END,
     "lockedAt" = NULL, "updatedAt" = NOW()
 FROM public.repositories r
 WHERE rp."repositoryId" = r.id AND r.url = 'https://github.com/<owner>/<repo>';

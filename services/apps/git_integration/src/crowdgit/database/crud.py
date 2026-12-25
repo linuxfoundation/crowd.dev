@@ -174,6 +174,7 @@ async def acquire_recurrent_repo() -> Repository | None:
         RepositoryState.PROCESSING,
         RepositoryState.PENDING_REONBOARD,
         RepositoryState.AUTH_REQUIRED,
+        RepositoryState.STUCK,
     )
     return await acquire_repository(
         recurrent_repo_sql_query,
@@ -313,10 +314,14 @@ async def mark_repo_as_processed(repo_id: str, repo_state: RepositoryState):
         SET "state" = $2,
         "lastProcessedAt" = NOW(),
         "updatedAt" = NOW(),
-        "priority" = $3
+        "priority" = $3,
+        "staleLockReleases" = CASE WHEN $4 THEN 0 ELSE "staleLockReleases" END
     WHERE "repositoryId" = $1
     """
-    result = await execute(sql_query, (repo_id, repo_state, RepositoryPriority.NORMAL))
+    is_completed = repo_state == RepositoryState.COMPLETED
+    result = await execute(
+        sql_query, (repo_id, repo_state, RepositoryPriority.NORMAL, is_completed)
+    )
     return str(result)
 
 
