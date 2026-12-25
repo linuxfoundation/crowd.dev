@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from typing import Any
 
 from loguru import logger
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
@@ -13,7 +14,9 @@ from crowdgit.settings import (
     FAILED_RETRY_INTERVAL_HOURS,
     MAX_CONCURRENT_ONBOARDINGS,
     MAX_INTEGRATION_RESULTS,
+    MAX_STALE_LOCK_RELEASES,
     REPOSITORY_UPDATE_INTERVAL_HOURS,
+    STALE_LOCK_TIMEOUT_HOURS,
 )
 
 from .connection import get_db_connection
@@ -266,6 +269,43 @@ async def acquire_repo_for_processing() -> Repository | None:
         repo_to_process = await acquire_recurrent_repo()
 
     return repo_to_process
+
+
+async def release_stale_repos() -> list[dict[str, Any]]:
+    """
+    Release repositories whose run never finished, whatever the cause, and return their url and
+    new state. A repository already released MAX_STALE_LOCK_RELEASES times becomes stuck instead.
+    A run that saved no final state but did unlock leaves state processing with lockedAt NULL.
+    A run that saved its final state but did not unlock is only unlocked.
+    """
+    sql_query = """
+    WITH stale AS (
+        SELECT "repositoryId"
+        FROM git."repositoryProcessing"
+        WHERE (state = 'processing' OR "lockedAt" IS NOT NULL)
+            AND COALESCE("lockedAt", "updatedAt") < NOW() - INTERVAL '1 hour' * $1
+        FOR UPDATE SKIP LOCKED
+    )
+    UPDATE git."repositoryProcessing" rp
+    SET state = CASE
+            WHEN rp.state <> 'processing' THEN rp.state
+            WHEN rp."staleLockReleases" >= $2 THEN 'stuck'
+            WHEN rp."lastProcessedCommit" IS NULL OR rp."lastProcessedAt" IS NULL THEN 'pending'
+            ELSE 'failed'
+        END,
+        "lockedAt" = NULL,
+        "staleLockReleases" = CASE
+            WHEN rp.state <> 'processing' THEN rp."staleLockReleases"
+            WHEN rp."staleLockReleases" >= $2 THEN 0
+            ELSE rp."staleLockReleases" + 1
+        END,
+        "updatedAt" = NOW()
+    FROM stale
+    JOIN public.repositories r ON r.id = stale."repositoryId"
+    WHERE rp."repositoryId" = stale."repositoryId"
+    RETURNING r.url, rp.state
+    """
+    return await query(sql_query, (STALE_LOCK_TIMEOUT_HOURS, MAX_STALE_LOCK_RELEASES))
 
 
 async def release_repo(repo_id: str):

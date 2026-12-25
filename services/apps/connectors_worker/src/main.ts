@@ -14,7 +14,6 @@ import { scheduleDispatcher } from './schedules/dispatcher'
 import { scheduleGithubLifecycleSweep } from './schedules/githubLifecycleSweep'
 import { scheduleOctolensDiscovery } from './schedules/octolensDiscovery'
 import { scheduleSessionizeEventMatching } from './schedules/sessionizeEventMatching'
-import { scheduleStaleGitLocksSweep } from './schedules/staleGitLocksSweep'
 import { scheduleWeeklyCompletenessValidation } from './schedules/weeklyCompletenessValidation'
 
 const config: Config = {
@@ -64,7 +63,6 @@ setImmediate(async () => {
   await scheduleOctolensDiscovery()
   await scheduleGithubLifecycleSweep()
   await scheduleSessionizeEventMatching()
-  await scheduleStaleGitLocksSweep()
 
   await svc.start()
 })

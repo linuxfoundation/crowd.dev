@@ -5,6 +5,7 @@ from crowdgit.database.crud import (
     get_recently_processed_repository_by_url,
     mark_repo_as_processed,
     release_repo,
+    release_stale_repos,
     update_repository_licenses,
 )
 from crowdgit.enums import RepositoryState
@@ -28,6 +29,7 @@ from crowdgit.services import (
     SoftwareValueService,
     VulnerabilityScannerService,
 )
+from crowdgit.services.slack import alert_stuck_repositories
 from crowdgit.services.utils import get_repo_name
 from crowdgit.settings import (
     WORKER_ERROR_BACKOFF_SEC,
@@ -95,6 +97,19 @@ class RepositoryWorker:
 
         logger.info("Worker services shutdown triggered")
 
+    async def _release_stale_repositories(self) -> None:
+        try:
+            released = await release_stale_repos()
+        except Exception as e:
+            logger.error(f"Failed to release stale repositories: {repr(e)}")
+            return
+        if not released:
+            return
+        logger.warning(f"Released stale repositories: {released}")
+        stuck_urls = [repo["url"] for repo in released if repo["state"] == RepositoryState.STUCK]
+        if stuck_urls:
+            await alert_stuck_repositories(stuck_urls)
+
     async def _process_repositories(self):
         """
         Process repositories by priority - check acquire_repo_for_processing()
@@ -102,6 +117,7 @@ class RepositoryWorker:
         TODO: introduce concurrent processing of multiple repos if needed
         """
         available_repo_to_process = None
+        await self._release_stale_repositories()
         try:
             available_repo_to_process = await acquire_repo_for_processing()
 

@@ -38,7 +38,6 @@ import {
   reportSessionizeEventMatchingFailure,
   runSessionizeEventMatching,
 } from './activities/sessionizeEventMatchingActivities'
-import { sweepStaleGitLocks } from './activities/staleGitLocksActivities'
 import { executeSync, recordSyncRunTimeout } from './activities/syncRunActivities'
 
 export {
@@ -72,7 +71,6 @@ export {
   runSessionizeEventMatching,
   softDeleteIntegrationRepositories,
   startRun,
-  sweepStaleGitLocks,
   touchHeartbeat,
   validateUnit,
 }
