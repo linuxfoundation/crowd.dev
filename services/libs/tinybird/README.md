@@ -134,7 +134,8 @@ of the requested `project` and optional `repos`. It reads `project_packages_ds`,
 `project_packages_copy.pipe` rebuilds daily (03:00 UTC) from the link chain `repositories` ->
 `repositories_to_repos_ds` -> `packageRepos` -> `ossPackages_enriched_ds`. Links need a confidence
 of at least 0.8; the threshold is set once, in `project_packages_copy.pipe`. Deleted and excluded
-repositories are left out; `enabled` and project scoping come from `segments_filtered` at query time.
+repositories are left out; `enabled` is checked at query time, and project scoping comes from
+`segments_filtered`.
 
 **Daily rows.** The building block selects one aggregate table for the purl set and returns one row
 per day (and per dimension, such as country), with `downloadsCount` and the bot and datacenter
@@ -153,6 +154,10 @@ themselves, so the daily rows and the card always agree.
   The request stays the same size whatever the project size.
 - The purl set is distinct, so each package counts once, even when several repositories or
   projects link to it.
+- Match repositories on their exact `url`, not on `segments_filtered.repositories`: its lowercase
+  variants exist for activity channels and would let a disabled repository in. Compare `repos`
+  with the URL key of `repositories_to_repos_copy.pipe` (lowercase for github.com and gitlab.com,
+  exact otherwise), because other hosts can be case-sensitive.
 - Filter nothing in the building block. Return the bot and datacenter counts and let the caller
   decide.
 - Use `startDate` and `endDate` (DateTime) and compare them with `toDate()` to the `date` column.
