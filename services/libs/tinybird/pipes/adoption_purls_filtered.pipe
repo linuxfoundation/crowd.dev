@@ -1,10 +1,8 @@
 DESCRIPTION >
-    - `adoption_purls_filtered.pipe` is the purl set of the Adoption tab: the distinct `ecosystem`, `purl` pairs published by the requested project and, optionally, some of its repositories.
-    - Every Adoption pipe reads Scarf downloads only through this set, as a semi-join: `WHERE (ecosystem, purl) IN (SELECT ecosystem, purl FROM adoption_purls_filtered)`. The purls are never written into the SQL text, and each package counts once even when several repositories or projects link to it.
-    - Reads `project_packages_ds`, sorted by `insightsProjectId, repoUrl`, so a project or repository filter reads only that project's rows.
-    - Project scoping comes from `segments_filtered`: only enabled projects count, and a `repos` value that is not a repository of the project returns an empty set.
-    - Repositories are matched on the exact `url` of the project's enabled, non-deleted repositories, not on `segments_filtered.repositories`: its lowercase variants exist for activity channels and would let in a disabled repository whose URL equals an enabled one's lowercase form.
-    - `repos` uses the URL key of `repositories_to_repos_copy.pipe` (lowercase for github.com and gitlab.com, exact otherwise), so repositories that differ only in case on another host stay apart.
+    - `adoption_purls_filtered.pipe` is the purl set of the Adoption tab: the distinct `ecosystem`, `purl` pairs of the requested project's packages and, optionally, of some of its repositories.
+    - Every Adoption pipe reads Scarf downloads only through this set, as a semi-join: `WHERE (ecosystem, purl) IN (SELECT ecosystem, purl FROM adoption_purls_filtered)`. The purls are never written into the SQL text, and each package counts once per project even when several repositories link to it.
+    - Packages come from `packageDownloads`, as in `packages.pipe` and `package_metrics.pipe`. It is sorted by `insightsProjectId` first, so only the project's rows are read. There is no date filter: many packages have no recent rows.
+    - Project scoping comes from `segments_filtered`. `repos` matches `packageDownloads.repo` exactly, as in `packages.pipe`.
     - Parameters:
     - `project`: Required string for project slug (e.g., 'grpc') - inherited from `segments_filtered`
     - `repos`: Optional array of repository URLs (e.g., ['https://github.com/grpc/grpc-java'])
@@ -12,32 +10,14 @@ DESCRIPTION >
 
 TAGS "Adoption", "Packages"
 
-NODE adoption_purls_filtered_repos
-DESCRIPTION >
-    Exact URLs of the project's enabled, non-deleted repositories, narrowed to `repos` when given.
-
-SQL >
-    %
-    SELECT url
-    FROM repositories FINAL
-    WHERE
-        insightsProjectId = (SELECT insightsProjectId FROM segments_filtered)
-        AND isNull (deletedAt)
-        AND enabled = true
-        {% if defined(repos) %}
-            AND has(
-                arrayMap(
-                    x -> if(lower(domain(x)) IN ('github.com', 'gitlab.com'), lower(x), x),
-                    {{ Array(repos, 'String', description="Repository URLs", required=False) }}
-                ),
-                if(lower(domain(url)) IN ('github.com', 'gitlab.com'), lower(url), url)
-            )
-        {% end %}
-
 NODE adoption_purls_filtered_result
 SQL >
+    %
     SELECT DISTINCT ecosystem, purl
-    FROM project_packages_ds
+    FROM packageDownloads
     WHERE
-        insightsProjectId = (SELECT insightsProjectId FROM segments_filtered)
-        AND repoUrl IN (SELECT url FROM adoption_purls_filtered_repos)
+        insightsProjectId = (SELECT insightsProjectId FROM segments_filtered) AND purl != ''
+        {% if defined(repos) %}
+            AND repo
+            IN {{ Array(repos, 'String', description="Filter by repository URLs", required=False) }}
+        {% end %}

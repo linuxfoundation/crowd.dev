@@ -130,12 +130,10 @@ versions, countries, companies). Every Adoption pipe is built the same way: one 
 aggregate table, daily rows.
 
 **Purl set.** `pipes/adoption_purls_filtered.pipe` returns the distinct `ecosystem`, `purl` pairs
-of the requested `project` and optional `repos`. It reads `project_packages_ds`, which
-`project_packages_copy.pipe` rebuilds daily (03:00 UTC) from the link chain `repositories` ->
-`repositories_to_repos_ds` -> `packageRepos` -> `ossPackages_enriched_ds`. Links need a confidence
-of at least 0.8; the threshold is set once, in `project_packages_copy.pipe`. Deleted and excluded
-repositories are left out; `enabled` is checked at query time, and project scoping comes from
-`segments_filtered`.
+of the requested `project` and optional `repos`. It reads the project's packages from
+`packageDownloads`, as `packages.pipe` and `package_metrics.pipe` do, over all dates (many
+packages have no recent rows). Project scoping comes from `segments_filtered`, and `repos` matches
+`packageDownloads.repo` exactly, as in `packages.pipe`.
 
 **Daily rows.** The building block selects one aggregate table for the purl set and returns one row
 per day (and per dimension, such as country), with `downloadsCount` and the bot and datacenter
@@ -148,21 +146,18 @@ themselves, so the daily rows and the card always agree.
 - Read the aggregate table only through a semi-join:
   `WHERE (ecosystem, purl) IN (SELECT ecosystem, purl FROM adoption_purls_filtered)`. The tables
   are sorted by `ecosystem, purl, ...`, so ClickHouse reads only the granules of those packages.
-  A plain `JOIN` reads the whole table: on 2026-12-27 in production, gRPC (101 purls) read about
-  1.1M rows of `package_downloads_daily_countries` with the semi-join and 28M with a `JOIN`.
+  A plain `JOIN` reads the whole table: on 2026-12-27 in production, gRPC (418 purls, 51 with
+  Scarf rows) read about 2.4M rows in total with the semi-join and 28.5M with a `JOIN`.
 - Never write purls into the SQL text, and never fetch purls in the backend to send them back.
   The request stays the same size whatever the project size.
-- The purl set is distinct, so each package counts once, even when several repositories or
-  projects link to it.
-- Match repositories on their exact `url`, not on `segments_filtered.repositories`: its lowercase
-  variants exist for activity channels and would let a disabled repository in. Compare `repos`
-  with the URL key of `repositories_to_repos_copy.pipe` (lowercase for github.com and gitlab.com,
-  exact otherwise), because other hosts can be case-sensitive.
+- The purl set is distinct, so each package counts once per project, even when several of its
+  repositories link to it. A package of two projects counts once in each.
 - Filter nothing in the building block. Return the bot and datacenter counts and let the caller
   decide.
 - Use `startDate` and `endDate` (DateTime) and compare them with `toDate()` to the `date` column.
 - Tinybird queries can only use `SELECT`, so a per-request temporary table is not possible. The
-  stored `project_packages_ds` plays that role.
+  purl set pipe plays that role: `packageDownloads` is sorted by `insightsProjectId` first, so the
+  set reads only the project's rows.
 
 **Building the next pipe** (for example versions):
 
