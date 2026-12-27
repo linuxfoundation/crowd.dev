@@ -1,0 +1,23 @@
+DESCRIPTION >
+    - `project_packages_ds` lists the packages each Insights project publishes, one row per project, repository and package. Filled daily by `project_packages_copy.pipe` (replace mode).
+    - It is the purl set for the Adoption tab: `adoption_purls_filtered.pipe` selects the distinct `ecosystem`, `purl` pairs of one project (and optional repositories) from it, and the Adoption pipes semi-join the Scarf `package_downloads_daily_*` tables on that set.
+    - Link chain: `repositories` -> `repositories_to_repos_ds` -> `packageRepos` -> `ossPackages_enriched_ds`. Only links with a confidence at or above the threshold in `project_packages_copy.pipe` are kept. Deleted and excluded repositories and deleted links are left out; `enabled` is applied at query time through `segments_filtered`.
+    - A package can appear on several rows (one per repository and project that links to it), so readers must take `DISTINCT ecosystem, purl`.
+    - `insightsProjectId` is `repositories.insightsProjectId`.
+    - `repoUrl` is `repositories.url` exactly as CDP stores it.
+    - `ecosystem` and `purl` are the package's values in `ossPackages_enriched_ds`, which use the same naming as the Scarf tables (for example `maven`, `npm`, `pypi`).
+    - `packageId` is `ossPackages_enriched_ds.id`.
+    - `confidence` is the highest `packageRepos.confidence` among the links between this repository and package.
+
+TAGS "OSS packages", "Adoption"
+
+SCHEMA >
+    `insightsProjectId` String,
+    `repoUrl` String,
+    `ecosystem` LowCardinality(String),
+    `purl` String,
+    `packageId` UInt64,
+    `confidence` Float64
+
+ENGINE MergeTree
+ENGINE_SORTING_KEY insightsProjectId, repoUrl, ecosystem, purl
