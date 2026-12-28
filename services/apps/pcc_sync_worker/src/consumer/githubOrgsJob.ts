@@ -18,8 +18,8 @@ import type { FetchGithubAccount, FetchGithubOrgRepos } from './githubOrgLookup'
 import {
   GITHUB_ORGS_PLATFORM,
   parseGithubOrgRow,
+  readGithubOrgConnectionLimits,
   readGithubOrgSyncMode,
-  readMaxGithubOrgsConnectedPerRun,
   summarizeGithubOrgs,
 } from './githubOrgs'
 import type { PccGithubOrg } from './githubOrgs'
@@ -85,14 +85,14 @@ async function logGithubOrgChecks(
   }
   log.info({ jobId, checked: checks.length, ...countByOutcome(checks) }, 'PCC GitHub orgs checked')
 
-  const maxOrgsPerRun = readMaxGithubOrgsConnectedPerRun()
+  const limits = readGithubOrgConnectionLimits()
   const repoLists = await listGithubOrgRepos(githubOrgsToList(checks), fetchGithubOrgRepos)
-  const connections = planGithubOrgConnections(checks, repoLists, maxOrgsPerRun)
+  const connections = planGithubOrgConnections(checks, repoLists, limits)
   for (const { repoUrls, ...connection } of connections) {
     log.info({ jobId, ...connection, repos: repoUrls.length }, 'PCC GitHub org connection planned')
   }
   log.info(
-    { jobId, maxOrgsPerRun, ...summarizeGithubOrgConnections(connections) },
+    { jobId, ...limits, ...summarizeGithubOrgConnections(connections) },
     'PCC GitHub org connections planned',
   )
 }

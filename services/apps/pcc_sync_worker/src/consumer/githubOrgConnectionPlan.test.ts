@@ -7,6 +7,7 @@ import {
   summarizeGithubOrgConnections,
 } from './githubOrgConnectionPlan'
 import type { GithubOrgRepoList } from './githubOrgLookup'
+import type { GithubOrgConnectionLimits } from './githubOrgs'
 
 function ready(githubOrg: string, cdpProjectSlug = githubOrg.toLowerCase()): GithubOrgCheck {
   return {
@@ -37,12 +38,21 @@ function repos(githubOrg: string, count: number): [string, GithubOrgRepoList] {
   return [githubOrg, { status: 'listed', repoUrls }]
 }
 
+function limits(maxOrgsPerRun = 10, maxReposPerRun = 200): GithubOrgConnectionLimits {
+  return { maxOrgsPerRun, maxReposPerRun }
+}
+
 function stepsOf(
   checks: GithubOrgCheck[],
   repoLists: [string, GithubOrgRepoList][],
   maxOrgsPerRun = 10,
+  maxReposPerRun = 200,
 ): Record<string, string> {
-  const connections = planGithubOrgConnections(checks, new Map(repoLists), maxOrgsPerRun)
+  const connections = planGithubOrgConnections(
+    checks,
+    new Map(repoLists),
+    limits(maxOrgsPerRun, maxReposPerRun),
+  )
   return Object.fromEntries(connections.map(({ githubOrg, step }) => [githubOrg, step]))
 }
 
@@ -59,7 +69,7 @@ describe('planGithubOrgConnections', () => {
     const connections = planGithubOrgConnections(
       [ready('SPDX'), held('finos')],
       new Map([repos('spdx', 2)]),
-      10,
+      limits(),
     )
 
     expect(connections).toEqual([
@@ -83,6 +93,27 @@ describe('planGithubOrgConnections', () => {
       small: 'connect-this-run',
       medium: 'connect-on-a-later-run',
       big: 'connect-on-a-later-run',
+    })
+  })
+
+  test('stops at the number of repositories allowed in a run', () => {
+    const checks = [ready('tiny'), ready('small'), ready('medium'), ready('big')]
+    const repoLists = [repos('tiny', 5), repos('small', 20), repos('medium', 30), repos('big', 60)]
+
+    expect(stepsOf(checks, repoLists, 10, 50)).toEqual({
+      tiny: 'connect-this-run',
+      small: 'connect-this-run',
+      medium: 'connect-on-a-later-run',
+      big: 'connect-on-a-later-run',
+    })
+  })
+
+  test('connects an org with more repositories than a run allows when it comes first', () => {
+    const checks = [ready('big'), ready('bigger')]
+
+    expect(stepsOf(checks, [repos('big', 60), repos('bigger', 80)], 10, 50)).toEqual({
+      big: 'connect-this-run',
+      bigger: 'connect-on-a-later-run',
     })
   })
 
@@ -149,7 +180,7 @@ describe('planGithubOrgConnections', () => {
   })
 
   test('plans nothing when no org is ready', () => {
-    expect(planGithubOrgConnections([held('finos')], new Map(), 10)).toEqual([])
+    expect(planGithubOrgConnections([held('finos')], new Map(), limits())).toEqual([])
   })
 })
 
@@ -163,7 +194,9 @@ describe('summarizeGithubOrgConnections', () => {
       repos('veltoracore', 0),
     ])
 
-    expect(summarizeGithubOrgConnections(planGithubOrgConnections(checks, repoLists, 2))).toEqual({
+    expect(
+      summarizeGithubOrgConnections(planGithubOrgConnections(checks, repoLists, limits(2))),
+    ).toEqual({
       ready: 4,
       reposThisRun: 5,
       'connect-this-run': 2,
