@@ -42,7 +42,7 @@ describe('lookUpGithubOrgs', () => {
     ])
   })
 
-  test.each<GithubPublicClientErrorKind>(['RATE_LIMIT', 'AUTH', 'CONFIG'])(
+  test.each<GithubPublicClientErrorKind>(['RATE_LIMIT', 'CONFIG'])(
     'stops asking GitHub after a %s error and leaves the other orgs for a later run',
     async (kind) => {
       const fetchAccount = vi
@@ -60,6 +60,51 @@ describe('lookUpGithubOrgs', () => {
       ])
     },
   )
+
+  test('goes on with the next org when the policy of one org refuses our token', async () => {
+    const refused = new GithubPublicClientError(
+      'AUTH',
+      '403 Forbidden looking up account linuxfoundation: the enterprise forbids access',
+    )
+    const fetchAccount = vi
+      .fn()
+      .mockResolvedValueOnce(organization(3))
+      .mockRejectedValueOnce(refused)
+      .mockResolvedValueOnce(organization(7))
+
+    const lookups = await lookUpGithubOrgs(['kernelci', 'linuxfoundation', 'lttng'], fetchAccount)
+
+    expect([...lookups.values()].map(({ status }) => status)).toEqual([
+      'found',
+      'unavailable',
+      'found',
+    ])
+  })
+
+  test('keeps asking GitHub when many orgs in a row refuse a token that works elsewhere', async () => {
+    const refused = new GithubPublicClientError('AUTH', '403 Forbidden: the enterprise forbids')
+    const fetchAccount = vi.fn(async (githubOrg: string) => {
+      if (githubOrg.startsWith('lf-')) throw refused
+      return organization(3)
+    })
+    const githubOrgs = ['kernelci', 'lf-a', 'lf-b', 'lf-c', 'lf-d', 'lf-e', 'lf-f', 'margo', 'spdx']
+
+    const lookups = await lookUpGithubOrgs(githubOrgs, fetchAccount)
+
+    expect(fetchAccount).toHaveBeenCalledTimes(githubOrgs.length)
+    expect(lookups.get('spdx')).toMatchObject({ status: 'found' })
+  })
+
+  test('stops asking GitHub when a rejected token fails five lookups in a row', async () => {
+    const fetchAccount = vi
+      .fn()
+      .mockRejectedValue(new GithubPublicClientError('AUTH', '401 Unauthorized'))
+    const githubOrgs = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+
+    await lookUpGithubOrgs(githubOrgs, fetchAccount)
+
+    expect(fetchAccount).toHaveBeenCalledTimes(5)
+  })
 
   test('stops asking GitHub when five lookups in a row fail', async () => {
     const fetchAccount = vi

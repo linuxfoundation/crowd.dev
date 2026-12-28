@@ -17,14 +17,14 @@ const MAX_FAILED_LOOKUPS_IN_A_ROW = 5
 export const fetchGithubAccount: FetchGithubAccount = async (login) =>
   fetchGithubAccountProfile(login, getGithubToken(), AbortSignal.timeout(LOOKUP_TIMEOUT_MS))
 
-const ERRORS_THAT_FAIL_EVERY_LOOKUP: GithubPublicClientErrorKind[] = [
-  'CONFIG',
-  'AUTH',
-  'RATE_LIMIT',
-]
+const ERRORS_THAT_FAIL_EVERY_LOOKUP: GithubPublicClientErrorKind[] = ['CONFIG', 'RATE_LIMIT']
 
 function failsEveryLookup(err: unknown): boolean {
   return err instanceof GithubPublicClientError && ERRORS_THAT_FAIL_EVERY_LOOKUP.includes(err.kind)
+}
+
+function isRefusal(err: unknown): boolean {
+  return err instanceof GithubPublicClientError && err.kind === 'AUTH'
 }
 
 export async function lookUpGithubOrgs(
@@ -33,6 +33,7 @@ export async function lookUpGithubOrgs(
 ): Promise<Map<string, GithubOrgLookup>> {
   const lookups = new Map<string, GithubOrgLookup>()
   let githubIsOut = false
+  let githubAnswered = false
   let failedLookupsInARow = 0
 
   for (const githubOrg of githubOrgs) {
@@ -42,6 +43,7 @@ export async function lookUpGithubOrgs(
     }
     try {
       const account = await fetchAccount(githubOrg)
+      githubAnswered = true
       failedLookupsInARow = 0
       lookups.set(
         githubOrg,
@@ -55,7 +57,9 @@ export async function lookUpGithubOrgs(
       )
     } catch (err) {
       lookups.set(githubOrg, { status: 'unavailable' })
-      failedLookupsInARow++
+      // Once the token has worked in this run, a refusal is the policy of that org, not a dead
+      // token: neighbouring orgs of one enterprise must not stop the lookups of the others.
+      if (!(githubAnswered && isRefusal(err))) failedLookupsInARow++
       if (failsEveryLookup(err) || failedLookupsInARow === MAX_FAILED_LOOKUPS_IN_A_ROW) {
         githubIsOut = true
         log.error({ githubOrg, err }, 'Stopped the GitHub org lookups: GitHub is not answering')
