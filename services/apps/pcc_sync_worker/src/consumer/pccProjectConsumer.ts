@@ -35,6 +35,7 @@ import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existin
 import type { CdpSubprojectIndex, ExistingProjectCandidate } from './existingProjects'
 import { findSegmentOfExport } from './exportedSegment'
 import type { SegmentRow } from './exportedSegment'
+import { fetchGithubAccount } from './githubOrgLookup'
 import { GITHUB_ORGS_PLATFORM } from './githubOrgs'
 import { processGithubOrgsJob } from './githubOrgsJob'
 import {
@@ -189,6 +190,7 @@ export class PccProjectConsumer {
         s3Service: this.s3Service,
         metadataStore: this.metadataStore,
         qx: pgpQx(this.db),
+        fetchGithubAccount,
         dryRun: this.dryRun,
       })
       return

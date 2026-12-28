@@ -2,8 +2,9 @@ import { describe, expect, test } from 'vitest'
 
 import { SegmentStatus } from '@crowd/types'
 
-import { checkGithubOrgs, countByOutcome } from './githubOrgChecks'
+import { checkGithubOrgs, countByOutcome, githubOrgsToLookUp } from './githubOrgChecks'
 import type { GithubOrgFacts, GithubOrgStop, GithubOrgTarget } from './githubOrgChecks'
+import type { GithubOrgLookup } from './githubOrgLookup'
 import type { PccGithubOrg } from './githubOrgs'
 
 const SPDX = 'a0941000002wBz9AAE'
@@ -57,25 +58,106 @@ function facts(overrides: Partial<GithubOrgFacts> = {}): GithubOrgFacts {
   }
 }
 
-function outcomeOf(row: PccGithubOrg, given: GithubOrgFacts = facts()): string {
-  return checkGithubOrgs([row], given)[0].outcome
+type GithubLookups = Map<string, GithubOrgLookup>
+
+function onGithub(lookup: GithubOrgLookup, githubOrg = 'spdx'): GithubLookups {
+  return new Map([[githubOrg, lookup]])
+}
+
+function organization(publicRepos = 12): GithubOrgLookup {
+  return { status: 'found', isOrganization: true, publicRepos }
+}
+
+const SPDX_ON_GITHUB = onGithub(organization())
+
+function outcomeOf(
+  row: PccGithubOrg,
+  given: GithubOrgFacts = facts(),
+  githubLookups: GithubLookups = SPDX_ON_GITHUB,
+): string {
+  return checkGithubOrgs([row], given, githubLookups)[0].outcome
 }
 
 describe('checkGithubOrgs', () => {
-  test('passes an org whose project is active, LF and without code in CDP', () => {
-    expect(checkGithubOrgs([org()], facts())).toEqual([
+  test('is ready to connect an org that passes every check', () => {
+    expect(checkGithubOrgs([org()], facts(), SPDX_ON_GITHUB)).toEqual([
       {
         githubOrg: 'spdx',
         pccProjectId: SPDX,
         pccProjectName: 'SPDX',
-        outcome: 'passes-data-checks',
+        outcome: 'ready-to-connect',
         cdpProjectSlug: 'spdx',
         reposOnCdpProject: 0,
         orgReposOnOtherCdpProjects: 0,
         orgReposRemovedFromCdp: 0,
+        orgPublicReposOnGithub: 12,
         reason: null,
       },
     ])
+  })
+
+  test('sends an org back to PCC when GitHub does not know it', () => {
+    expect(checkGithubOrgs([org()], facts(), onGithub({ status: 'not-found' }))[0]).toMatchObject({
+      outcome: 'fix-in-pcc-org-not-on-github',
+      orgPublicReposOnGithub: null,
+    })
+  })
+
+  test('sends an org back to PCC when the name belongs to a personal account', () => {
+    const personalAccount = onGithub({ status: 'found', isOrganization: false, publicRepos: 3 })
+
+    expect(outcomeOf(org(), facts(), personalAccount)).toBe('fix-in-pcc-org-is-a-user')
+  })
+
+  test('sends an org back to PCC before holding it for any other reason', () => {
+    const given = facts({ targets: [target({ repos: 5 })], stops: [stop()] })
+
+    expect(outcomeOf(org({ markedShared: true }), given, onGithub({ status: 'not-found' }))).toBe(
+      'fix-in-pcc-org-not-on-github',
+    )
+  })
+
+  test('matches the answer of GitHub whatever the case of the org name in PCC', () => {
+    expect(
+      outcomeOf(org({ githubOrg: ' SPDX ' }), facts(), onGithub({ status: 'not-found' })),
+    ).toBe('fix-in-pcc-org-not-on-github')
+  })
+
+  test.each([
+    [99, 'ready-to-connect'],
+    [100, 'hold-org-too-big'],
+    [268, 'hold-org-too-big'],
+  ])('with %i public repositories on GitHub the org gets %s', (publicRepos, outcome) => {
+    expect(outcomeOf(org(), facts(), onGithub(organization(publicRepos)))).toBe(outcome)
+  })
+
+  test('waits for an org that has no public repositories on GitHub', () => {
+    expect(outcomeOf(org(), facts(), onGithub(organization(0)))).toBe(
+      'wait-org-has-no-public-repos',
+    )
+  })
+
+  test.each([
+    ['GitHub did not answer', onGithub({ status: 'unavailable' })],
+    ['GitHub was not asked', new Map()],
+  ])('retries on a later run an org that passes the other checks when %s', (_, githubLookups) => {
+    expect(outcomeOf(org(), facts(), githubLookups)).toBe('retry-github-lookup')
+  })
+
+  test('holds an org for what CDP knows even when GitHub did not answer', () => {
+    expect(
+      outcomeOf(org({ markedShared: true }), facts(), onGithub({ status: 'unavailable' })),
+    ).toBe('hold-marked-shared')
+  })
+
+  test('holds an org with repositories elsewhere in CDP before looking at its size', () => {
+    const orgRepoPlacements = [
+      { owner: 'spdx', segmentId: OTHER_SEGMENT, repos: 4, removedRepos: 0 },
+    ]
+
+    expect(outcomeOf(org(), facts({ orgRepoPlacements }), onGithub(organization(268)))).toBe(
+      'hold-org-repos-on-other-cdp-projects',
+    )
   })
 
   test('skips an org whose PCC project is not found', () => {
@@ -105,7 +187,7 @@ describe('checkGithubOrgs', () => {
 
   test('looks at the sub-project when the PCC project id is on other levels too', () => {
     expect(outcomeOf(org(), facts({ pccProjectIdsOnOtherCdpLevels: [SPDX] }))).toBe(
-      'passes-data-checks',
+      'ready-to-connect',
     )
   })
 
@@ -133,7 +215,9 @@ describe('checkGithubOrgs', () => {
   test('reports an org as already in CDP when the project has repositories of that org', () => {
     const targets = [target({ repos: 12, githubOrgsWithRepos: ['spdx'] })]
 
-    expect(checkGithubOrgs([org({ githubOrg: 'SPDX' })], facts({ targets }))[0]).toMatchObject({
+    expect(
+      checkGithubOrgs([org({ githubOrg: 'SPDX' })], facts({ targets }), SPDX_ON_GITHUB)[0],
+    ).toMatchObject({
       outcome: 'already-in-cdp',
       reposOnCdpProject: 12,
     })
@@ -157,7 +241,11 @@ describe('checkGithubOrgs', () => {
     ]
 
     expect(
-      checkGithubOrgs([org({ githubOrg: 'SPDX' })], facts({ orgRepoPlacements }))[0],
+      checkGithubOrgs(
+        [org({ githubOrg: 'SPDX' })],
+        facts({ orgRepoPlacements }),
+        SPDX_ON_GITHUB,
+      )[0],
     ).toMatchObject({
       outcome: 'hold-org-repos-on-other-cdp-projects',
       orgReposOnOtherCdpProjects: 4,
@@ -171,11 +259,13 @@ describe('checkGithubOrgs', () => {
       { owner: 'spdx', segmentId: OTHER_SEGMENT, repos: 0, removedRepos: 1 },
     ]
 
-    expect(checkGithubOrgs([org()], facts({ orgRepoPlacements }))[0]).toMatchObject({
-      outcome: 'hold-org-repos-removed-from-cdp',
-      orgReposOnOtherCdpProjects: 0,
-      orgReposRemovedFromCdp: 3,
-    })
+    expect(checkGithubOrgs([org()], facts({ orgRepoPlacements }), SPDX_ON_GITHUB)[0]).toMatchObject(
+      {
+        outcome: 'hold-org-repos-removed-from-cdp',
+        orgReposOnOtherCdpProjects: 0,
+        orgReposRemovedFromCdp: 3,
+      },
+    )
   })
 
   test('ignores the repositories that other orgs have in CDP', () => {
@@ -183,7 +273,7 @@ describe('checkGithubOrgs', () => {
       { owner: 'spdx-archive', segmentId: OTHER_SEGMENT, repos: 4, removedRepos: 2 },
     ]
 
-    expect(outcomeOf(org(), facts({ orgRepoPlacements }))).toBe('passes-data-checks')
+    expect(outcomeOf(org(), facts({ orgRepoPlacements }))).toBe('ready-to-connect')
   })
 
   test('holds for the code of the project before looking at the org elsewhere in CDP', () => {
@@ -204,7 +294,7 @@ describe('checkGithubOrgs', () => {
       ],
     })
 
-    expect(checkGithubOrgs([org()], given)[0]).toMatchObject({
+    expect(checkGithubOrgs([org()], given, SPDX_ON_GITHUB)[0]).toMatchObject({
       outcome: 'already-in-cdp',
       orgReposOnOtherCdpProjects: 4,
       orgReposRemovedFromCdp: 1,
@@ -220,7 +310,9 @@ describe('checkGithubOrgs', () => {
       ],
     })
 
-    expect(checkGithubOrgs([org({ pccProjectStatus: 'Archived' })], given)[0]).toMatchObject({
+    expect(
+      checkGithubOrgs([org({ pccProjectStatus: 'Archived' })], given, SPDX_ON_GITHUB)[0],
+    ).toMatchObject({
       outcome: 'skip-pcc-project-not-active',
       orgReposOnOtherCdpProjects: 4,
     })
@@ -237,14 +329,13 @@ describe('checkGithubOrgs', () => {
     ]
     const targets = [target(), target({ pccProjectId: ZOPEN, slug: 'zopen' })]
 
-    expect(checkGithubOrgs(rows, facts({ targets })).map(({ outcome }) => outcome)).toEqual([
-      'hold-org-on-several-pcc-projects',
-      'hold-org-on-several-pcc-projects',
-    ])
+    expect(
+      checkGithubOrgs(rows, facts({ targets }), new Map()).map(({ outcome }) => outcome),
+    ).toEqual(['hold-org-on-several-pcc-projects', 'hold-org-on-several-pcc-projects'])
   })
 
   test('holds an org a person decided to hold, with the reason they gave', () => {
-    expect(checkGithubOrgs([org()], facts({ stops: [stop()] }))[0]).toMatchObject({
+    expect(checkGithubOrgs([org()], facts({ stops: [stop()] }), SPDX_ON_GITHUB)[0]).toMatchObject({
       outcome: 'hold-decision',
       reason: 'not project code: landscape org',
     })
@@ -253,7 +344,7 @@ describe('checkGithubOrgs', () => {
   test('sends an org back to PCC when a person recorded that PCC has it wrong', () => {
     const stops = [stop({ decision: 'fix-in-pcc', reason: 'renamed to spdx-new' })]
 
-    expect(checkGithubOrgs([org()], facts({ stops }))[0]).toMatchObject({
+    expect(checkGithubOrgs([org()], facts({ stops }), SPDX_ON_GITHUB)[0]).toMatchObject({
       outcome: 'fix-in-pcc',
       reason: 'renamed to spdx-new',
     })
@@ -265,7 +356,7 @@ describe('checkGithubOrgs', () => {
 
   test('ignores the decision taken for the same org on another PCC project', () => {
     expect(outcomeOf(org(), facts({ stops: [stop({ pccProjectId: ZOPEN })] }))).toBe(
-      'passes-data-checks',
+      'ready-to-connect',
     )
   })
 
@@ -296,6 +387,33 @@ describe('checkGithubOrgs', () => {
   })
 })
 
+describe('githubOrgsToLookUp', () => {
+  test('asks GitHub once about each org that CDP data does not settle', () => {
+    const rows = [
+      org({ githubOrg: 'SPDX' }),
+      org({ githubOrg: 'spdx', markedShared: true }),
+      org({ githubOrg: 'zopen-community', pccProjectId: ZOPEN, pccProjectName: 'Zopen' }),
+    ]
+    const targets = [target(), target({ pccProjectId: ZOPEN, slug: 'zopen', repos: 3 })]
+
+    expect(githubOrgsToLookUp(rows, facts({ targets }))).toEqual(['spdx', 'zopen-community'])
+  })
+
+  test('leaves out the orgs that are skipped, waiting or already in CDP', () => {
+    const rows = [
+      org({ githubOrg: 'archived', pccProjectStatus: 'Archived' }),
+      org({ githubOrg: 'not-in-cdp', pccProjectId: 'a09410000182dD3AAI' }),
+      org({ githubOrg: 'zopen-community', pccProjectId: ZOPEN, pccProjectName: 'Zopen' }),
+    ]
+    const targets = [
+      target(),
+      target({ pccProjectId: ZOPEN, repos: 9, githubOrgsWithRepos: ['zopen-community'] }),
+    ]
+
+    expect(githubOrgsToLookUp(rows, facts({ targets }))).toEqual([])
+  })
+})
+
 describe('countByOutcome', () => {
   test('counts the rows of each outcome and leaves out the outcomes nobody got', () => {
     const rows = [
@@ -304,8 +422,8 @@ describe('countByOutcome', () => {
       org({ githubOrg: 'spdx-spec', markedShared: true }),
     ]
 
-    expect(countByOutcome(checkGithubOrgs(rows, facts()))).toEqual({
-      'passes-data-checks': 1,
+    expect(countByOutcome(checkGithubOrgs(rows, facts(), SPDX_ON_GITHUB))).toEqual({
+      'ready-to-connect': 1,
       'hold-marked-shared': 2,
     })
   })
