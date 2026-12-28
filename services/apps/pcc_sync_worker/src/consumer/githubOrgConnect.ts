@@ -1,4 +1,4 @@
-import { lockProjectCatalogOnboardingTarget } from '@crowd/data-access-layer'
+import { lockProjectCatalogOnboardingTarget } from '@crowd/data-access-layer/src/project-catalog'
 import type { QueryExecutor } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 

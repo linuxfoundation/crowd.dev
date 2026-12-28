@@ -17,6 +17,7 @@ import {
 } from './githubOrgConnectionPlan'
 import { listGithubOrgRepos, lookUpGithubOrgs } from './githubOrgLookup'
 import type { FetchGithubAccount, FetchGithubOrgRepos } from './githubOrgLookup'
+import { planNewReposOfConnectedGithubOrgs } from './githubOrgNewRepos'
 import {
   GITHUB_ORGS_PLATFORM,
   parseGithubOrgRow,
@@ -103,8 +104,20 @@ async function syncGithubOrgs(
     'PCC GitHub org connections planned',
   )
 
+  const newRepos = await planNewReposOfConnectedGithubOrgs(
+    checks,
+    facts.stops,
+    limits.maxReposPerRun,
+    { qx, fetchGithubOrgRepos },
+  )
+  for (const { repoUrls, ...org } of newRepos) {
+    log.info({ jobId, ...org, repos: repoUrls.length }, 'PCC GitHub org new repositories planned')
+  }
+  const { ready: connectedBySync, ...newRepoSteps } = summarizeGithubOrgConnections(newRepos)
+  log.info({ jobId, connectedBySync, ...newRepoSteps }, 'PCC GitHub orgs new repositories planned')
+
   if (mode === 'on') {
-    await connectPlannedGithubOrgs(jobId, connections, { qx, connectRepos })
+    await connectPlannedGithubOrgs(jobId, [...connections, ...newRepos], { qx, connectRepos })
   }
 }
 

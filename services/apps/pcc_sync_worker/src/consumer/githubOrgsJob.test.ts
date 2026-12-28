@@ -72,6 +72,26 @@ function readySpdxExport() {
   ])
 }
 
+function spdxConnectedBySync() {
+  const project = {
+    segmentId: SPDX_SEGMENT,
+    slug: 'spdx',
+    pccProjectId: SPDX,
+    status: 'active',
+    isLF: true,
+    hasInsightsProject: true,
+  }
+  const inCdp = { segmentId: SPDX_SEGMENT, url: 'https://github.com/spdx/tools-java' }
+  return vi.fn(async (sql: string) => {
+    if (sql.includes("type = 'subproject'")) return [project]
+    if (sql.includes('"pccGithubOrgConnections"')) {
+      return [{ githubOrg: 'spdx', pccProjectId: SPDX, segmentId: SPDX_SEGMENT }]
+    }
+    if (sql.includes('FROM repositories r')) return [inCdp]
+    return []
+  })
+}
+
 function connected() {
   return vi.fn().mockResolvedValue({ outcome: 'onboarded', error: null })
 }
@@ -484,4 +504,30 @@ describe('processGithubOrgsJob', () => {
     expect(metadataStore.markCompleted).toHaveBeenCalled()
     expect(metadataStore.markFailed).not.toHaveBeenCalled()
   })
+
+  test.each([
+    ['on', [[{ segmentId: SPDX_SEGMENT, repoUrls: ['https://github.com/spdx/new-tool'] }]]],
+    ['dry-run', []],
+  ])(
+    'with the step on %s, handles the new repositories of an org the sync connected',
+    async (mode, calls) => {
+      vi.stubEnv('PCC_GITHUB_ORG_SYNC', mode)
+      const connectRepos = connected()
+
+      await processGithubOrgsJob(JOB, {
+        s3Service: readySpdxExport(),
+        metadataStore: jobStore(),
+        qx: database(spdxConnectedBySync()),
+        fetchGithubAccount: github(),
+        fetchGithubOrgRepos: githubRepos([
+          'https://github.com/spdx/tools-java',
+          'https://github.com/spdx/new-tool',
+        ]),
+        connectRepos,
+        dryRun: false,
+      })
+
+      expect(connectRepos.mock.calls).toEqual(calls)
+    },
+  )
 })
