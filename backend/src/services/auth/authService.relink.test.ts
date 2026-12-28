@@ -82,6 +82,7 @@ const signInWithNewIdentity = () =>
 
 describe('AuthService sign-in identity change', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     store.jwtTokenInvalidBefore = null
     store.calls = []
     vi.mocked(UserRepository.findById).mockResolvedValue({ id: USER.id })
@@ -118,5 +119,16 @@ describe('AuthService sign-in identity change', () => {
       id: USER.id,
       emailVerified: true,
     })
+  })
+
+  it('fails the sign-in when the user found after locking is not the locked one', async () => {
+    vi.mocked(UserRepository.findByEmail)
+      .mockImplementationOnce(async () => USER)
+      .mockImplementationOnce(async () => ({ ...USER, id: 'user-2' }))
+
+    await expect(signInWithNewIdentity()).rejects.toBeInstanceOf(Error401)
+
+    expect(UserRepository.update).not.toHaveBeenCalled()
+    expect(store.jwtTokenInvalidBefore).toBeNull()
   })
 })

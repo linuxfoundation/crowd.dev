@@ -153,8 +153,12 @@ class AuthService {
       const transactionOptions = { ...options, transaction }
       let user = await findSsoUser(providerId, email, options)
       if (user) {
-        await lockUserForUpdate(optionsQx(transactionOptions), user.id)
+        const lockedUserId = user.id
+        await lockUserForUpdate(optionsQx(transactionOptions), lockedUserId)
         user = await findSsoUser(providerId, email, transactionOptions)
+        if (user && user.id !== lockedUserId) {
+          throw new Error401()
+        }
       }
       if (user && !canLinkSsoIdentity(user, { provider, providerId, emailVerified })) {
         throw new Error401()
