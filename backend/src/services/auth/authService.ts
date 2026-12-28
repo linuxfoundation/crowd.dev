@@ -83,15 +83,18 @@ class AuthService {
         const { id } = decoded
         const jwtTokenIat = decoded.iat
 
-        UserRepository.findById(id, {
-          ...options,
-          bypassPermissionValidation: true,
-        })
-          .then((user) => {
+        Promise.all([
+          UserRepository.findById(id, {
+            ...options,
+            bypassPermissionValidation: true,
+          }),
+          UserRepository.findJwtTokenInvalidBefore(id, options),
+        ])
+          .then(([user, jwtTokenInvalidBefore]) => {
             const isTokenManuallyExpired =
               user &&
-              user.jwtTokenInvalidBefore &&
-              moment.unix(jwtTokenIat).isBefore(moment(user.jwtTokenInvalidBefore))
+              jwtTokenInvalidBefore &&
+              moment.unix(jwtTokenIat).isBefore(moment(jwtTokenInvalidBefore))
 
             if (isTokenManuallyExpired) {
               reject(new Error401())

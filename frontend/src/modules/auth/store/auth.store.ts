@@ -90,7 +90,11 @@ export const useAuthStore = defineStore('auth', () => {
     disconnectSocket();
     shutdownIntercom();
     user.value = null;
-    return AuthService.logout();
+    return AuthApiService.signOut()
+      .catch((error: unknown) => {
+        console.error('Sign-out request failed', error);
+      })
+      .then(() => AuthService.logout());
   }
 
   function authCallback(token: string | null): Promise<User | void> {

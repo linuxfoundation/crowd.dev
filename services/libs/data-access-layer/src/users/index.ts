@@ -33,3 +33,17 @@ export async function findUserById<T extends UserField>(
 ): Promise<QueryResult<T>> {
   return queryTableById(qx, 'users', Object.values(UserField), userId, fields)
 }
+
+export async function setUserJwtTokenInvalidBefore(
+  qx: QueryExecutor,
+  userId: string,
+  invalidBefore: Date,
+): Promise<void> {
+  await qx.result(
+    `UPDATE users SET "jwtTokenInvalidBefore" = $(invalidBefore) WHERE id = $(userId)`,
+    {
+      userId,
+      invalidBefore,
+    },
+  )
+}
