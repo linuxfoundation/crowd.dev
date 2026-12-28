@@ -23,11 +23,20 @@ function planned(
 }
 
 function database(result = vi.fn().mockResolvedValue(undefined)) {
-  return { result } as unknown as QueryExecutor & { result: typeof result }
+  const lock = vi.fn().mockResolvedValue(undefined)
+  const tx = vi.fn(async (run: (tx: unknown) => Promise<unknown>) => run({ result: lock }))
+  return { result, tx, lock } as unknown as QueryExecutor & {
+    result: typeof result
+    lock: typeof lock
+  }
 }
 
 function recordedOrgs(qx: ReturnType<typeof database>): string[] {
   return qx.result.mock.calls.map(([, params]) => (params as { githubOrg: string }).githubOrg)
+}
+
+function lockedTargets(qx: ReturnType<typeof database>): string[] {
+  return qx.lock.mock.calls.map(([, params]) => (params as { target: string }).target)
 }
 
 function connected() {
@@ -65,6 +74,7 @@ describe('connectPlannedGithubOrgs', () => {
       ],
     ])
     expect(recordedOrgs(qx)).toEqual(['uptane', 'uptane-labs', 'spdx'])
+    expect(lockedTargets(qx)).toEqual(['pcc-s1', 'pcc-s2'])
     expect(summary).toEqual({
       projectsConnected: 2,
       projectsFailed: 0,
@@ -125,6 +135,36 @@ describe('connectPlannedGithubOrgs', () => {
 
     expect(recordedOrgs(qx)).toEqual(['spdx'])
     expect(summary).toMatchObject({ projectsConnected: 1, projectsFailed: 1 })
+  })
+
+  test('sends a repository once when the export lists its org twice for one project', async () => {
+    const connectRepos = connected()
+
+    await connectPlannedGithubOrgs(JOB_ID, [planned('spdx', 's1'), planned('spdx', 's1')], {
+      qx: database(),
+      connectRepos,
+    })
+
+    expect(connectRepos.mock.calls).toEqual([
+      [
+        {
+          segmentId: 's1',
+          repoUrls: ['https://github.com/spdx/one', 'https://github.com/spdx/two'],
+        },
+      ],
+    ])
+  })
+
+  test('takes the lock of the onboarding bot before it calls the backend', async () => {
+    const qx = database()
+    const connectRepos = vi.fn(async () => {
+      expect(lockedTargets(qx)).toEqual(['pcc-s1'])
+      return { outcome: 'onboarded' as const, error: null }
+    })
+
+    await connectPlannedGithubOrgs(JOB_ID, [planned('uptane', 's1')], { qx, connectRepos })
+
+    expect(connectRepos).toHaveBeenCalledTimes(1)
   })
 
   test('counts a connected org whose record could not be written and goes on', async () => {

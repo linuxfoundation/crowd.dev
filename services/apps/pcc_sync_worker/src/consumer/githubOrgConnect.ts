@@ -1,3 +1,4 @@
+import { lockProjectCatalogOnboardingTarget } from '@crowd/data-access-layer'
 import type { QueryExecutor } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 
@@ -43,13 +44,19 @@ function orgsOfThisRunByCdpProject(
   return projects
 }
 
+// The backend replaces the repository list of the integration on every connect: the lock is the
+// one the onboarding bot takes on the PCC project, so the two never write the same project at once.
 async function connectReposOfCdpProject(
+  pccProjectId: string,
   segmentId: string,
   repoUrls: string[],
-  connectRepos: ConnectRepos,
+  { qx, connectRepos }: GithubOrgConnectDeps,
 ): Promise<string | null> {
   try {
-    const { outcome, error } = await connectRepos({ segmentId, repoUrls })
+    const { outcome, error } = await qx.tx(async (tx) => {
+      await lockProjectCatalogOnboardingTarget(tx, pccProjectId)
+      return connectRepos({ segmentId, repoUrls })
+    })
     return outcome === 'onboarded' ? null : (error ?? 'unknown error')
   } catch (err) {
     return (err as Error).message
@@ -70,7 +77,7 @@ export async function connectPlannedGithubOrgs(
   }
 
   for (const [cdpSegmentId, orgs] of orgsOfThisRunByCdpProject(connections)) {
-    const repoUrls = orgs.flatMap((org) => org.repoUrls)
+    const repoUrls = [...new Set(orgs.flatMap((org) => org.repoUrls))]
     const project = {
       jobId,
       cdpSegmentId,
@@ -79,7 +86,10 @@ export async function connectPlannedGithubOrgs(
       repos: repoUrls.length,
     }
 
-    const error = await connectReposOfCdpProject(cdpSegmentId, repoUrls, connectRepos)
+    const error = await connectReposOfCdpProject(orgs[0].pccProjectId, cdpSegmentId, repoUrls, {
+      qx,
+      connectRepos,
+    })
     if (error !== null) {
       summary.projectsFailed++
       log.error({ ...project, error }, 'PCC GitHub orgs not connected')

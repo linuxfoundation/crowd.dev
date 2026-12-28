@@ -43,7 +43,10 @@ function jobStore() {
 function database(select = vi.fn().mockResolvedValue([]), exportFiles = 1) {
   const selectOne = vi.fn().mockResolvedValue({ files: exportFiles, lastFiles: 1 })
   const result = vi.fn().mockResolvedValue(undefined)
-  return { select, selectOne, result } as unknown as QueryExecutor & {
+  const tx = vi.fn(async (run: (tx: unknown) => Promise<unknown>) =>
+    run({ result: vi.fn().mockResolvedValue(undefined) }),
+  )
+  return { select, selectOne, result, tx } as unknown as QueryExecutor & {
     select: typeof select
     result: typeof result
   }
