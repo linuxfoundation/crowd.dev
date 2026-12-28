@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
-import { parseGithubOrgRow, readGithubOrgSyncMode, summarizeGithubOrgs } from './githubOrgs'
+import {
+  parseGithubOrgRow,
+  readGithubOrgSyncMode,
+  readMaxGithubOrgsConnectedPerRun,
+  summarizeGithubOrgs,
+} from './githubOrgs'
 import type { PccGithubOrg } from './githubOrgs'
 
 const SPDX = 'a0941000002wBz9AAE'
@@ -35,6 +40,20 @@ describe('readGithubOrgSyncMode', () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
 
     expect(readGithubOrgSyncMode()).toBe('dry-run')
+  })
+})
+
+describe('readMaxGithubOrgsConnectedPerRun', () => {
+  test('connects ten orgs a run unless told otherwise', () => {
+    expect(readMaxGithubOrgsConnectedPerRun({})).toBe(10)
+  })
+
+  test('reads the number of orgs a run from the environment', () => {
+    expect(readMaxGithubOrgsConnectedPerRun({ PCC_GITHUB_ORG_SYNC_MAX_PER_RUN: '3' })).toBe(3)
+  })
+
+  test.each(['0', '-2', '2.5', 'many', ''])('falls back to ten orgs a run for %j', (value) => {
+    expect(readMaxGithubOrgsConnectedPerRun({ PCC_GITHUB_ORG_SYNC_MAX_PER_RUN: value })).toBe(10)
   })
 })
 

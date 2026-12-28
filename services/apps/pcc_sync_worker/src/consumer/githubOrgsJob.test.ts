@@ -49,6 +49,10 @@ function github(account: unknown = { login: 'spdx', isOrganization: true, public
   return vi.fn().mockResolvedValue(account)
 }
 
+function githubRepos(repoUrls: string[] = ['https://github.com/spdx/tools-java']) {
+  return vi.fn().mockResolvedValue({ repoUrls, exceededLimit: false })
+}
+
 afterEach(() => {
   vi.unstubAllEnvs()
 })
@@ -67,6 +71,7 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx: database(),
       fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
       dryRun: false,
     })
 
@@ -86,6 +91,7 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx: database(),
       fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
       dryRun: true,
     })
 
@@ -101,6 +107,7 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx: database(),
       fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
       dryRun: false,
     })
 
@@ -120,6 +127,7 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx: database(),
       fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
       dryRun: true,
     })
 
@@ -131,6 +139,7 @@ describe('processGithubOrgsJob', () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
     const metadataStore = jobStore()
     const fetchGithubAccount = github()
+    const fetchGithubOrgRepos = githubRepos()
     const qx = database()
     const s3Service = exportOf([{ GITHUB_ORG: 'spdx', PROJECT_ID: SPDX, PROJECT_NAME: 'SPDX' }])
 
@@ -139,6 +148,7 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx,
       fetchGithubAccount,
+      fetchGithubOrgRepos,
       dryRun: false,
     })
 
@@ -153,6 +163,7 @@ describe('processGithubOrgsJob', () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
     const metadataStore = jobStore()
     const fetchGithubAccount = github()
+    const fetchGithubOrgRepos = githubRepos()
     const spdxProject = {
       segmentId: '6f5c3c0e-5f0b-4d53-9f0e-2f0c1c1f7a01',
       slug: 'spdx',
@@ -172,17 +183,47 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx: database(select),
       fetchGithubAccount,
+      fetchGithubOrgRepos,
       dryRun: false,
     })
 
     expect(fetchGithubAccount.mock.calls).toEqual([['spdx']])
+    expect(fetchGithubOrgRepos.mock.calls).toEqual([['spdx']])
     expect(metadataStore.markCompleted).toHaveBeenCalled()
+  })
+
+  test('completes the job when GitHub does not list the repositories of a ready org', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
+    const metadataStore = jobStore()
+    const fetchGithubOrgRepos = vi.fn().mockRejectedValue(new Error('socket hang up'))
+    const select = vi.fn(async (sql: string) =>
+      sql.includes("type = 'subproject'")
+        ? [{ segmentId: 's1', slug: 'spdx', pccProjectId: SPDX, status: 'active', isLF: true }]
+        : [],
+    )
+    const s3Service = exportOf([
+      { GITHUB_ORG: 'spdx', PROJECT_ID: SPDX, PROJECT_NAME: 'SPDX', PROJECT_STATUS: 'Active' },
+    ])
+
+    await processGithubOrgsJob(JOB, {
+      s3Service,
+      metadataStore,
+      qx: database(select),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos,
+      dryRun: false,
+    })
+
+    expect(fetchGithubOrgRepos).toHaveBeenCalled()
+    expect(metadataStore.markCompleted).toHaveBeenCalled()
+    expect(metadataStore.markFailed).not.toHaveBeenCalled()
   })
 
   test('does not ask GitHub about an org that CDP data already settles', async () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
     const metadataStore = jobStore()
     const fetchGithubAccount = github()
+    const fetchGithubOrgRepos = githubRepos()
     const s3Service = exportOf([
       { GITHUB_ORG: 'spdx', PROJECT_ID: SPDX, PROJECT_NAME: 'SPDX', PROJECT_STATUS: 'Active' },
     ])
@@ -192,16 +233,19 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx: database(),
       fetchGithubAccount,
+      fetchGithubOrgRepos,
       dryRun: false,
     })
 
     expect(fetchGithubAccount).not.toHaveBeenCalled()
+    expect(fetchGithubOrgRepos).not.toHaveBeenCalled()
   })
 
   test('completes the job when GitHub does not answer', async () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
     const metadataStore = jobStore()
     const fetchGithubAccount = vi.fn().mockRejectedValue(new Error('socket hang up'))
+    const fetchGithubOrgRepos = githubRepos()
     const select = vi.fn(async (sql: string) =>
       sql.includes("type = 'subproject'")
         ? [{ segmentId: 's1', slug: 'spdx', pccProjectId: SPDX, status: 'active', isLF: true }]
@@ -216,6 +260,7 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx: database(select),
       fetchGithubAccount,
+      fetchGithubOrgRepos,
       dryRun: false,
     })
 
@@ -228,6 +273,7 @@ describe('processGithubOrgsJob', () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'off')
     const metadataStore = jobStore()
     const fetchGithubAccount = github()
+    const fetchGithubOrgRepos = githubRepos()
     const qx = database()
     const s3Service = exportOf([{ GITHUB_ORG: 'spdx', PROJECT_ID: SPDX }])
 
@@ -236,6 +282,7 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx,
       fetchGithubAccount,
+      fetchGithubOrgRepos,
       dryRun: false,
     })
 
@@ -247,6 +294,7 @@ describe('processGithubOrgsJob', () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
     const metadataStore = jobStore()
     const fetchGithubAccount = github()
+    const fetchGithubOrgRepos = githubRepos()
     const qx = database(undefined, 2)
     const s3Service = exportOf([{ GITHUB_ORG: 'spdx', PROJECT_ID: SPDX }])
 
@@ -255,6 +303,7 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx,
       fetchGithubAccount,
+      fetchGithubOrgRepos,
       dryRun: false,
     })
 
@@ -266,6 +315,7 @@ describe('processGithubOrgsJob', () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
     const metadataStore = jobStore()
     const fetchGithubAccount = github()
+    const fetchGithubOrgRepos = githubRepos()
     const qx = database(vi.fn().mockRejectedValue(new Error('connection lost')))
     const s3Service = exportOf([{ GITHUB_ORG: 'spdx', PROJECT_ID: SPDX }])
 
@@ -274,6 +324,7 @@ describe('processGithubOrgsJob', () => {
       metadataStore,
       qx,
       fetchGithubAccount,
+      fetchGithubOrgRepos,
       dryRun: false,
     })
 

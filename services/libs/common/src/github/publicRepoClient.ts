@@ -236,6 +236,7 @@ export async function fetchPublicOrgRepos(
   token: string,
   limit: number,
   pageTimeoutMs?: number,
+  { includeArchived = false }: { includeArchived?: boolean } = {},
 ): Promise<IPublicOrgRepos> {
   const repoUrls: string[] = []
   for (let page = 1; ; page++) {
@@ -250,7 +251,7 @@ export async function fetchPublicOrgRepos(
       throw new GithubPublicClientError('NOT_FOUND', `GitHub organization not found: ${owner}`)
     }
     for (const item of items) {
-      if (item.archived || item.fork) {
+      if (item.fork || (item.archived && !includeArchived)) {
         continue
       }
       const repoUrl = canonicalizeGithubRepoUrl(`https://github.com/${owner}/${item.name}`)

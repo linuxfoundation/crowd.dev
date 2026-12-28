@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { GithubPublicClientError } from '@crowd/common'
 import type { GithubPublicClientErrorKind } from '@crowd/common'
 
-import { lookUpGithubOrgs } from './githubOrgLookup'
+import { listGithubOrgRepos, lookUpGithubOrgs } from './githubOrgLookup'
 
 function organization(publicRepos: number) {
   return { login: 'any', isOrganization: true, publicRepos }
@@ -95,6 +95,19 @@ describe('lookUpGithubOrgs', () => {
     expect(lookups.get('spdx')).toMatchObject({ status: 'found' })
   })
 
+  test('keeps asking GitHub when many orgs in a row refuse access for their own policy', async () => {
+    const refused = new GithubPublicClientError('ACCESS_DENIED', '403 Forbidden: SAML enforcement')
+    const fetchAccount = vi.fn(async (githubOrg: string) => {
+      if (githubOrg.startsWith('lf-')) throw refused
+      return organization(3)
+    })
+    const githubOrgs = ['kernelci', 'lf-a', 'lf-b', 'lf-c', 'lf-d', 'lf-e', 'lf-f', 'margo']
+
+    await lookUpGithubOrgs(githubOrgs, fetchAccount)
+
+    expect(fetchAccount).toHaveBeenCalledTimes(githubOrgs.length)
+  })
+
   test('stops asking GitHub when a rejected token fails five lookups in a row', async () => {
     const fetchAccount = vi
       .fn()
@@ -136,5 +149,32 @@ describe('lookUpGithubOrgs', () => {
 
     expect((await lookUpGithubOrgs([], fetchAccount)).size).toBe(0)
     expect(fetchAccount).not.toHaveBeenCalled()
+  })
+})
+
+describe('listGithubOrgRepos', () => {
+  test('lists the repositories GitHub gives for each org', async () => {
+    const fetchOrgRepos = vi
+      .fn()
+      .mockResolvedValueOnce({ repoUrls: ['https://github.com/spdx/tools'], exceededLimit: false })
+      .mockResolvedValueOnce({ repoUrls: [], exceededLimit: false })
+
+    const lists = await listGithubOrgRepos(['spdx', 'veltoracore'], fetchOrgRepos)
+
+    expect([...lists]).toEqual([
+      ['spdx', { status: 'listed', repoUrls: ['https://github.com/spdx/tools'] }],
+      ['veltoracore', { status: 'listed', repoUrls: [] }],
+    ])
+  })
+
+  test('leaves for a later run an org that grew past the limit or that GitHub does not list', async () => {
+    const fetchOrgRepos = vi
+      .fn()
+      .mockResolvedValueOnce({ repoUrls: ['https://github.com/spdx/tools'], exceededLimit: true })
+      .mockRejectedValueOnce(new GithubPublicClientError('NOT_FOUND', 'organization not found'))
+
+    const lists = await listGithubOrgRepos(['spdx', 'gone'], fetchOrgRepos)
+
+    expect([...lists.values()]).toEqual([{ status: 'unavailable' }, { status: 'unavailable' }])
   })
 })
