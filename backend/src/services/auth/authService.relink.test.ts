@@ -19,12 +19,16 @@ vi.mock('../../database/repositories/sequelizeRepository', () => ({
 vi.mock('../../database/repositories/tenantUserRepository', () => ({
   default: { replaceRoles: vi.fn() },
 }))
+vi.mock('@crowd/data-access-layer/src/users', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@crowd/data-access-layer/src/users')>()),
+  findUserById: async () => ({ jwtTokenInvalidBefore: store.jwtTokenInvalidBefore }),
+}))
+vi.mock('../../database/sequelizeQueryExecutor', () => ({ optionsQx: vi.fn() }))
 vi.mock('../../database/repositories/userRepository', () => ({
   default: {
     findByProviderId: vi.fn().mockResolvedValue(null),
     findByEmail: vi.fn(),
     findById: vi.fn(),
-    findJwtTokenInvalidBefore: vi.fn(async () => store.jwtTokenInvalidBefore),
     update: vi.fn(async (_id, data) => {
       if (data.jwtTokenInvalidBefore) {
         store.jwtTokenInvalidBefore = data.jwtTokenInvalidBefore
