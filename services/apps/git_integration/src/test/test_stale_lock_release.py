@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -27,45 +28,72 @@ def worker():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("released", "alerted"),
-    [
-        ([{"url": STUCK_URL, "state": "stuck"}, {"url": "other", "state": "failed"}], [STUCK_URL]),
-        ([{"url": "other", "state": "pending"}], None),
-        (RuntimeError("database down"), None),
-    ],
+    "released",
+    [[{"url": "other", "state": "failed"}], [], RuntimeError("database down")],
 )
-async def test_worker_releases_then_always_looks_for_a_repository(
-    worker, monkeypatch, released, alerted
+async def test_worker_releases_alerts_then_always_looks_for_a_repository(
+    worker, monkeypatch, released
 ):
-    release = AsyncMock(side_effect=[released])
     acquire = AsyncMock(return_value=None)
     alert = AsyncMock()
-    monkeypatch.setattr(repository_worker, "release_stale_repos", release)
+    monkeypatch.setattr(
+        repository_worker, "release_stale_repos", AsyncMock(side_effect=[released])
+    )
     monkeypatch.setattr(repository_worker, "acquire_repo_for_processing", acquire)
     monkeypatch.setattr(repository_worker, "alert_stuck_repositories", alert)
 
     await worker._process_repositories()
 
     acquire.assert_awaited_once()
-    if alerted:
-        alert.assert_awaited_once_with(alerted)
-    else:
-        alert.assert_not_awaited()
+    assert alert.await_count == (0 if isinstance(released, Exception) else 1)
+
+
+def claims(monkeypatch, *batches):
+    committed = []
+    pending = list(batches)
+
+    @asynccontextmanager
+    async def claim(limit):
+        urls = pending.pop(0) if pending else []
+        yield urls
+        committed.append(urls)
+
+    monkeypatch.setattr(slack, "claim_unalerted_stuck_repos", claim)
+    monkeypatch.setattr(slack, "_next_attempt_at", 0.0)
+    return committed
 
 
 @pytest.mark.asyncio
 async def test_alert_names_the_repository_and_never_raises_or_logs_the_webhook(monkeypatch):
+    committed = claims(monkeypatch, [STUCK_URL])
     post = MagicMock(side_effect=ConnectionError(WEBHOOK_URL))
     log = MagicMock()
     monkeypatch.setattr(slack, "CDP_INTEGRATIONS_ALERTS_SLACK_WEBHOOK_URL", WEBHOOK_URL)
     monkeypatch.setattr(slack.requests, "post", post)
     monkeypatch.setattr(slack, "logger", log)
 
-    await slack.alert_stuck_repositories([STUCK_URL])
+    await slack.alert_stuck_repositories()
 
     text = post.call_args.kwargs["json"]["text"]
     assert STUCK_URL in text
     assert "url = '&lt;url&gt;'" in text
+    assert committed == []
+    assert WEBHOOK_URL not in log.error.call_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_alert_without_a_webhook_logs_which_setting_is_missing_and_retries_later(
+    monkeypatch,
+):
+    committed = claims(monkeypatch, [STUCK_URL], [STUCK_URL])
+    log = MagicMock()
+    monkeypatch.setattr(slack, "CDP_INTEGRATIONS_ALERTS_SLACK_WEBHOOK_URL", None)
+    monkeypatch.setattr(slack, "logger", log)
+
+    await slack.alert_stuck_repositories()
+    await slack.alert_stuck_repositories()
+
     message = log.error.call_args.args[0]
     assert STUCK_URL in message
-    assert WEBHOOK_URL not in message
+    assert "CDP_INTEGRATIONS_ALERTS_SLACK_WEBHOOK_URL is not set" in message
+    assert (log.error.call_count, committed) == (1, [])

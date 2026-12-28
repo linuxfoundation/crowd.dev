@@ -103,12 +103,9 @@ class RepositoryWorker:
         except Exception as e:
             logger.error(f"Failed to release stale repositories: {repr(e)}")
             return
-        if not released:
-            return
-        logger.warning(f"Released stale repositories: {released}")
-        stuck_urls = [repo["url"] for repo in released if repo["state"] == RepositoryState.STUCK]
-        if stuck_urls:
-            await alert_stuck_repositories(stuck_urls)
+        if released:
+            logger.warning(f"Released stale repositories: {released}")
+        await alert_stuck_repositories()
 
     async def _process_repositories(self):
         """
@@ -133,7 +130,9 @@ class RepositoryWorker:
         finally:
             if available_repo_to_process:
                 logger.info(f"releasing repo: {available_repo_to_process.url}")
-                await release_repo(available_repo_to_process.id)
+                await release_repo(
+                    available_repo_to_process.id, available_repo_to_process.locked_at
+                )
                 logger.info(f"Repo {available_repo_to_process.url} released!")
 
     def _bind_repository_context(self, repository: Repository, repo_name: str) -> None:
@@ -259,6 +258,12 @@ class RepositoryWorker:
             self._reset_all_contexts()
 
             logger.info(f"Updating ${repository.url} state to ${processing_state}")
-            await mark_repo_as_processed(repository.id, processing_state)
+            if not await mark_repo_as_processed(
+                repository.id, repository.locked_at, processing_state
+            ):
+                logger.warning(
+                    f"Final state {processing_state} of {repository.url} not saved: "
+                    "its stale lock was released and taken by another run"
+                )
 
         logger.info("Completed processing repository: {}", repository.url)

@@ -1,3 +1,5 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -6,7 +8,7 @@ from loguru import logger
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
 
 from crowdgit.enums import RepositoryPriority, RepositoryState
-from crowdgit.errors import RepoLockingError
+from crowdgit.errors import RepoLockingError, RepoLockLostError
 from crowdgit.models.affiliation_info import RepoAffiliationRegistry
 from crowdgit.models.repository import Repository
 from crowdgit.models.service_execution import ServiceExecution
@@ -19,7 +21,7 @@ from crowdgit.settings import (
     STALE_LOCK_TIMEOUT_HOURS,
 )
 
-from .connection import get_db_connection
+from .connection import get_db_connection, get_pool
 from .registry import execute, executemany, fetchrow, fetchval, query
 
 # Common SELECT columns joining public.repositories + git.repositoryProcessing with aliases for backwards compatibility
@@ -277,6 +279,8 @@ async def release_stale_repos() -> list[dict[str, Any]]:
     new state. A repository already released MAX_STALE_LOCK_RELEASES times becomes stuck instead.
     A run that saved no final state but did unlock leaves state processing with lockedAt NULL.
     A run that saved its final state but did not unlock is only unlocked.
+    A re-onboarding run (saved lastProcessedAt, no lastProcessedCommit) goes back to
+    pending_reonboard so it keeps waiting for the weekend.
     """
     sql_query = """
     WITH stale AS (
@@ -289,8 +293,9 @@ async def release_stale_repos() -> list[dict[str, Any]]:
     UPDATE git."repositoryProcessing" rp
     SET state = CASE
             WHEN rp.state <> 'processing' THEN rp.state
-            WHEN rp."staleLockReleases" >= $2 THEN 'stuck'
-            WHEN rp."lastProcessedCommit" IS NULL OR rp."lastProcessedAt" IS NULL THEN 'pending'
+            WHEN rp."staleLockReleases" >= $2 AND r."deletedAt" IS NULL THEN 'stuck'
+            WHEN rp."lastProcessedAt" IS NULL THEN 'pending'
+            WHEN rp."lastProcessedCommit" IS NULL THEN 'pending_reonboard'
             ELSE 'failed'
         END,
         "lockedAt" = NULL,
@@ -299,6 +304,7 @@ async def release_stale_repos() -> list[dict[str, Any]]:
             WHEN rp."staleLockReleases" >= $2 THEN 0
             ELSE rp."staleLockReleases" + 1
         END,
+        "stuckAlertedAt" = NULL,
         "updatedAt" = NOW()
     FROM stale
     JOIN public.repositories r ON r.id = stale."repositoryId"
@@ -308,21 +314,56 @@ async def release_stale_repos() -> list[dict[str, Any]]:
     return await query(sql_query, (STALE_LOCK_TIMEOUT_HOURS, MAX_STALE_LOCK_RELEASES))
 
 
-async def release_repo(repo_id: str):
+@asynccontextmanager
+async def claim_unalerted_stuck_repos(limit: int) -> AsyncIterator[list[str]]:
     """
-    Release repository lock (lockedAt) after processing
+    Yield the urls of stuck repositories nobody was told about yet, holding their rows. They are
+    marked alerted only if the block exits without an exception, so a failed alert is retried.
+    """
+    sql_query = """
+    WITH unalerted AS (
+        SELECT rp."repositoryId"
+        FROM git."repositoryProcessing" rp
+        JOIN public.repositories r ON r.id = rp."repositoryId"
+        WHERE rp.state = 'stuck'
+            AND rp."stuckAlertedAt" IS NULL
+            AND r."deletedAt" IS NULL
+        ORDER BY rp."updatedAt"
+        LIMIT $1
+        FOR UPDATE OF rp SKIP LOCKED
+    )
+    UPDATE git."repositoryProcessing" rp
+    SET "stuckAlertedAt" = NOW()
+    FROM unalerted
+    JOIN public.repositories r ON r.id = unalerted."repositoryId"
+    WHERE rp."repositoryId" = unalerted."repositoryId"
+    RETURNING r.url
+    """
+    pool = await get_pool()
+    # not get_db_connection: it logs the exception, and a failed Slack post carries the webhook
+    async with pool.acquire() as conn, conn.transaction():
+        rows = await conn.fetch(sql_query, limit)
+        yield [row["url"] for row in rows]
+
+
+async def release_repo(repo_id: str, locked_at: datetime):
+    """
+    Release repository lock (lockedAt) after processing, unless another run holds it now
     """
     sql_query = """
     UPDATE git."repositoryProcessing"
         SET "lockedAt" = NULL,
         "updatedAt" = NOW()
     WHERE "repositoryId" = $1
+        AND "lockedAt" = $2
     """
-    result = await execute(sql_query, (repo_id,))
+    result = await execute(sql_query, (repo_id, locked_at))
     return str(result)
 
 
-async def update_last_processed_commit(repo_id: str, commit_hash: str, branch: str | None = None):
+async def update_last_processed_commit(
+    repo_id: str, locked_at: datetime, commit_hash: str, branch: str | None = None
+):
     """
     Update last processed commit and optionally the branch after processing
     """
@@ -332,8 +373,11 @@ async def update_last_processed_commit(repo_id: str, commit_hash: str, branch: s
         "branch" = $2,
         "updatedAt" = NOW()
     WHERE "repositoryId" = $3
+        AND "lockedAt" = $4
     """
-    result = await execute(sql_query, (commit_hash, branch, repo_id))
+    result = await execute(sql_query, (commit_hash, branch, repo_id, locked_at))
+    if result == "UPDATE 0":
+        raise RepoLockLostError()
     return str(result)
 
 
@@ -348,7 +392,9 @@ async def update_repository_licenses(repository_id: str, licenses: list[str]) ->
     await execute(sql_query, (licenses, repository_id))
 
 
-async def mark_repo_as_processed(repo_id: str, repo_state: RepositoryState):
+async def mark_repo_as_processed(
+    repo_id: str, locked_at: datetime, repo_state: RepositoryState
+) -> bool:
     sql_query = """
     UPDATE git."repositoryProcessing"
         SET "state" = $2,
@@ -357,12 +403,13 @@ async def mark_repo_as_processed(repo_id: str, repo_state: RepositoryState):
         "priority" = $3,
         "staleLockReleases" = CASE WHEN $4 THEN 0 ELSE "staleLockReleases" END
     WHERE "repositoryId" = $1
+        AND "lockedAt" = $5
     """
     is_completed = repo_state == RepositoryState.COMPLETED
     result = await execute(
-        sql_query, (repo_id, repo_state, RepositoryPriority.NORMAL, is_completed)
+        sql_query, (repo_id, repo_state, RepositoryPriority.NORMAL, is_completed, locked_at)
     )
-    return str(result)
+    return result != "UPDATE 0"
 
 
 async def batch_insert_activities(records: list[tuple], batch_size=100):

@@ -55,6 +55,8 @@ GIT_LS_REMOTE_TIMEOUT_SEC = int(load_env_var("GIT_LS_REMOTE_TIMEOUT_SEC", defaul
 GIT_TRANSFER_TIMEOUT_SEC = int(load_env_var("GIT_TRANSFER_TIMEOUT_SEC", default="7200"))
 # Must stay above the longest healthy run: nothing else tells a live run from an abandoned one
 STALE_LOCK_TIMEOUT_HOURS = int(load_env_var("STALE_LOCK_TIMEOUT_HOURS", default="24"))
+if STALE_LOCK_TIMEOUT_HOURS <= 0:
+    raise ValueError("STALE_LOCK_TIMEOUT_HOURS must be positive")
 MAX_STALE_LOCK_RELEASES = int(load_env_var("MAX_STALE_LOCK_RELEASES", default="5"))
 CDP_INTEGRATIONS_ALERTS_SLACK_WEBHOOK_URL = load_env_var(
     "CDP_INTEGRATIONS_ALERTS_SLACK_WEBHOOK_URL", required=False
