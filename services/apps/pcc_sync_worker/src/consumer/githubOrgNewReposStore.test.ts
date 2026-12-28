@@ -83,13 +83,18 @@ describe('loadGithubRepoUrlsInCdp', () => {
     await addRepository(qx, spdx, 'https://github.com/SPDX/tools-java')
     await addRepository(qx, other, 'https://github.com/spdx/moved')
     await addRepository(qx, spdx, 'https://github.com/spdx/removed', { deleted: true })
+    await addRepository(qx, other, 'git@github.com:spdx/scp-form.git')
+    await addRepository(qx, other, 'ssh://git@github.com:2222/spdx/with-port.git')
     await addRepository(qx, other, 'https://github.com/spdx-labs/not-ours')
+    await addRepository(qx, other, 'https://github.com/other/spdx/not-the-owner')
     await addRepository(qx, other, 'https://gitlab.com/spdx/not-github')
 
     expect((await loadGithubRepoUrlsInCdp(qx, ['spdx'])).sort()).toEqual([
+      'git@github.com:spdx/scp-form.git',
       'https://github.com/SPDX/tools-java',
       'https://github.com/spdx/moved',
       'https://github.com/spdx/removed',
+      'ssh://git@github.com:2222/spdx/with-port.git',
     ])
   })
 

@@ -505,6 +505,30 @@ describe('processGithubOrgsJob', () => {
     expect(metadataStore.markFailed).not.toHaveBeenCalled()
   })
 
+  test('connects the ready orgs even when the new repositories cannot be planned', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const metadataStore = jobStore()
+    const connectRepos = connected()
+    const readyProject = readySpdxProject()
+    const select = vi.fn(async (sql: string) => {
+      if (sql.includes('"pccGithubOrgConnections"')) throw new Error('connection lost')
+      return readyProject(sql)
+    })
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: readySpdxExport(),
+      metadataStore,
+      qx: database(select),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
+      connectRepos,
+      dryRun: false,
+    })
+
+    expect(connectRepos).toHaveBeenCalledTimes(1)
+    expect(metadataStore.markFailed).toHaveBeenCalled()
+  })
+
   test.each([
     ['on', [[{ segmentId: SPDX_SEGMENT, repoUrls: ['https://github.com/spdx/new-tool'] }]]],
     ['dry-run', []],

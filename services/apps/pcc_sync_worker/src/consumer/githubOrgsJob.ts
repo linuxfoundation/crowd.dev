@@ -103,6 +103,9 @@ async function syncGithubOrgs(
     { jobId, ...limits, ...summarizeGithubOrgConnections(connections) },
     'PCC GitHub org connections planned',
   )
+  if (mode === 'on') {
+    await connectPlannedGithubOrgs(jobId, connections, { qx, connectRepos })
+  }
 
   const newRepos = await planNewReposOfConnectedGithubOrgs(
     checks,
@@ -117,7 +120,7 @@ async function syncGithubOrgs(
   log.info({ jobId, connectedBySync, ...newRepoSteps }, 'PCC GitHub orgs new repositories planned')
 
   if (mode === 'on') {
-    await connectPlannedGithubOrgs(jobId, [...connections, ...newRepos], { qx, connectRepos })
+    await connectPlannedGithubOrgs(jobId, newRepos, { qx, connectRepos })
   }
 }
 

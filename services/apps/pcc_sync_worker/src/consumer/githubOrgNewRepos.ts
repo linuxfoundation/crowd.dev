@@ -119,26 +119,26 @@ export async function loadGithubOrgsConnectedBySync(
   )
 }
 
+// The patterns are wider than the orgs asked for, so that every spelling of a GitHub URL is read
+// (scp form, explicit port); the owner is then checked on the canonical form.
 export async function loadGithubRepoUrlsInCdp(
   qx: QueryExecutor,
   githubOrgs: string[],
 ): Promise<string[]> {
   if (githubOrgs.length === 0) return []
 
+  const owners = new Set(githubOrgs.map(githubOrgKey))
   const rows: { url: string }[] = await qx.select(
     `
     SELECT r.url
     FROM repositories r
     WHERE lower(r.url) LIKE ANY($(patterns)::text[])
     `,
-    {
-      patterns: githubOrgs.flatMap((githubOrg) => [
-        `%github.com/${githubOrgKey(githubOrg)}/%`,
-        `%github.com:${githubOrgKey(githubOrg)}/%`,
-      ]),
-    },
+    { patterns: [...owners].map((owner) => `%github.com%${owner}/%`) },
   )
-  return rows.map(({ url }) => url)
+  return rows
+    .map(({ url }) => url)
+    .filter((url) => owners.has(githubRepoPath(url)?.split('/')[0].toLowerCase() ?? ''))
 }
 
 export interface GithubOrgNewReposDeps {
