@@ -27,9 +27,15 @@ async function customActivityTypes(qx: QueryExecutor, segmentId: string) {
 }
 
 describe('SettingsRepository.createActivityType', () => {
-  test('stores custom types by own keys and skips default ones', async ({ qx, _db }) => {
+  test('stores custom types by own keys and skips default ones, starting from none', async ({
+    qx,
+    _db,
+  }) => {
     const repo = new SettingsRepository(new DbStore(log, _db), log)
     const segmentId = await createSegment(qx)
+    await qx.result(`UPDATE segments SET "customActivityTypes" = NULL WHERE id = $(segmentId)`, {
+      segmentId,
+    })
 
     await repo.createActivityType(PlatformType.GITHUB, 'fork', segmentId)
     await repo.createActivityType(PlatformType.GITHUB, 'toString', segmentId)

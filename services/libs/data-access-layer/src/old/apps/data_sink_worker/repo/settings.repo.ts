@@ -41,7 +41,7 @@ export default class SettingsRepository extends RepositoryBase<SettingsRepositor
       },
     )
 
-    const custom = results.customActivityTypes
+    const custom = results.customActivityTypes ?? {}
 
     if (hasOwnKey(custom, platform) && hasOwnKey(custom[platform], type)) {
       return

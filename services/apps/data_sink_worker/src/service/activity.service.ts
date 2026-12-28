@@ -611,6 +611,18 @@ export default class ActivityService extends LoggerBase {
         continue
       }
 
+      if (isInvalidActivityTypeKey(platform) || isInvalidActivityTypeKey(activity.type)) {
+        this.log.error(
+          { platform, type: activity.type },
+          'Activity has an invalid platform or type.',
+        )
+        results.set(resultId, {
+          success: false,
+          err: new UnrepeatableError('Activity has an invalid platform or type.'),
+        })
+        continue
+      }
+
       if (!activity.username && !activity.member) {
         this.log.error({ platform, activity }, 'Activity does not have a username or member.')
         results.set(resultId, {
@@ -628,18 +640,6 @@ export default class ActivityService extends LoggerBase {
         results.set(resultId, {
           success: false,
           err: new UnrepeatableError('Activity has an invalid timestamp.'),
-        })
-        continue
-      }
-
-      if (isInvalidActivityTypeKey(platform) || isInvalidActivityTypeKey(activity.type)) {
-        this.log.error(
-          { platform, type: activity.type },
-          'Activity has an invalid platform or type.',
-        )
-        results.set(resultId, {
-          success: false,
-          err: new UnrepeatableError('Activity has an invalid platform or type.'),
         })
         continue
       }
