@@ -9,6 +9,7 @@ import {
 import {
   GithubCommitAuthor,
   GithubPublicClientError,
+  IGithubAccountProfile,
   IPublicOrgRepos,
   IPublicRepoMetrics,
   IPublicRepoReadme,
@@ -197,6 +198,29 @@ export async function isPublicGithubRepo(
   const url = `${GITHUB_API_URL}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`
   const item = await getGithubJson<IRepoItem>(url, token, `checking ${repoUrl}`, signal)
   return item !== null && !item.private
+}
+
+interface IAccountItem {
+  login: string
+  type: string
+  public_repos: number
+}
+
+export async function fetchGithubAccountProfile(
+  login: string,
+  token: string,
+  signal?: AbortSignal,
+): Promise<IGithubAccountProfile | null> {
+  const url = `${GITHUB_API_URL}/users/${encodeURIComponent(login)}`
+  const item = await getGithubJson<IAccountItem>(url, token, `looking up account ${login}`, signal)
+  if (item === null) {
+    return null
+  }
+  return {
+    login: item.login,
+    isOrganization: item.type === 'Organization',
+    publicRepos: item.public_repos,
+  }
 }
 
 interface IOrgRepoListItem {

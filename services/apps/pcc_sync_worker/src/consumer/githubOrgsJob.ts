@@ -2,7 +2,14 @@ import type { QueryExecutor } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 import type { MetadataStore, S3Service, SnowflakeExportJob } from '@crowd/snowflake'
 
-import { checkGithubOrgs, countByOutcome, loadGithubOrgFacts } from './githubOrgChecks'
+import {
+  checkGithubOrgs,
+  countByOutcome,
+  githubOrgsToLookUp,
+  loadGithubOrgFacts,
+} from './githubOrgChecks'
+import { lookUpGithubOrgs } from './githubOrgLookup'
+import type { FetchGithubAccount } from './githubOrgLookup'
 import {
   GITHUB_ORGS_PLATFORM,
   parseGithubOrgRow,
@@ -19,6 +26,7 @@ interface GithubOrgsJobDeps {
   s3Service: Pick<S3Service, 'streamParquetRows'>
   metadataStore: Pick<MetadataStore, 'markCompleted' | 'markFailed' | 'releaseClaim'>
   qx: QueryExecutor
+  fetchGithubAccount: FetchGithubAccount
   dryRun: boolean
 }
 
@@ -47,7 +55,7 @@ async function readGithubOrgsExport(
 async function logGithubOrgChecks(
   job: SnowflakeExportJob,
   orgs: PccGithubOrg[],
-  qx: QueryExecutor,
+  { qx, fetchGithubAccount }: Pick<GithubOrgsJobDeps, 'qx' | 'fetchGithubAccount'>,
 ): Promise<void> {
   const jobId = job.id
   const wholeExport =
@@ -58,7 +66,9 @@ async function logGithubOrgChecks(
     return
   }
 
-  const checks = checkGithubOrgs(orgs, await loadGithubOrgFacts(qx, orgs))
+  const facts = await loadGithubOrgFacts(qx, orgs)
+  const githubLookups = await lookUpGithubOrgs(githubOrgsToLookUp(orgs, facts), fetchGithubAccount)
+  const checks = checkGithubOrgs(orgs, facts, githubLookups)
   for (const check of checks) {
     log.info({ jobId, ...check }, 'PCC GitHub org checked')
   }
@@ -67,7 +77,7 @@ async function logGithubOrgChecks(
 
 export async function processGithubOrgsJob(
   job: SnowflakeExportJob,
-  { s3Service, metadataStore, qx, dryRun }: GithubOrgsJobDeps,
+  { s3Service, metadataStore, qx, fetchGithubAccount, dryRun }: GithubOrgsJobDeps,
 ): Promise<void> {
   const startTime = Date.now()
   log.info({ jobId: job.id, s3Path: job.s3Path, dryRun }, 'Processing PCC GitHub orgs job')
@@ -79,7 +89,7 @@ export async function processGithubOrgsJob(
       { jobId: job.id, mode, invalidRows, ...summarizeGithubOrgs(orgs) },
       'PCC GitHub orgs export read',
     )
-    if (mode !== 'off') await logGithubOrgChecks(job, orgs, qx)
+    if (mode !== 'off') await logGithubOrgChecks(job, orgs, { qx, fetchGithubAccount })
 
     if (dryRun) {
       await releaseClaimBestEffort(metadataStore, job.id)
