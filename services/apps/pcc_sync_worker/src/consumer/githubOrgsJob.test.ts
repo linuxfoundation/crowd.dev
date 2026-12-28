@@ -170,6 +170,7 @@ describe('processGithubOrgsJob', () => {
       pccProjectId: SPDX,
       status: 'active',
       isLF: true,
+      hasInsightsProject: true,
     }
     const select = vi.fn(async (sql: string) =>
       sql.includes("type = 'subproject'") ? [spdxProject] : [],
@@ -198,7 +199,16 @@ describe('processGithubOrgsJob', () => {
     const fetchGithubOrgRepos = vi.fn().mockRejectedValue(new Error('socket hang up'))
     const select = vi.fn(async (sql: string) =>
       sql.includes("type = 'subproject'")
-        ? [{ segmentId: 's1', slug: 'spdx', pccProjectId: SPDX, status: 'active', isLF: true }]
+        ? [
+            {
+              segmentId: 's1',
+              slug: 'spdx',
+              pccProjectId: SPDX,
+              status: 'active',
+              isLF: true,
+              hasInsightsProject: true,
+            },
+          ]
         : [],
     )
     const s3Service = exportOf([
@@ -248,7 +258,16 @@ describe('processGithubOrgsJob', () => {
     const fetchGithubOrgRepos = githubRepos()
     const select = vi.fn(async (sql: string) =>
       sql.includes("type = 'subproject'")
-        ? [{ segmentId: 's1', slug: 'spdx', pccProjectId: SPDX, status: 'active', isLF: true }]
+        ? [
+            {
+              segmentId: 's1',
+              slug: 'spdx',
+              pccProjectId: SPDX,
+              status: 'active',
+              isLF: true,
+              hasInsightsProject: true,
+            },
+          ]
         : [],
     )
     const s3Service = exportOf([

@@ -1,6 +1,7 @@
 import { githubOrgKey } from './githubOrgChecks'
 import type { GithubOrgCheck } from './githubOrgChecks'
 import type { GithubOrgRepoList } from './githubOrgLookup'
+import type { GithubOrgConnectionLimits } from './githubOrgs'
 
 export type GithubOrgConnectionStep =
   | 'connect-this-run'
@@ -62,13 +63,20 @@ function smallestFirst(a: ProjectToConnect, b: ProjectToConnect): number {
 
 // The orgs of one CDP project are connected in the same run: after the first one the project has
 // code, and the check on the code of the project would hold the others.
-function projectsOfThisRun(projects: ProjectToConnect[], maxOrgsPerRun: number): Set<string> {
+function projectsOfThisRun(
+  projects: ProjectToConnect[],
+  { maxOrgsPerRun, maxReposPerRun }: GithubOrgConnectionLimits,
+): Set<string> {
   const segmentIds = new Set<string>()
   let orgs = 0
+  let repos = 0
   for (const project of [...projects].sort(smallestFirst)) {
-    if (orgs > 0 && orgs + project.orgs.length > maxOrgsPerRun) break
+    const overTheLimits =
+      orgs + project.orgs.length > maxOrgsPerRun || repos + project.repos > maxReposPerRun
+    if (orgs > 0 && overTheLimits) break
     segmentIds.add(project.cdpSegmentId)
     orgs += project.orgs.length
+    repos += project.repos
   }
   return segmentIds
 }
@@ -84,7 +92,7 @@ function projectsWithoutEveryLookup(checks: GithubOrgCheck[]): Set<string> {
 export function planGithubOrgConnections(
   checks: GithubOrgCheck[],
   repoLists: ReadonlyMap<string, GithubOrgRepoList>,
-  maxOrgsPerRun: number,
+  limits: GithubOrgConnectionLimits,
 ): GithubOrgConnection[] {
   const ready = checks.filter(isReady)
   const listOf = (check: ReadyGithubOrg) => repoLists.get(githubOrgKey(check.githubOrg))
@@ -112,7 +120,7 @@ export function planGithubOrgConnections(
   })
 
   const waiting = connections.filter(({ step }) => step === 'connect-on-a-later-run')
-  const thisRun = projectsOfThisRun(groupByCdpProject(waiting), maxOrgsPerRun)
+  const thisRun = projectsOfThisRun(groupByCdpProject(waiting), limits)
   return connections.map((connection) =>
     connection.step === 'connect-on-a-later-run' && thisRun.has(connection.cdpSegmentId)
       ? { ...connection, step: 'connect-this-run' }

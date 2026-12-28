@@ -19,6 +19,7 @@ export type GithubOrgOutcome =
   | 'skip-cdp-project-not-active'
   | 'skip-cdp-project-not-lf'
   | 'already-in-cdp'
+  | 'hold-cdp-project-has-no-insights-project'
   | 'fix-in-pcc-org-not-on-github'
   | 'fix-in-pcc-org-is-a-user'
   | 'fix-in-pcc'
@@ -48,6 +49,7 @@ export interface GithubOrgTarget {
   pccProjectId: string
   status: string
   isLF: boolean
+  hasInsightsProject: boolean
   repos: number
   githubOrgsWithRepos: string[]
 }
@@ -174,6 +176,9 @@ function targetResolver(facts: GithubOrgFacts): (org: PccGithubOrg) => TargetRes
     if (target.githubOrgsWithRepos.includes(githubOrgKey(org.githubOrg))) {
       return { settled: { outcome: 'already-in-cdp', target } }
     }
+    if (!target.hasInsightsProject) {
+      return { settled: { outcome: 'hold-cdp-project-has-no-insights-project', target } }
+    }
     return { open: target }
   }
 }
@@ -270,6 +275,7 @@ interface TargetSegmentRow {
   pccProjectId: string
   status: string
   isLF: boolean
+  hasInsightsProject: boolean
 }
 
 interface SegmentRepositoryRow {
@@ -285,7 +291,18 @@ export async function loadGithubOrgTargets(
 
   const segments: TargetSegmentRow[] = await qx.select(
     `
-    SELECT id AS "segmentId", slug, "sourceId" AS "pccProjectId", status::text AS status, "isLF"
+    SELECT
+      id AS "segmentId",
+      slug,
+      "sourceId" AS "pccProjectId",
+      status::text AS status,
+      "isLF",
+      EXISTS (
+        SELECT 1
+        FROM "insightsProjects" ip
+        WHERE ip."segmentId" = segments.id
+          AND ip."deletedAt" IS NULL
+      ) AS "hasInsightsProject"
     FROM segments
     WHERE type = 'subproject'
       AND "sourceId" = ANY($(pccProjectIds)::text[])
