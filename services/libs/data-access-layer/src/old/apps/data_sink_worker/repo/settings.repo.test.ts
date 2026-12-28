@@ -1,4 +1,4 @@
-import { test as base, describe, expect } from 'vitest'
+import { test as base, describe, expect, it } from 'vitest'
 
 import { DbStore, type QueryExecutor } from '@crowd/database'
 import { getServiceLogger } from '@crowd/logging'
@@ -6,7 +6,7 @@ import { withQx } from '@crowd/test-kit/db'
 import { createSegments } from '@crowd/test-kit/factories'
 import { PlatformType } from '@crowd/types'
 
-import SettingsRepository from './settings.repo'
+import SettingsRepository, { isInvalidActivityTypeKey } from './settings.repo'
 
 const test = withQx(base)
 const log = getServiceLogger()
@@ -65,5 +65,18 @@ describe('SettingsRepository.createActivityType', () => {
     expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(prototypeKeys)
     expect(Object.getOwnPropertyNames(Object)).toEqual(objectKeys)
     expect(await customActivityTypes(qx, segmentId)).toEqual({})
+  })
+})
+
+describe('isInvalidActivityTypeKey', () => {
+  it.each(['__proto__', 'constructor', 'prototype', ['__proto__'], 42, undefined, null])(
+    'rejects %o',
+    (key) => {
+      expect(isInvalidActivityTypeKey(key)).toBe(true)
+    },
+  )
+
+  it.each([PlatformType.GITHUB, 'fork', 'toString', 'custom-type'])('accepts %o', (key) => {
+    expect(isInvalidActivityTypeKey(key)).toBe(false)
   })
 })
