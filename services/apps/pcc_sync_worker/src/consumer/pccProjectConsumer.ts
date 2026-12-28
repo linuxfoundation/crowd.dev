@@ -10,6 +10,7 @@
 import { DEFAULT_TENANT_ID } from '@crowd/common'
 import { DbConnOrTx, DbConnection, WRITE_DB_CONFIG, getDbConnection, pgpQx } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
+import { connectReposToSegment } from '@crowd/project-onboarding'
 import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/slack'
 import { MetadataStore, S3Service, SnowflakeExportJob } from '@crowd/snowflake'
 
@@ -192,6 +193,7 @@ export class PccProjectConsumer {
         qx: pgpQx(this.db),
         fetchGithubAccount,
         fetchGithubOrgRepos,
+        connectRepos: connectReposToSegment,
         dryRun: this.dryRun,
       })
       return
