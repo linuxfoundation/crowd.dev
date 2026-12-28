@@ -130,7 +130,7 @@
     "sequelize": "6.37.8",
     "sequelize-cli-typescript": "^3.2.0-c",
     "slack-block-builder": "^2.7.2",
-    "socket.io": "^4.5.4",
+    "socket.io": "^4.8.4",
     "superagent": "^10.3.0",
     "tsconfig-paths": "^4.2.0",
     "utf-8-validate": "^5.0.10",
