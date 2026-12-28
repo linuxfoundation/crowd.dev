@@ -194,6 +194,8 @@ export class PccProjectConsumer {
         fetchGithubAccount,
         fetchGithubOrgRepos,
         connectRepos: connectReposToSegment,
+        sendReport: ({ persona, title, text }) =>
+          sendSlackNotificationAsync(SlackChannel.CDP_INTEGRATIONS_ALERTS, persona, title, text),
         dryRun: this.dryRun,
       })
       return
