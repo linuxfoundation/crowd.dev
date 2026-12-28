@@ -50,7 +50,7 @@ import { IDbMember } from '@crowd/data-access-layer/src/old/apps/data_sink_worke
 import MemberRepository from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/member.repo'
 import RequestedForErasureMemberIdentitiesRepository from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/requestedForErasureMemberIdentities.repo'
 import SettingsRepository, {
-  isReservedActivityTypeKey,
+  isInvalidActivityTypeKey,
 } from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/settings.repo'
 import { QueryExecutor, dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { DEFAULT_ACTIVITY_TYPE_SETTINGS, GithubActivityType } from '@crowd/integrations'
@@ -632,14 +632,14 @@ export default class ActivityService extends LoggerBase {
         continue
       }
 
-      if (isReservedActivityTypeKey(platform) || isReservedActivityTypeKey(activity.type)) {
+      if (isInvalidActivityTypeKey(platform) || isInvalidActivityTypeKey(activity.type)) {
         this.log.error(
           { platform, type: activity.type },
-          'Activity has a reserved platform or type.',
+          'Activity has an invalid platform or type.',
         )
         results.set(resultId, {
           success: false,
-          err: new UnrepeatableError('Activity has a reserved platform or type.'),
+          err: new UnrepeatableError('Activity has an invalid platform or type.'),
         })
         continue
       }
