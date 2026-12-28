@@ -352,7 +352,7 @@ importers:
         version: 2.18.1
       sequelize:
         specifier: 6.37.8
-        version: 6.37.8(pg@8.11.5)(snowflake-sdk@3.3.0(asn1.js@5.4.1)(debug@4.4.3(supports-color@5.5.0))(supports-color@5.5.0))(supports-color@5.5.0)
+        version: 6.37.8(pg@8.11.5)(snowflake-sdk@3.5.0(asn1.js@5.4.1)(debug@4.4.3(supports-color@5.5.0))(supports-color@5.5.0))(supports-color@5.5.0)
       sequelize-cli-typescript:
         specifier: ^3.2.0-c
         version: 3.2.0-c
@@ -2928,8 +2928,8 @@ importers:
         specifier: ^1.7.0
         version: 1.8.7(bufferutil@4.0.8)(utf-8-validate@5.0.10)
       snowflake-sdk:
-        specifier: ^3.3.0
-        version: 3.3.0(asn1.js@5.4.1)(supports-color@8.1.1)
+        specifier: ^3.5.0
+        version: 3.5.0(asn1.js@5.4.1)(supports-color@8.1.1)
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -10802,8 +10802,8 @@ packages:
   snappyjs@0.7.0:
     resolution: {integrity: sha512-u5iEEXkMe2EInQio6Wv9LWHOQYRDbD2O9hzS27GpT/lwfIQhTCnHCTqedqHIHe9ZcvQo+9au6vngQayipz1NYw==}
 
-  snowflake-sdk@3.3.0:
-    resolution: {integrity: sha512-WJV5BZpYzNuReafTJuHLO5sjYFnrRvqB1T1/xW64UpRDo0GAgLbfKIVZP+S5iBQ0ick8nY9Cqbka2uowQC+JMA==}
+  snowflake-sdk@3.5.0:
+    resolution: {integrity: sha512-i9AQBvf7ETXuXkLNZX/wVCuCSfnZiFFzjAnOA6J+MyyWLdtQnC6V8+kRjYJXMdOBSAustBTYUZedl9Mvn+jUQA==}
     engines: {node: '>=20'}
     peerDependencies:
       asn1.js: ^5.4.1
@@ -11249,8 +11249,9 @@ packages:
   token-stream@1.0.0:
     resolution: {integrity: sha512-VSsyNPPW74RpHwR8Fc21uubwHY7wMDeJLys2IX5zJNih+OnAnaifKHo+1LHT7DAdloQ7apeaaWg8l7qnf/TnEg==}
 
-  toml@3.0.0:
-    resolution: {integrity: sha512-y/mWCZinnvxjTKYhJ+pYxwD0mRLVvOtdS2Awbgxln6iEnt4rk0yBxeSBHkGJcPucRiG0e55mwWp+g/05rsrd6w==}
+  toml@5.0.1:
+    resolution: {integrity: sha512-EqYNA/YvUNndrA2B3O2ojzLQoTQrBxeZ9UIjQwk8t10oe6n7dwclBwd9IdZQTOKwe6vWX+AXtl6IntXRbepdxQ==}
+    engines: {node: '>=20'}
 
   toposort-class@1.0.1:
     resolution: {integrity: sha512-OsLcGGbYF3rMjPUf8oKktyvCiUxSbqMMS39m33MAjLTC1DVIH6x3WSt63/M77ihI09+Sdfk1AXvfhCEeUmC7mg==}
@@ -20945,7 +20946,7 @@ snapshots:
 
   sequelize-pool@7.1.0: {}
 
-  sequelize@6.37.8(pg@8.11.5)(snowflake-sdk@3.3.0(asn1.js@5.4.1)(debug@4.4.3(supports-color@5.5.0))(supports-color@5.5.0))(supports-color@5.5.0):
+  sequelize@6.37.8(pg@8.11.5)(snowflake-sdk@3.5.0(asn1.js@5.4.1)(debug@4.4.3(supports-color@5.5.0))(supports-color@5.5.0))(supports-color@5.5.0):
     dependencies:
       '@types/debug': 4.1.12
       '@types/validator': 13.11.9
@@ -20965,7 +20966,7 @@ snapshots:
       wkx: 0.5.0
     optionalDependencies:
       pg: 8.11.5
-      snowflake-sdk: 3.3.0(asn1.js@5.4.1)(debug@4.4.3(supports-color@5.5.0))(supports-color@5.5.0)
+      snowflake-sdk: 3.5.0(asn1.js@5.4.1)(debug@4.4.3(supports-color@5.5.0))(supports-color@5.5.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -21124,7 +21125,7 @@ snapshots:
 
   snappyjs@0.7.0: {}
 
-  snowflake-sdk@3.3.0(asn1.js@5.4.1)(debug@4.4.3(supports-color@5.5.0))(supports-color@5.5.0):
+  snowflake-sdk@3.5.0(asn1.js@5.4.1)(debug@4.4.3(supports-color@5.5.0))(supports-color@5.5.0):
     dependencies:
       '@aws-crypto/sha256-js': 5.2.0
       '@aws-sdk/client-s3': 3.1175.0
@@ -21156,14 +21157,14 @@ snapshots:
       oauth4webapi: 3.8.4
       open: 7.4.2
       simple-lru-cache: 0.0.2
-      toml: 3.0.0
+      toml: 5.0.1
       winston: 3.17.0
     transitivePeerDependencies:
       - debug
       - supports-color
     optional: true
 
-  snowflake-sdk@3.3.0(asn1.js@5.4.1)(supports-color@8.1.1):
+  snowflake-sdk@3.5.0(asn1.js@5.4.1)(supports-color@8.1.1):
     dependencies:
       '@aws-crypto/sha256-js': 5.2.0
       '@aws-sdk/client-s3': 3.1175.0
@@ -21195,7 +21196,7 @@ snapshots:
       oauth4webapi: 3.8.4
       open: 7.4.2
       simple-lru-cache: 0.0.2
-      toml: 3.0.0
+      toml: 5.0.1
       winston: 3.17.0
     transitivePeerDependencies:
       - debug
@@ -21708,7 +21709,7 @@ snapshots:
 
   token-stream@1.0.0: {}
 
-  toml@3.0.0: {}
+  toml@5.0.1: {}
 
   toposort-class@1.0.1: {}
 
