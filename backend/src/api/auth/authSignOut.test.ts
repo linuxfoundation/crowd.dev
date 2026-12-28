@@ -14,19 +14,18 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../../conf', () => ({ API_CONFIG: { jwtSecret: 'test-secret' }, SSO_CONFIG: {} }))
-vi.mock('@crowd/data-access-layer/src/users', () => ({
+vi.mock('@crowd/data-access-layer/src/users', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@crowd/data-access-layer/src/users')>()),
   setUserJwtTokenInvalidBefore: async (_qx: unknown, _userId: string, invalidBefore: Date) => {
     mocks.invalidBefore = invalidBefore
   },
+  findUserById: async () => ({ jwtTokenInvalidBefore: mocks.invalidBefore }),
 }))
 vi.mock('../../database/sequelizeQueryExecutor', () => ({ optionsQx: vi.fn() }))
 vi.mock('../../database/repositories/sequelizeRepository', () => ({ default: {} }))
 vi.mock('../../database/repositories/tenantUserRepository', () => ({ default: {} }))
 vi.mock('../../database/repositories/userRepository', () => ({
-  default: {
-    findById: mocks.findById,
-    findJwtTokenInvalidBefore: async () => mocks.invalidBefore,
-  },
+  default: { findById: mocks.findById },
 }))
 vi.mock('../../segment/identify', () => ({ default: vi.fn() }))
 vi.mock('../../segment/track', () => ({ default: vi.fn() }))

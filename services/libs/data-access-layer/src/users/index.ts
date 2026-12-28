@@ -40,7 +40,7 @@ export async function setUserJwtTokenInvalidBefore(
   invalidBefore: Date,
 ): Promise<void> {
   await qx.result(
-    `UPDATE users SET "jwtTokenInvalidBefore" = $(invalidBefore) WHERE id = $(userId)`,
+    `UPDATE users SET "jwtTokenInvalidBefore" = $(invalidBefore), "updatedAt" = now() WHERE id = $(userId)`,
     {
       userId,
       invalidBefore,

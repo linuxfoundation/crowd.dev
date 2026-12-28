@@ -2,12 +2,14 @@ import jwt from 'jsonwebtoken'
 import moment from 'moment'
 
 import { Error401 } from '@crowd/common'
+import { UserField, findUserById } from '@crowd/data-access-layer/src/users'
 import { getServiceChildLogger } from '@crowd/logging'
 
 import { API_CONFIG, SSO_CONFIG } from '../../conf'
 import SequelizeRepository from '../../database/repositories/sequelizeRepository'
 import TenantUserRepository from '../../database/repositories/tenantUserRepository'
 import UserRepository from '../../database/repositories/userRepository'
+import { optionsQx } from '../../database/sequelizeQueryExecutor'
 import Roles from '../../security/roles'
 import identify from '../../segment/identify'
 import track from '../../segment/track'
@@ -88,13 +90,13 @@ class AuthService {
             ...options,
             bypassPermissionValidation: true,
           }),
-          UserRepository.findJwtTokenInvalidBefore(id, options),
+          findUserById(optionsQx(options), id, [UserField.JWT_TOKEN_INVALID_BEFORE]),
         ])
-          .then(([user, jwtTokenInvalidBefore]) => {
+          .then(([user, tokenState]) => {
             const isTokenManuallyExpired =
               user &&
-              jwtTokenInvalidBefore &&
-              moment.unix(jwtTokenIat).isBefore(moment(jwtTokenInvalidBefore))
+              tokenState?.jwtTokenInvalidBefore &&
+              moment.unix(jwtTokenIat).isBefore(moment(tokenState.jwtTokenInvalidBefore as Date))
 
             if (isTokenManuallyExpired) {
               reject(new Error401())

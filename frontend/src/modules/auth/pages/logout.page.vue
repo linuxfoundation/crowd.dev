@@ -13,9 +13,9 @@ defineOptions({
   name: 'AuthLogoutPage',
 });
 
-const { logout } = useAuthStore();
+const { signOut } = useAuthStore();
 
 onMounted(() => {
-  logout();
+  signOut();
 });
 </script>

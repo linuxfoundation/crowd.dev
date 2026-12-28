@@ -7,7 +7,7 @@
       Wait for the admin to grant you privileges.
     </div>
     <div class="pt-10">
-      <lf-button size="large" @click="logout()">
+      <lf-button size="large" @click="signOut()">
         Sign out
       </lf-button>
     </div>
@@ -22,5 +22,5 @@ defineOptions({
   name: 'AuthEmptyPermissionsPage',
 });
 
-const { logout } = useAuthStore();
+const { signOut } = useAuthStore();
 </script>
