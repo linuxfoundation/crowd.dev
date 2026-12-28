@@ -49,7 +49,9 @@ import {
 import { IDbMember } from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/member.data'
 import MemberRepository from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/member.repo'
 import RequestedForErasureMemberIdentitiesRepository from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/requestedForErasureMemberIdentities.repo'
-import SettingsRepository from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/settings.repo'
+import SettingsRepository, {
+  isReservedActivityTypeKey,
+} from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/settings.repo'
 import { QueryExecutor, dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { DEFAULT_ACTIVITY_TYPE_SETTINGS, GithubActivityType } from '@crowd/integrations'
 import { Logger, LoggerBase, logExecutionTimeV2 } from '@crowd/logging'
@@ -626,6 +628,18 @@ export default class ActivityService extends LoggerBase {
         results.set(resultId, {
           success: false,
           err: new UnrepeatableError('Activity has an invalid timestamp.'),
+        })
+        continue
+      }
+
+      if (isReservedActivityTypeKey(platform) || isReservedActivityTypeKey(activity.type)) {
+        this.log.error(
+          { platform, type: activity.type },
+          'Activity has a reserved platform or type.',
+        )
+        results.set(resultId, {
+          success: false,
+          err: new UnrepeatableError('Activity has a reserved platform or type.'),
         })
         continue
       }

@@ -6,6 +6,8 @@ import { PlatformType } from '@crowd/types'
 
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
+export const isReservedActivityTypeKey = (key: string): boolean => RESERVED_KEYS.has(key)
+
 const hasOwnKey = (obj: object, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key)
 
@@ -19,7 +21,7 @@ export default class SettingsRepository extends RepositoryBase<SettingsRepositor
     type: string,
     segmentId: string,
   ): Promise<void> {
-    if (RESERVED_KEYS.has(platform) || RESERVED_KEYS.has(type)) {
+    if (isReservedActivityTypeKey(platform) || isReservedActivityTypeKey(type)) {
       throw new Error(`Invalid activity type key: platform=${platform} type=${type}`)
     }
 
