@@ -55,6 +55,7 @@ catalogs:
 overrides:
   cross-spawn@<6.0.10: 6.0.10
   cross-spawn@>=7.0.0 <7.1.2: 7.1.2
+  omit-deep-by-values>lodash: ^4.18.1
 
 importers:
 
@@ -305,8 +306,8 @@ importers:
         specifier: ^3.0.1
         version: 3.1.0(supports-color@5.5.0)
       lodash:
-        specifier: 4.17.21
-        version: 4.17.21
+        specifier: 4.18.1
+        version: 4.18.1
       moment:
         specifier: 2.29.4
         version: 2.29.4
@@ -1312,7 +1313,7 @@ importers:
         version: 1.0.2
       express:
         specifier: ^4.18.2
-        version: 4.21.2(supports-color@5.5.0)
+        version: 4.21.2(supports-color@8.1.1)
       prom-client:
         specifier: ^15.1.0
         version: 15.1.3
@@ -1369,8 +1370,8 @@ importers:
         specifier: 'catalog:'
         version: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       lodash:
-        specifier: ~4.17.21
-        version: 4.17.21
+        specifier: ~4.18.1
+        version: 4.18.1
       moment:
         specifier: ~2.29.4
         version: 2.29.4
@@ -1480,7 +1481,7 @@ importers:
         version: 2.8.5
       express:
         specifier: ^4.21.2
-        version: 4.21.2(supports-color@5.5.0)
+        version: 4.21.2(supports-color@8.1.1)
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -2624,7 +2625,7 @@ importers:
         version: 9.0.5
       lodash:
         specifier: ^4.17.21
-        version: 4.17.21
+        version: 4.18.1
       lodash.clonedeep:
         specifier: ^4.5.0
         version: 4.5.0
@@ -9153,9 +9154,6 @@ packages:
 
   lodash.upperfirst@4.3.1:
     resolution: {integrity: sha512-sReKOYJIJf74dhJONhU4e0/shzi1trVbSWDOhKYE5XV2O+H7Sb2Dihwuc7xWxVl+DgFPyTqIN3zMfT9cq5iWDg==}
-
-  lodash@4.17.21:
-    resolution: {integrity: sha512-v2kDEe57lecTulaDIuNTPy3Ry4gLGJ6Z1O3vE1krgXZNrsQ+LFTGHVxVjcXPs17LhbZVGedAJv8XZ1tvj5FvSg==}
 
   lodash@4.18.1:
     resolution: {integrity: sha512-dMInicTPVE8d1e5otfwmmjlxkZoUpiVLwyeTdUsi/Caj/gfzzblBcCE5sRHV/AsjuCmxWrte2TNGSYuCeCq+0Q==}
@@ -17953,7 +17951,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  express@4.21.2(supports-color@5.5.0):
+  express@4.21.2(supports-color@8.1.1):
     dependencies:
       accepts: 1.3.8
       array-flatten: 1.1.1
@@ -17980,7 +17978,7 @@ snapshots:
       range-parser: 1.2.1
       safe-buffer: 5.2.1
       send: 0.19.0(supports-color@8.1.1)
-      serve-static: 1.16.2(supports-color@5.5.0)
+      serve-static: 1.16.2(supports-color@8.1.1)
       setprototypeof: 1.2.0
       statuses: 2.0.1
       type-is: 1.6.18
@@ -19445,8 +19443,6 @@ snapshots:
 
   lodash.upperfirst@4.3.1: {}
 
-  lodash@4.17.21: {}
-
   lodash@4.18.1: {}
 
   log-symbols@4.1.0:
@@ -19976,7 +19972,7 @@ snapshots:
 
   omit-deep-by-values@1.0.2:
     dependencies:
-      lodash: 4.17.21
+      lodash: 4.18.1
 
   on-finished@2.3.0:
     dependencies:
@@ -21280,24 +21276,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  send@0.19.0(supports-color@5.5.0):
-    dependencies:
-      debug: 2.6.9(supports-color@5.5.0)
-      depd: 2.0.0
-      destroy: 1.2.0
-      encodeurl: 1.0.2
-      escape-html: 1.0.3
-      etag: 1.8.1
-      fresh: 0.5.2
-      http-errors: 2.0.0
-      mime: 1.6.0
-      ms: 2.1.3
-      on-finished: 2.4.1
-      range-parser: 1.2.1
-      statuses: 2.0.1
-    transitivePeerDependencies:
-      - supports-color
-
   send@0.19.0(supports-color@8.1.1):
     dependencies:
       debug: 2.6.9(supports-color@8.1.1)
@@ -21338,7 +21316,7 @@ snapshots:
       cli-color: 1.4.0
       fs-extra: 4.0.3
       js-beautify: 1.15.1
-      lodash: 4.17.21
+      lodash: 4.18.1
       resolve: 1.22.8
       umzug: 2.3.0
       yargs: 8.0.2
@@ -21352,7 +21330,7 @@ snapshots:
       debug: 4.4.3(supports-color@5.5.0)
       dottie: 2.0.6
       inflection: 1.13.4
-      lodash: 4.17.21
+      lodash: 4.18.1
       moment: 2.30.1
       moment-timezone: 0.5.45
       pg-connection-string: 2.6.4
@@ -21387,12 +21365,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  serve-static@1.16.2(supports-color@5.5.0):
+  serve-static@1.16.2(supports-color@8.1.1):
     dependencies:
       encodeurl: 2.0.0
       escape-html: 1.0.3
       parseurl: 1.3.3
-      send: 0.19.0(supports-color@5.5.0)
+      send: 0.19.0(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
 
