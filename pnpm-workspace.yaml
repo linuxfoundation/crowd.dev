@@ -23,13 +23,14 @@ catalog:
   rate-limit-redis: 3.1.0
   tsx: ^4.20.3
   typescript: ^5.6.3
-  zod: ^4.3.6
+  zod: ^4.6.7
 
 catalogMode: prefer
 
 overrides:
   "cross-spawn@<6.0.10": 6.0.10
   "cross-spawn@>=7.0.0 <7.1.2": 7.1.2
+  "protobufjs@<7.6.6": 7.6.6
   "omit-deep-by-values>lodash": ^4.18.1
 
 allowBuilds:
