@@ -32,6 +32,7 @@ function target(overrides: Partial<GithubOrgTarget> = {}): GithubOrgTarget {
     pccProjectId: SPDX,
     status: SegmentStatus.ACTIVE,
     isLF: true,
+    hasInsightsProject: true,
     repos: 0,
     githubOrgsWithRepos: [],
     ...overrides,
@@ -86,6 +87,7 @@ describe('checkGithubOrgs', () => {
         pccProjectId: SPDX,
         pccProjectName: 'SPDX',
         outcome: 'ready-to-connect',
+        cdpSegmentId: SPDX_SEGMENT,
         cdpProjectSlug: 'spdx',
         reposOnCdpProject: 0,
         orgReposOnOtherCdpProjects: 0,
@@ -210,6 +212,13 @@ describe('checkGithubOrgs', () => {
     expect(outcomeOf(org(), facts({ targets: [target({ isLF: false })] }))).toBe(
       'skip-cdp-project-not-lf',
     )
+  })
+
+  test('holds an org whose CDP project has no Insights project to attach repositories to', () => {
+    const targets = [target({ hasInsightsProject: false })]
+
+    expect(outcomeOf(org(), facts({ targets }))).toBe('hold-cdp-project-has-no-insights-project')
+    expect(githubOrgsToLookUp([org()], facts({ targets }))).toEqual([])
   })
 
   test('reports an org as already in CDP when the project has repositories of that org', () => {

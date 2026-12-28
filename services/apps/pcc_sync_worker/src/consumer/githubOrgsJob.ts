@@ -8,17 +8,27 @@ import {
   githubOrgsToLookUp,
   loadGithubOrgFacts,
 } from './githubOrgChecks'
-import { lookUpGithubOrgs } from './githubOrgLookup'
-import type { FetchGithubAccount } from './githubOrgLookup'
+import { connectPlannedGithubOrgs } from './githubOrgConnect'
+import type { ConnectRepos } from './githubOrgConnect'
+import {
+  githubOrgsToList,
+  planGithubOrgConnections,
+  summarizeGithubOrgConnections,
+} from './githubOrgConnectionPlan'
+import { listGithubOrgRepos, lookUpGithubOrgs } from './githubOrgLookup'
+import type { FetchGithubAccount, FetchGithubOrgRepos } from './githubOrgLookup'
 import {
   GITHUB_ORGS_PLATFORM,
   parseGithubOrgRow,
+  readGithubOrgConnectionLimits,
   readGithubOrgSyncMode,
   summarizeGithubOrgs,
 } from './githubOrgs'
 import type { PccGithubOrg } from './githubOrgs'
 import { releaseClaimBestEffort } from './jobClaim'
 import { isSingleFileExport } from './syncErrors'
+import { effectiveSyncStepMode } from './syncStepMode'
+import type { SyncStepMode } from './syncStepMode'
 
 const log = getServiceChildLogger('githubOrgsJob')
 
@@ -27,6 +37,8 @@ interface GithubOrgsJobDeps {
   metadataStore: Pick<MetadataStore, 'markCompleted' | 'markFailed' | 'releaseClaim'>
   qx: QueryExecutor
   fetchGithubAccount: FetchGithubAccount
+  fetchGithubOrgRepos: FetchGithubOrgRepos
+  connectRepos: ConnectRepos
   dryRun: boolean
 }
 
@@ -52,10 +64,16 @@ async function readGithubOrgsExport(
   return { orgs, invalidRows }
 }
 
-async function logGithubOrgChecks(
+async function syncGithubOrgs(
   job: SnowflakeExportJob,
   orgs: PccGithubOrg[],
-  { qx, fetchGithubAccount }: Pick<GithubOrgsJobDeps, 'qx' | 'fetchGithubAccount'>,
+  mode: SyncStepMode,
+  {
+    qx,
+    fetchGithubAccount,
+    fetchGithubOrgRepos,
+    connectRepos,
+  }: Pick<GithubOrgsJobDeps, 'qx' | 'fetchGithubAccount' | 'fetchGithubOrgRepos' | 'connectRepos'>,
 ): Promise<void> {
   const jobId = job.id
   const wholeExport =
@@ -73,23 +91,53 @@ async function logGithubOrgChecks(
     log.info({ jobId, ...check }, 'PCC GitHub org checked')
   }
   log.info({ jobId, checked: checks.length, ...countByOutcome(checks) }, 'PCC GitHub orgs checked')
+
+  const limits = readGithubOrgConnectionLimits()
+  const repoLists = await listGithubOrgRepos(githubOrgsToList(checks), fetchGithubOrgRepos)
+  const connections = planGithubOrgConnections(checks, repoLists, limits)
+  for (const { repoUrls, ...connection } of connections) {
+    log.info({ jobId, ...connection, repos: repoUrls.length }, 'PCC GitHub org connection planned')
+  }
+  log.info(
+    { jobId, ...limits, ...summarizeGithubOrgConnections(connections) },
+    'PCC GitHub org connections planned',
+  )
+
+  if (mode === 'on') {
+    await connectPlannedGithubOrgs(jobId, connections, { qx, connectRepos })
+  }
 }
 
 export async function processGithubOrgsJob(
   job: SnowflakeExportJob,
-  { s3Service, metadataStore, qx, fetchGithubAccount, dryRun }: GithubOrgsJobDeps,
+  {
+    s3Service,
+    metadataStore,
+    qx,
+    fetchGithubAccount,
+    fetchGithubOrgRepos,
+    connectRepos,
+    dryRun,
+  }: GithubOrgsJobDeps,
 ): Promise<void> {
   const startTime = Date.now()
   log.info({ jobId: job.id, s3Path: job.s3Path, dryRun }, 'Processing PCC GitHub orgs job')
 
   try {
-    const mode = readGithubOrgSyncMode()
+    const mode = effectiveSyncStepMode(readGithubOrgSyncMode(), dryRun)
     const { orgs, invalidRows } = await readGithubOrgsExport(job.s3Path, s3Service)
     log.info(
       { jobId: job.id, mode, invalidRows, ...summarizeGithubOrgs(orgs) },
       'PCC GitHub orgs export read',
     )
-    if (mode !== 'off') await logGithubOrgChecks(job, orgs, { qx, fetchGithubAccount })
+    if (mode !== 'off') {
+      await syncGithubOrgs(job, orgs, mode, {
+        qx,
+        fetchGithubAccount,
+        fetchGithubOrgRepos,
+        connectRepos,
+      })
+    }
 
     if (dryRun) {
       await releaseClaimBestEffort(metadataStore, job.id)

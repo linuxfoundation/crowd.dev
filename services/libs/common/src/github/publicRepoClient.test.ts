@@ -78,6 +78,25 @@ describe('fetchPublicOrgRepos', () => {
     )
   })
 
+  it('keeps archived repositories when asked to and still leaves forks out', async () => {
+    const repos = [
+      ...page(['live']),
+      ...page(['old'], { archived: true }),
+      ...page(['mirror'], { fork: true }),
+      ...page(['old-mirror'], { archived: true, fork: true }),
+    ]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(200, repos)))
+
+    const result = await fetchPublicOrgRepos('openbmc', 'token', 100, undefined, {
+      includeArchived: true,
+    })
+
+    expect(result).toEqual({
+      repoUrls: ['https://github.com/openbmc/live', 'https://github.com/openbmc/old'],
+      exceededLimit: false,
+    })
+  })
+
   it('stops at the limit and reports that the organization is larger', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(200, page(['a', 'b', 'c']))))
 

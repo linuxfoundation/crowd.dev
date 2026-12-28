@@ -10,6 +10,7 @@
 import { DEFAULT_TENANT_ID } from '@crowd/common'
 import { DbConnOrTx, DbConnection, WRITE_DB_CONFIG, getDbConnection, pgpQx } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
+import { connectReposToSegment } from '@crowd/project-onboarding'
 import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/slack'
 import { MetadataStore, S3Service, SnowflakeExportJob } from '@crowd/snowflake'
 
@@ -35,7 +36,7 @@ import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existin
 import type { CdpSubprojectIndex, ExistingProjectCandidate } from './existingProjects'
 import { findSegmentOfExport } from './exportedSegment'
 import type { SegmentRow } from './exportedSegment'
-import { fetchGithubAccount } from './githubOrgLookup'
+import { fetchGithubAccount, fetchGithubOrgRepos } from './githubOrgLookup'
 import { GITHUB_ORGS_PLATFORM } from './githubOrgs'
 import { processGithubOrgsJob } from './githubOrgsJob'
 import {
@@ -191,6 +192,8 @@ export class PccProjectConsumer {
         metadataStore: this.metadataStore,
         qx: pgpQx(this.db),
         fetchGithubAccount,
+        fetchGithubOrgRepos,
+        connectRepos: connectReposToSegment,
         dryRun: this.dryRun,
       })
       return
