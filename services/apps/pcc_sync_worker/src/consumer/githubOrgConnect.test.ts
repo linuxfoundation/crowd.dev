@@ -81,6 +81,12 @@ describe('connectPlannedGithubOrgs', () => {
       orgsConnected: 3,
       reposConnected: 6,
       orgsNotRecorded: 0,
+      connected: [
+        { githubOrg: 'uptane', cdpProjectSlug: 'slug-s1', repos: 2 },
+        { githubOrg: 'uptane-labs', cdpProjectSlug: 'slug-s1', repos: 2 },
+        { githubOrg: 'spdx', cdpProjectSlug: 'slug-s2', repos: 2 },
+      ],
+      failures: [],
     })
   })
 
@@ -117,7 +123,14 @@ describe('connectPlannedGithubOrgs', () => {
     )
 
     expect(recordedOrgs(qx)).toEqual(['spdx'])
-    expect(summary).toMatchObject({ projectsConnected: 1, projectsFailed: 1, orgsConnected: 1 })
+    expect(summary).toMatchObject({
+      projectsConnected: 1,
+      projectsFailed: 1,
+      orgsConnected: 1,
+      failures: [
+        { cdpProjectSlug: 'slug-s1', githubOrgs: ['refused'], error: 'repoAlreadyMapped' },
+      ],
+    })
   })
 
   test('goes on with the next project when a connection throws', async () => {
