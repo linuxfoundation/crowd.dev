@@ -83,15 +83,18 @@ class AuthService {
         const { id } = decoded
         const jwtTokenIat = decoded.iat
 
-        UserRepository.findById(id, {
-          ...options,
-          bypassPermissionValidation: true,
-        })
-          .then((user) => {
+        Promise.all([
+          UserRepository.findById(id, {
+            ...options,
+            bypassPermissionValidation: true,
+          }),
+          UserRepository.findJwtTokenInvalidBefore(id, options),
+        ])
+          .then(([user, jwtTokenInvalidBefore]) => {
             const isTokenManuallyExpired =
               user &&
-              user.jwtTokenInvalidBefore &&
-              moment.unix(jwtTokenIat).isBefore(moment(user.jwtTokenInvalidBefore))
+              jwtTokenInvalidBefore &&
+              moment.unix(jwtTokenIat).isBefore(moment(jwtTokenInvalidBefore))
 
             if (isTokenManuallyExpired) {
               reject(new Error401())
@@ -140,6 +143,7 @@ class AuthService {
       if (user && !canLinkSsoIdentity(user, { provider, providerId, emailVerified })) {
         throw new Error401()
       }
+      const issuedAt = moment().startOf('second')
       if (user && (user.provider !== provider || user.providerId !== providerId)) {
         await UserRepository.update(
           user.id,
@@ -149,8 +153,9 @@ class AuthService {
             provider,
             providerId,
             emailVerified,
+            jwtTokenInvalidBefore: issuedAt.toDate(),
           },
-          options,
+          { ...options, transaction },
         )
       }
       if (user) {
@@ -240,7 +245,7 @@ class AuthService {
         }
       }
 
-      const token = jwt.sign({ id: user.id }, API_CONFIG.jwtSecret, {
+      const token = jwt.sign({ id: user.id, iat: issuedAt.unix() }, API_CONFIG.jwtSecret, {
         expiresIn: API_CONFIG.jwtExpiresIn,
       })
 

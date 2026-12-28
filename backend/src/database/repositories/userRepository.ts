@@ -130,11 +130,21 @@ export default class UserRepository {
         providerId: data.providerId || null,
         emailVerified: data.emailVerified || null,
         updatedById: currentUser.id,
+        ...(data.jwtTokenInvalidBefore && { jwtTokenInvalidBefore: data.jwtTokenInvalidBefore }),
       },
       { transaction },
     )
 
     return this.findById(user.id, options)
+  }
+
+  static async findJwtTokenInvalidBefore(id, options: IRepositoryOptions): Promise<Date | null> {
+    const record = await options.database.user.findByPk(id, {
+      attributes: ['jwtTokenInvalidBefore'],
+      transaction: SequelizeRepository.getTransaction(options),
+    })
+
+    return record?.jwtTokenInvalidBefore ?? null
   }
 
   static async findByEmail(email, options: IRepositoryOptions) {
