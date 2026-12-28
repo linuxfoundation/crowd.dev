@@ -86,6 +86,7 @@ describe('checkGithubOrgs', () => {
         pccProjectId: SPDX,
         pccProjectName: 'SPDX',
         outcome: 'ready-to-connect',
+        cdpSegmentId: SPDX_SEGMENT,
         cdpProjectSlug: 'spdx',
         reposOnCdpProject: 0,
         orgReposOnOtherCdpProjects: 0,

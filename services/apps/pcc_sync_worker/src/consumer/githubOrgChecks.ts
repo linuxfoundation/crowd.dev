@@ -5,10 +5,10 @@ import type { QueryExecutor } from '@crowd/database'
 import { SegmentStatus } from '@crowd/types'
 
 import type { GithubOrgLookup } from './githubOrgLookup'
+import { GITHUB_ORG_REPO_LIMIT } from './githubOrgs'
 import type { PccGithubOrg } from './githubOrgs'
 
 const PCC_ACTIVE_STATUS = 'Active'
-const MAX_ORG_REPOS_TO_CONNECT = 100
 
 export type GithubOrgOutcome =
   | 'skip-pcc-project-not-found'
@@ -64,6 +64,7 @@ export interface GithubOrgCheck {
   pccProjectId: string
   pccProjectName: string | null
   outcome: GithubOrgOutcome
+  cdpSegmentId: string | null
   cdpProjectSlug: string | null
   reposOnCdpProject: number
   orgReposOnOtherCdpProjects: number
@@ -72,12 +73,12 @@ export interface GithubOrgCheck {
   reason: string | null
 }
 
-function orgKey(githubOrg: string): string {
+export function githubOrgKey(githubOrg: string): string {
   return githubOrg.trim().toLowerCase()
 }
 
 function stopKey(githubOrg: string, pccProjectId: string): string {
-  return `${orgKey(githubOrg)}|${pccProjectId}`
+  return `${githubOrgKey(githubOrg)}|${pccProjectId}`
 }
 
 function groupTargetsByPccProject(targets: GithubOrgTarget[]): Map<string, GithubOrgTarget[]> {
@@ -93,7 +94,7 @@ function groupTargetsByPccProject(targets: GithubOrgTarget[]): Map<string, Githu
 function countPccProjectsByOrg(orgs: PccGithubOrg[]): Map<string, number> {
   const pccProjectsByOrg = new Map<string, Set<string>>()
   for (const org of orgs) {
-    const key = orgKey(org.githubOrg)
+    const key = githubOrgKey(org.githubOrg)
     const pccProjects = pccProjectsByOrg.get(key) ?? new Set<string>()
     pccProjects.add(org.pccProjectId)
     pccProjectsByOrg.set(key, pccProjects)
@@ -170,7 +171,7 @@ function targetResolver(facts: GithubOrgFacts): (org: PccGithubOrg) => TargetRes
       return { settled: { outcome: 'skip-cdp-project-not-active', target } }
     }
     if (!target.isLF) return { settled: { outcome: 'skip-cdp-project-not-lf', target } }
-    if (target.githubOrgsWithRepos.includes(orgKey(org.githubOrg))) {
+    if (target.githubOrgsWithRepos.includes(githubOrgKey(org.githubOrg))) {
       return { settled: { outcome: 'already-in-cdp', target } }
     }
     return { open: target }
@@ -180,13 +181,13 @@ function targetResolver(facts: GithubOrgFacts): (org: PccGithubOrg) => TargetRes
 export function githubOrgsToLookUp(orgs: PccGithubOrg[], facts: GithubOrgFacts): string[] {
   const resolveTarget = targetResolver(facts)
   const open = orgs.filter((org) => 'open' in resolveTarget(org))
-  return [...new Set(open.map(({ githubOrg }) => orgKey(githubOrg)))]
+  return [...new Set(open.map(({ githubOrg }) => githubOrgKey(githubOrg)))]
 }
 
 function sizeVerdict(lookup: GithubOrgLookup | undefined, target: GithubOrgTarget): Verdict {
   if (lookup?.status !== 'found') return { outcome: 'retry-github-lookup', target }
   if (lookup.publicRepos === 0) return { outcome: 'wait-org-has-no-public-repos', target }
-  if (lookup.publicRepos >= MAX_ORG_REPOS_TO_CONNECT) return { outcome: 'hold-org-too-big', target }
+  if (lookup.publicRepos >= GITHUB_ORG_REPO_LIMIT) return { outcome: 'hold-org-too-big', target }
   return { outcome: 'ready-to-connect', target }
 }
 
@@ -203,14 +204,14 @@ export function checkGithubOrgs(
   const pccProjectsByOrg = countPccProjectsByOrg(orgs)
   const placementsByOrg = groupPlacementsByOrg(facts.orgRepoPlacements)
   const orgReposInCdp = (org: PccGithubOrg, target: GithubOrgTarget | undefined): OrgReposInCdp =>
-    countOrgReposInCdp(placementsByOrg.get(orgKey(org.githubOrg)) ?? [], target?.segmentId)
+    countOrgReposInCdp(placementsByOrg.get(githubOrgKey(org.githubOrg)) ?? [], target?.segmentId)
 
   const judge = (org: PccGithubOrg): Verdict => {
     const resolution = resolveTarget(org)
     if ('settled' in resolution) return resolution.settled
 
     const target = resolution.open
-    const lookup = githubLookups.get(orgKey(org.githubOrg))
+    const lookup = githubLookups.get(githubOrgKey(org.githubOrg))
     if (lookup?.status === 'not-found') return { outcome: 'fix-in-pcc-org-not-on-github', target }
     if (lookup?.status === 'found' && !lookup.isOrganization) {
       return { outcome: 'fix-in-pcc-org-is-a-user', target }
@@ -218,7 +219,7 @@ export function checkGithubOrgs(
 
     const stop = stops.get(stopKey(org.githubOrg, org.pccProjectId))
     if (stop) return stoppedByDecision(stop, target)
-    if ((pccProjectsByOrg.get(orgKey(org.githubOrg)) ?? 0) > 1) {
+    if ((pccProjectsByOrg.get(githubOrgKey(org.githubOrg)) ?? 0) > 1) {
       return { outcome: 'hold-org-on-several-pcc-projects', target }
     }
     if (org.markedShared) return { outcome: 'hold-marked-shared', target }
@@ -236,12 +237,13 @@ export function checkGithubOrgs(
     const candidates = targetsByPccProject.get(org.pccProjectId) ?? []
     const ownTarget = target ?? (candidates.length === 1 ? candidates[0] : undefined)
     const { onOtherProjects, removed } = orgReposInCdp(org, ownTarget)
-    const lookup = githubLookups.get(orgKey(org.githubOrg))
+    const lookup = githubLookups.get(githubOrgKey(org.githubOrg))
     return {
       githubOrg: org.githubOrg,
       pccProjectId: org.pccProjectId,
       pccProjectName: org.pccProjectName,
       outcome,
+      cdpSegmentId: target?.segmentId ?? null,
       cdpProjectSlug: target?.slug ?? null,
       reposOnCdpProject: target?.repos ?? 0,
       orgReposOnOtherCdpProjects: onOtherProjects,
@@ -355,7 +357,7 @@ export async function loadGithubOrgFacts(
   orgs: PccGithubOrg[],
 ): Promise<GithubOrgFacts> {
   const pccProjectIds = [...new Set(orgs.map(({ pccProjectId }) => pccProjectId))]
-  const githubOrgs = [...new Set(orgs.map(({ githubOrg }) => orgKey(githubOrg)))]
+  const githubOrgs = [...new Set(orgs.map(({ githubOrg }) => githubOrgKey(githubOrg)))]
   const [targets, pccProjectIdsOnOtherCdpLevels, orgRepoPlacements, stops] = await Promise.all([
     loadGithubOrgTargets(qx, pccProjectIds),
     loadPccProjectIdsOnOtherCdpLevels(qx, pccProjectIds),
