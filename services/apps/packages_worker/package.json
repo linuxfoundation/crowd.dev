@@ -101,7 +101,7 @@
     "@crowd/slack": "workspace:*",
     "@crowd/temporal": "workspace:*",
     "@crowd/types": "workspace:*",
-    "@dsnp/parquetjs": "^1.7.0",
+    "@dsnp/parquetjs": "^1.9.4",
     "@google-cloud/bigquery": "^8.3.1",
     "@google-cloud/storage": "7.19.0",
     "@temporalio/activity": "catalog:",
