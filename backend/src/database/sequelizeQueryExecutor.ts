@@ -8,13 +8,15 @@ export class SequelizeQueryExecutor implements QueryExecutor {
   constructor(
     private readonly sequelize: Sequelize,
     private readonly noTransaction = false,
+    private readonly readFromPrimary = false,
   ) {}
 
   protected prepareOptions(options: any): any {
     // When noTransaction=true, explicitly opt out of any CLS or implicit
     // transaction binding — used for background/fire-and-forget work that
     // must not inherit a parent request's transaction.
-    return this.noTransaction ? { ...options, transaction: null } : options
+    const prepared = this.noTransaction ? { ...options, transaction: null } : options
+    return this.readFromPrimary ? { ...prepared, useMaster: true } : prepared
   }
 
   select(query: string, params?: object): Promise<any> {
@@ -116,13 +118,9 @@ export class TransactionalSequelizeQueryExecutor extends SequelizeQueryExecutor 
   }
 }
 
-export class PrimarySequelizeQueryExecutor extends SequelizeQueryExecutor {
-  protected prepareOptions(options: any): any {
-    return {
-      ...super.prepareOptions(options),
-      useMaster: true,
-    }
-  }
+interface SequelizeExecutorOptions {
+  database: { sequelize: Sequelize }
+  transaction?: Transaction
 }
 
 export function optionsQx(options: any): QueryExecutor {
@@ -134,13 +132,13 @@ export function optionsQx(options: any): QueryExecutor {
   return new SequelizeQueryExecutor(seq)
 }
 
-export function optionsPrimaryQx(options: any): QueryExecutor {
+export function optionsPrimaryQx(options: SequelizeExecutorOptions): QueryExecutor {
   const seq = options.database.sequelize
   if (options.transaction) {
     return new TransactionalSequelizeQueryExecutor(seq, options.transaction)
   }
 
-  return new PrimarySequelizeQueryExecutor(seq)
+  return new SequelizeQueryExecutor(seq, false, true)
 }
 
 /**
