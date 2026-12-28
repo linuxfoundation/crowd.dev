@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { Error401 } from '@crowd/common'
+import { Error401, Error403 } from '@crowd/common'
 
 import AuthService from '../../services/auth/authService'
 import authSignOut from './authSignOut'
@@ -21,7 +21,10 @@ vi.mock('@crowd/data-access-layer/src/users', async (importOriginal) => ({
   },
   findUserById: async () => ({ jwtTokenInvalidBefore: mocks.invalidBefore }),
 }))
-vi.mock('../../database/sequelizeQueryExecutor', () => ({ optionsQx: vi.fn() }))
+vi.mock('../../database/sequelizeQueryExecutor', () => ({
+  optionsQx: vi.fn(),
+  optionsPrimaryQx: vi.fn(),
+}))
 vi.mock('../../database/repositories/sequelizeRepository', () => ({ default: {} }))
 vi.mock('../../database/repositories/tenantUserRepository', () => ({ default: {} }))
 vi.mock('../../database/repositories/userRepository', () => ({
@@ -62,4 +65,14 @@ describe('sign-out', () => {
       emailVerified: true,
     })
   })
+
+  it.each([undefined, {}])(
+    'rejects a sign-out without a signed-in user (%o)',
+    async (currentUser) => {
+      await expect(
+        authSignOut({ currentUser, responseHandler: { success: vi.fn() } }, {}),
+      ).rejects.toBeInstanceOf(Error403)
+      expect(mocks.invalidBefore).toBeNull()
+    },
+  )
 })

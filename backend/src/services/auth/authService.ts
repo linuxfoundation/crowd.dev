@@ -9,7 +9,7 @@ import { API_CONFIG, SSO_CONFIG } from '../../conf'
 import SequelizeRepository from '../../database/repositories/sequelizeRepository'
 import TenantUserRepository from '../../database/repositories/tenantUserRepository'
 import UserRepository from '../../database/repositories/userRepository'
-import { optionsQx } from '../../database/sequelizeQueryExecutor'
+import { optionsPrimaryQx } from '../../database/sequelizeQueryExecutor'
 import Roles from '../../security/roles'
 import identify from '../../segment/identify'
 import track from '../../segment/track'
@@ -90,7 +90,7 @@ class AuthService {
             ...options,
             bypassPermissionValidation: true,
           }),
-          findUserById(optionsQx(options), id, [UserField.JWT_TOKEN_INVALID_BEFORE]),
+          findUserById(optionsPrimaryQx(options), id, [UserField.JWT_TOKEN_INVALID_BEFORE]),
         ])
           .then(([user, tokenState]) => {
             const isTokenManuallyExpired =
