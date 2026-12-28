@@ -179,6 +179,42 @@ describe('planGithubOrgConnections', () => {
     })
   })
 
+  test.each([
+    'hold-org-too-big',
+    'hold-marked-shared',
+    'hold-org-repos-on-other-cdp-projects',
+    'hold-org-on-several-pcc-projects',
+    'hold-decision',
+  ] as const)('waits to connect a CDP project while one of its orgs is in %s', (outcome) => {
+    const checks = [
+      ready('laminas-api-tools', 'laminas'),
+      { ...ready('laminas', 'laminas'), outcome },
+      ready('tiny'),
+    ]
+    const repoLists = [repos('laminas-api-tools', 3), repos('tiny', 1)]
+
+    expect(stepsOf(checks, repoLists)).toEqual({
+      'laminas-api-tools': 'wait-for-org-of-same-project',
+      tiny: 'connect-this-run',
+    })
+  })
+
+  test.each([
+    'wait-org-has-no-public-repos',
+    'fix-in-pcc-org-not-on-github',
+    'fix-in-pcc-org-is-a-user',
+  ] as const)('connects a CDP project even when one of its orgs is in %s', (outcome) => {
+    const checks = [ready('cip', 'cip'), { ...ready('cip-project', 'cip'), outcome }]
+
+    expect(stepsOf(checks, [repos('cip', 1)])).toEqual({ cip: 'connect-this-run' })
+  })
+
+  test('does not wait for a held org of another CDP project', () => {
+    const checks = [ready('tiny'), held('finos')]
+
+    expect(stepsOf(checks, [repos('tiny', 1)])).toEqual({ tiny: 'connect-this-run' })
+  })
+
   test('plans nothing when no org is ready', () => {
     expect(planGithubOrgConnections([held('finos')], new Map(), limits())).toEqual([])
   })
