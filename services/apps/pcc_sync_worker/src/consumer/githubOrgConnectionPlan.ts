@@ -9,6 +9,7 @@ export type GithubOrgConnectionStep =
   | 'nothing-to-connect'
   | 'wait-for-org-of-same-project'
   | 'retry-repo-list'
+  | 'hold-org-changed-on-github'
 
 export interface GithubOrgConnection {
   githubOrg: string
