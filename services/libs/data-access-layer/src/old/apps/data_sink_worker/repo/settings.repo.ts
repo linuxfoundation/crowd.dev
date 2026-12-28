@@ -23,7 +23,7 @@ export default class SettingsRepository extends RepositoryBase<SettingsRepositor
     segmentId: string,
   ): Promise<void> {
     if (isInvalidActivityTypeKey(platform) || isInvalidActivityTypeKey(type)) {
-      throw new Error(`Invalid activity type key: platform=${platform} type=${type}`)
+      throw new Error('Invalid activity type key.')
     }
 
     const defaultTypes = hasOwnKey(DEFAULT_ACTIVITY_TYPE_SETTINGS, platform)
