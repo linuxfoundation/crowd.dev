@@ -4,6 +4,11 @@ import { DEFAULT_ACTIVITY_TYPE_SETTINGS } from '@crowd/integrations/src/integrat
 import { Logger } from '@crowd/logging'
 import { PlatformType } from '@crowd/types'
 
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+const hasOwnKey = (obj: object, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(obj, key)
+
 export default class SettingsRepository extends RepositoryBase<SettingsRepository> {
   constructor(store: DbStore, parentLog: Logger) {
     super(store, parentLog)
@@ -14,9 +19,15 @@ export default class SettingsRepository extends RepositoryBase<SettingsRepositor
     type: string,
     segmentId: string,
   ): Promise<void> {
-    const defaultTypes = DEFAULT_ACTIVITY_TYPE_SETTINGS[platform]
+    if (RESERVED_KEYS.has(platform) || RESERVED_KEYS.has(type)) {
+      throw new Error(`Invalid activity type key: platform=${platform} type=${type}`)
+    }
 
-    if (defaultTypes && type in defaultTypes) {
+    const defaultTypes = hasOwnKey(DEFAULT_ACTIVITY_TYPE_SETTINGS, platform)
+      ? DEFAULT_ACTIVITY_TYPE_SETTINGS[platform]
+      : undefined
+
+    if (defaultTypes && hasOwnKey(defaultTypes, type)) {
       return
     }
 
@@ -29,11 +40,11 @@ export default class SettingsRepository extends RepositoryBase<SettingsRepositor
 
     const custom = results.customActivityTypes
 
-    if (platform in custom && type in custom[platform]) {
+    if (hasOwnKey(custom, platform) && hasOwnKey(custom[platform], type)) {
       return
     }
 
-    if (!(platform in custom)) {
+    if (!hasOwnKey(custom, platform)) {
       custom[platform] = {}
     }
 
