@@ -81,10 +81,15 @@ function projectsOfThisRun(
   return segmentIds
 }
 
-function projectsWithoutEveryLookup(checks: GithubOrgCheck[]): Set<string> {
+function mayStillBeConnected(outcome: GithubOrgCheck['outcome']): boolean {
+  return outcome === 'retry-github-lookup' || outcome.startsWith('hold-')
+}
+
+// A project connected without one of its orgs has code from then on, and that org is held for good.
+function projectsWithAnOrgToWaitFor(checks: GithubOrgCheck[]): Set<string> {
   const segmentIds = new Set<string>()
   for (const { outcome, cdpSegmentId } of checks) {
-    if (outcome === 'retry-github-lookup' && cdpSegmentId !== null) segmentIds.add(cdpSegmentId)
+    if (mayStillBeConnected(outcome) && cdpSegmentId !== null) segmentIds.add(cdpSegmentId)
   }
   return segmentIds
 }
@@ -96,12 +101,12 @@ export function planGithubOrgConnections(
 ): GithubOrgConnection[] {
   const ready = checks.filter(isReady)
   const listOf = (check: ReadyGithubOrg) => repoLists.get(githubOrgKey(check.githubOrg))
-  const withoutEveryLookup = projectsWithoutEveryLookup(checks)
+  const withAnOrgToWaitFor = projectsWithAnOrgToWaitFor(checks)
   const withoutEveryList = new Set(
     ready.filter((check) => listOf(check)?.status !== 'listed').map((check) => check.cdpSegmentId),
   )
   const stepOf = (cdpSegmentId: string, repoUrls: string[]): GithubOrgConnectionStep => {
-    if (withoutEveryLookup.has(cdpSegmentId)) return 'wait-for-org-of-same-project'
+    if (withAnOrgToWaitFor.has(cdpSegmentId)) return 'wait-for-org-of-same-project'
     if (withoutEveryList.has(cdpSegmentId)) return 'retry-repo-list'
     return repoUrls.length === 0 ? 'nothing-to-connect' : 'connect-on-a-later-run'
   }
