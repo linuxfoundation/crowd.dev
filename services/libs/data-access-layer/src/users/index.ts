@@ -26,10 +26,32 @@ export enum UserField {
   ACCEPTED_TERMS_AND_PRIVACY = 'acceptedTermsAndPrivacy',
 }
 
+export async function lockUserForUpdate(qx: QueryExecutor, userId: string): Promise<void> {
+  await qx.select(`SELECT id FROM users WHERE id = $(userId) FOR UPDATE`, { userId })
+}
+
 export async function findUserById<T extends UserField>(
   qx: QueryExecutor,
   userId: string,
   fields: T[],
 ): Promise<QueryResult<T>> {
   return queryTableById(qx, 'users', Object.values(UserField), userId, fields)
+}
+
+export async function setUserJwtTokenInvalidBefore(
+  qx: QueryExecutor,
+  userId: string,
+  invalidBefore: Date,
+): Promise<void> {
+  await qx.result(
+    `
+    UPDATE users
+    SET "jwtTokenInvalidBefore" = GREATEST("jwtTokenInvalidBefore", $(invalidBefore)), "updatedAt" = now()
+    WHERE id = $(userId)
+    `,
+    {
+      userId,
+      invalidBefore,
+    },
+  )
 }

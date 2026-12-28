@@ -130,7 +130,6 @@ export default class UserRepository {
         providerId: data.providerId || null,
         emailVerified: data.emailVerified || null,
         updatedById: currentUser.id,
-        ...(data.jwtTokenInvalidBefore && { jwtTokenInvalidBefore: data.jwtTokenInvalidBefore }),
       },
       { transaction },
     )

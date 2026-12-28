@@ -2,14 +2,19 @@ import jwt from 'jsonwebtoken'
 import moment from 'moment'
 
 import { Error401 } from '@crowd/common'
-import { UserField, findUserById } from '@crowd/data-access-layer/src/users'
+import {
+  UserField,
+  findUserById,
+  lockUserForUpdate,
+  setUserJwtTokenInvalidBefore,
+} from '@crowd/data-access-layer/src/users'
 import { getServiceChildLogger } from '@crowd/logging'
 
 import { API_CONFIG, SSO_CONFIG } from '../../conf'
 import SequelizeRepository from '../../database/repositories/sequelizeRepository'
 import TenantUserRepository from '../../database/repositories/tenantUserRepository'
 import UserRepository from '../../database/repositories/userRepository'
-import { optionsQx } from '../../database/sequelizeQueryExecutor'
+import { optionsPrimaryQx, optionsQx } from '../../database/sequelizeQueryExecutor'
 import Roles from '../../security/roles'
 import identify from '../../segment/identify'
 import track from '../../segment/track'
@@ -17,6 +22,13 @@ import TenantService from '../tenantService'
 import { canLinkSsoIdentity } from './ssoIdentity'
 
 const log = getServiceChildLogger('AuthService')
+
+async function findSsoUser(providerId, email, options) {
+  return (
+    (await UserRepository.findByProviderId(providerId, options)) ??
+    (await UserRepository.findByEmail(email, options))
+  )
+}
 
 class AuthService {
   static async handleOnboard(
@@ -90,7 +102,7 @@ class AuthService {
             ...options,
             bypassPermissionValidation: true,
           }),
-          findUserById(optionsQx(options), id, [UserField.JWT_TOKEN_INVALID_BEFORE]),
+          findUserById(optionsPrimaryQx(options), id, [UserField.JWT_TOKEN_INVALID_BEFORE]),
         ])
           .then(([user, tokenState]) => {
             const isTokenManuallyExpired =
@@ -138,9 +150,11 @@ class AuthService {
     const transaction = await SequelizeRepository.createTransaction(options)
 
     try {
-      let user = await UserRepository.findByProviderId(providerId, options)
-      if (!user) {
-        user = await UserRepository.findByEmail(email, options)
+      const transactionOptions = { ...options, transaction }
+      let user = await findSsoUser(providerId, email, options)
+      if (user) {
+        await lockUserForUpdate(optionsQx(transactionOptions), user.id)
+        user = await findSsoUser(providerId, email, transactionOptions)
       }
       if (user && !canLinkSsoIdentity(user, { provider, providerId, emailVerified })) {
         throw new Error401()
@@ -155,9 +169,13 @@ class AuthService {
             provider,
             providerId,
             emailVerified,
-            jwtTokenInvalidBefore: issuedAt.toDate(),
           },
-          { ...options, transaction },
+          transactionOptions,
+        )
+        await setUserJwtTokenInvalidBefore(
+          optionsQx(transactionOptions),
+          user.id,
+          issuedAt.toDate(),
         )
       }
       if (user) {

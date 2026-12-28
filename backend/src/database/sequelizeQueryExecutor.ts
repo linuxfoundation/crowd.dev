@@ -116,6 +116,15 @@ export class TransactionalSequelizeQueryExecutor extends SequelizeQueryExecutor 
   }
 }
 
+export class PrimarySequelizeQueryExecutor extends SequelizeQueryExecutor {
+  protected prepareOptions(options: any): any {
+    return {
+      ...super.prepareOptions(options),
+      useMaster: true,
+    }
+  }
+}
+
 export function optionsQx(options: any): QueryExecutor {
   const seq = options.database.sequelize
   if (options.transaction) {
@@ -123,6 +132,15 @@ export function optionsQx(options: any): QueryExecutor {
   }
 
   return new SequelizeQueryExecutor(seq)
+}
+
+export function optionsPrimaryQx(options: any): QueryExecutor {
+  const seq = options.database.sequelize
+  if (options.transaction) {
+    return new TransactionalSequelizeQueryExecutor(seq, options.transaction)
+  }
+
+  return new PrimarySequelizeQueryExecutor(seq)
 }
 
 /**
