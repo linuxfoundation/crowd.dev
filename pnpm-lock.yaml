@@ -59,7 +59,7 @@ overrides:
   '@nangohq/types>axios': 1.23.0
   protobufjs@<7.6.6: 7.6.6
   omit-deep-by-values>lodash: ^4.18.1
-  semver@>=7.0.0 <7.5.2: 7.8.6
+  simple-update-notifier@1.1.0>semver: 7.8.6
 
 importers:
 
@@ -20487,7 +20487,7 @@ snapshots:
       ora: 5.4.1
       parse-link-header: 2.0.0
       read: 1.0.7
-      semver: 7.8.6
+      semver: 7.6.0
       tmp-promise: 3.0.3
       update-notifier: 5.1.0
     transitivePeerDependencies:
@@ -21099,7 +21099,7 @@ snapshots:
 
   simple-update-notifier@2.0.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.6.0
 
   slack-block-builder@2.8.0: {}
 
@@ -22084,7 +22084,7 @@ snapshots:
       is-yarn-global: 0.3.0
       latest-version: 5.1.0
       pupa: 2.1.1
-      semver: 7.8.6
+      semver: 7.6.0
       semver-diff: 3.1.1
       xdg-basedir: 4.0.0
 
