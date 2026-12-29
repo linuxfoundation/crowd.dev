@@ -32,6 +32,7 @@ function target(overrides: Partial<GithubOrgTarget> = {}): GithubOrgTarget {
     pccProjectId: SPDX,
     status: SegmentStatus.ACTIVE,
     isLF: true,
+    hasInsightsProject: true,
     repos: 0,
     githubOrgsWithRepos: [],
     ...overrides,
@@ -65,7 +66,7 @@ function onGithub(lookup: GithubOrgLookup, githubOrg = 'spdx'): GithubLookups {
 }
 
 function organization(publicRepos = 12): GithubOrgLookup {
-  return { status: 'found', isOrganization: true, publicRepos }
+  return { status: 'found', githubOrgId: 1489953, isOrganization: true, publicRepos }
 }
 
 const SPDX_ON_GITHUB = onGithub(organization())
@@ -86,11 +87,13 @@ describe('checkGithubOrgs', () => {
         pccProjectId: SPDX,
         pccProjectName: 'SPDX',
         outcome: 'ready-to-connect',
+        cdpSegmentId: SPDX_SEGMENT,
         cdpProjectSlug: 'spdx',
         reposOnCdpProject: 0,
         orgReposOnOtherCdpProjects: 0,
         orgReposRemovedFromCdp: 0,
         orgPublicReposOnGithub: 12,
+        githubOrgId: 1489953,
         reason: null,
       },
     ])
@@ -104,7 +107,12 @@ describe('checkGithubOrgs', () => {
   })
 
   test('sends an org back to PCC when the name belongs to a personal account', () => {
-    const personalAccount = onGithub({ status: 'found', isOrganization: false, publicRepos: 3 })
+    const personalAccount = onGithub({
+      status: 'found',
+      githubOrgId: 7,
+      isOrganization: false,
+      publicRepos: 3,
+    })
 
     expect(outcomeOf(org(), facts(), personalAccount)).toBe('fix-in-pcc-org-is-a-user')
   })
@@ -210,6 +218,13 @@ describe('checkGithubOrgs', () => {
     expect(outcomeOf(org(), facts({ targets: [target({ isLF: false })] }))).toBe(
       'skip-cdp-project-not-lf',
     )
+  })
+
+  test('holds an org whose CDP project has no Insights project to attach repositories to', () => {
+    const targets = [target({ hasInsightsProject: false })]
+
+    expect(outcomeOf(org(), facts({ targets }))).toBe('hold-cdp-project-has-no-insights-project')
+    expect(githubOrgsToLookUp([org()], facts({ targets }))).toEqual([])
   })
 
   test('reports an org as already in CDP when the project has repositories of that org', () => {

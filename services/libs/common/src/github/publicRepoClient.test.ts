@@ -78,6 +78,25 @@ describe('fetchPublicOrgRepos', () => {
     )
   })
 
+  it('keeps archived repositories when asked to and still leaves forks out', async () => {
+    const repos = [
+      ...page(['live']),
+      ...page(['old'], { archived: true }),
+      ...page(['mirror'], { fork: true }),
+      ...page(['old-mirror'], { archived: true, fork: true }),
+    ]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(200, repos)))
+
+    const result = await fetchPublicOrgRepos('openbmc', 'token', 100, undefined, {
+      includeArchived: true,
+    })
+
+    expect(result).toEqual({
+      repoUrls: ['https://github.com/openbmc/live', 'https://github.com/openbmc/old'],
+      exceededLimit: false,
+    })
+  })
+
   it('stops at the limit and reports that the organization is larger', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(200, page(['a', 'b', 'c']))))
 
@@ -185,17 +204,21 @@ describe('fetchGithubAccountProfile', () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
-        jsonResponse(200, { login: 'SPDX', type: 'Organization', public_repos: 42 }),
+        jsonResponse(200, { id: 1489953, login: 'SPDX', type: 'Organization', public_repos: 42 }),
       )
-      .mockResolvedValueOnce(jsonResponse(200, { login: 'Open-MV', type: 'User', public_repos: 0 }))
+      .mockResolvedValueOnce(
+        jsonResponse(200, { id: 7, login: 'Open-MV', type: 'User', public_repos: 0 }),
+      )
     vi.stubGlobal('fetch', fetchMock)
 
     expect(await fetchGithubAccountProfile('spdx', 'token')).toEqual({
+      id: 1489953,
       login: 'SPDX',
       isOrganization: true,
       publicRepos: 42,
     })
     expect(await fetchGithubAccountProfile('open-mv', 'token')).toEqual({
+      id: 7,
       login: 'Open-MV',
       isOrganization: false,
       publicRepos: 0,

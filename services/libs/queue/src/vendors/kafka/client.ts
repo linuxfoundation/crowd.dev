@@ -218,6 +218,10 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
             `the consumer crashed and won't restart: ${event.payload.error?.message}`,
           )
         }
+        if (!event.payload.restart) {
+          await this.shutdown('consumer crashed', 1)
+          return
+        }
         await this.handleConsumerError(groupId, consumer)
       })
       this.consumers.set(groupId, consumer)
@@ -279,13 +283,7 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
         `Max reconnection attempts (${this.MAX_RECONNECT_ATTEMPTS}) reached for consumer ${groupId}`,
       )
 
-      // try to gracefully shutdown but with an error code so that the service is restarted
-      this.stop()
-      await timeout(1000)
-      if (this.stopping) {
-        return
-      }
-      process.exit(1)
+      await this.shutdown('consumer reconnect failed', 1)
     }
   }
 
@@ -607,33 +605,33 @@ export class KafkaQueueService extends LoggerBase implements IQueue {
     }
     this.shutdownHandlersRegistered = true
 
-    const shutdown = async (signal: string) => {
-      if (this.shuttingDown) {
-        this.log.info({ signal }, 'Shutdown already in progress, ignoring the signal')
-        return
-      }
-      this.shuttingDown = true
+    process.on('SIGTERM', () => void this.shutdown('SIGTERM', 0))
+    process.on('SIGINT', () => void this.shutdown('SIGINT', 0))
+  }
 
-      this.log.info(
-        { signal, processing: this.processingMessages },
-        'Stopping Kafka consumers, waiting for messages in progress!',
-      )
-      const deadline = performance.now() + SHUTDOWN_DRAIN_TIMEOUT_MS
-      const drained = await this.drain(SHUTDOWN_DRAIN_TIMEOUT_MS)
-      await this.runShutdownHooks(deadline)
-      if (drained) {
-        this.log.info('All messages in progress finished, Kafka consumers stopped')
-      } else {
-        this.log.warn(
-          { processing: this.processingMessages },
-          'Messages still in progress when the shutdown timeout ran out!',
-        )
-      }
-      process.exit(0)
+  private async shutdown(reason: string, exitCode: number) {
+    if (this.shuttingDown) {
+      this.log.info({ reason }, 'Shutdown already in progress, ignoring the request')
+      return
     }
+    this.shuttingDown = true
 
-    process.on('SIGTERM', () => void shutdown('SIGTERM'))
-    process.on('SIGINT', () => void shutdown('SIGINT'))
+    this.log.info(
+      { reason, processing: this.processingMessages },
+      'Stopping Kafka consumers, waiting for messages in progress!',
+    )
+    const deadline = performance.now() + SHUTDOWN_DRAIN_TIMEOUT_MS
+    const drained = await this.drain(SHUTDOWN_DRAIN_TIMEOUT_MS)
+    await this.runShutdownHooks(deadline)
+    if (drained) {
+      this.log.info('All messages in progress finished, Kafka consumers stopped')
+    } else {
+      this.log.warn(
+        { processing: this.processingMessages },
+        'Messages still in progress when the shutdown timeout ran out!',
+      )
+    }
+    process.exit(exitCode)
   }
 
   public onShutdown(hook: () => Promise<void> | void): void {
