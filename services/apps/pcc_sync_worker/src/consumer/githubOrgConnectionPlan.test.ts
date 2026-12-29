@@ -21,6 +21,7 @@ function ready(githubOrg: string, cdpProjectSlug = githubOrg.toLowerCase()): Git
     orgReposOnOtherCdpProjects: 0,
     orgReposRemovedFromCdp: 0,
     orgPublicReposOnGithub: 5,
+    githubOrgId: 1489953,
     reason: null,
   }
 }
@@ -75,6 +76,7 @@ describe('planGithubOrgConnections', () => {
     expect(connections).toEqual([
       {
         githubOrg: 'SPDX',
+        githubOrgId: 1489953,
         pccProjectId: 'pcc-spdx',
         cdpSegmentId: 'segment-spdx',
         cdpProjectSlug: 'spdx',

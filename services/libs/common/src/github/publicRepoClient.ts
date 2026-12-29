@@ -201,6 +201,7 @@ export async function isPublicGithubRepo(
 }
 
 interface IAccountItem {
+  id: number
   login: string
   type: string
   public_repos: number
@@ -217,6 +218,7 @@ export async function fetchGithubAccountProfile(
     return null
   }
   return {
+    id: item.id,
     login: item.login,
     isOrganization: item.type === 'Organization',
     publicRepos: item.public_repos,

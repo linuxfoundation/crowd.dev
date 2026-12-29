@@ -88,6 +88,7 @@ export function planGithubOrgNewRepos(
     const repoUrls = listed.filter((url) => !inCdp.has(repoKey(url)))
     return {
       githubOrg: org.githubOrg,
+      githubOrgId: org.githubOrgId,
       pccProjectId: org.pccProjectId,
       cdpSegmentId: org.cdpSegmentId,
       cdpProjectSlug: org.cdpProjectSlug,

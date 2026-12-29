@@ -66,7 +66,7 @@ function onGithub(lookup: GithubOrgLookup, githubOrg = 'spdx'): GithubLookups {
 }
 
 function organization(publicRepos = 12): GithubOrgLookup {
-  return { status: 'found', isOrganization: true, publicRepos }
+  return { status: 'found', githubOrgId: 1489953, isOrganization: true, publicRepos }
 }
 
 const SPDX_ON_GITHUB = onGithub(organization())
@@ -93,6 +93,7 @@ describe('checkGithubOrgs', () => {
         orgReposOnOtherCdpProjects: 0,
         orgReposRemovedFromCdp: 0,
         orgPublicReposOnGithub: 12,
+        githubOrgId: 1489953,
         reason: null,
       },
     ])
@@ -106,7 +107,12 @@ describe('checkGithubOrgs', () => {
   })
 
   test('sends an org back to PCC when the name belongs to a personal account', () => {
-    const personalAccount = onGithub({ status: 'found', isOrganization: false, publicRepos: 3 })
+    const personalAccount = onGithub({
+      status: 'found',
+      githubOrgId: 7,
+      isOrganization: false,
+      publicRepos: 3,
+    })
 
     expect(outcomeOf(org(), facts(), personalAccount)).toBe('fix-in-pcc-org-is-a-user')
   })

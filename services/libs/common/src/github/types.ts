@@ -36,6 +36,7 @@ export type GithubCommitAuthor =
   | { status: 'repo-inaccessible' }
 
 export interface IGithubAccountProfile {
+  id: number
   login: string
   isOrganization: boolean
   publicRepos: number

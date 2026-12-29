@@ -64,7 +64,7 @@ async function addRepository(
 describe('loadGithubOrgsConnectedBySync', () => {
   test('returns an org once however many times its repositories were connected', async ({ qx }) => {
     const cdpSegmentId = generateUUIDv1()
-    const org = { githubOrg: 'SPDX', pccProjectId: 'pcc-spdx', cdpSegmentId }
+    const org = { githubOrg: 'SPDX', githubOrgId: 1489953, pccProjectId: 'pcc-spdx', cdpSegmentId }
     await recordGithubOrgConnection(qx, { ...org, repoUrls: ['https://github.com/spdx/one'] })
     await recordGithubOrgConnection(qx, { ...org, repoUrls: ['https://github.com/spdx/two'] })
 

@@ -72,6 +72,7 @@ export interface GithubOrgCheck {
   orgReposOnOtherCdpProjects: number
   orgReposRemovedFromCdp: number
   orgPublicReposOnGithub: number | null
+  githubOrgId: number | null
   reason: string | null
 }
 
@@ -254,6 +255,7 @@ export function checkGithubOrgs(
       orgReposOnOtherCdpProjects: onOtherProjects,
       orgReposRemovedFromCdp: removed,
       orgPublicReposOnGithub: lookup?.status === 'found' ? lookup.publicRepos : null,
+      githubOrgId: lookup?.status === 'found' ? lookup.githubOrgId : null,
       reason: reason ?? null,
     }
   })

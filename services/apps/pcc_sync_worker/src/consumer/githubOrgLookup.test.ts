@@ -6,7 +6,7 @@ import type { GithubPublicClientErrorKind } from '@crowd/common'
 import { listGithubOrgRepos, lookUpGithubOrgs } from './githubOrgLookup'
 
 function organization(publicRepos: number) {
-  return { login: 'any', isOrganization: true, publicRepos }
+  return { id: 1489953, login: 'any', isOrganization: true, publicRepos }
 }
 
 describe('lookUpGithubOrgs', () => {
@@ -14,14 +14,14 @@ describe('lookUpGithubOrgs', () => {
     const fetchAccount = vi
       .fn()
       .mockResolvedValueOnce(organization(42))
-      .mockResolvedValueOnce({ login: 'Open-MV', isOrganization: false, publicRepos: 0 })
+      .mockResolvedValueOnce({ id: 7, login: 'Open-MV', isOrganization: false, publicRepos: 0 })
       .mockResolvedValueOnce(null)
 
     const lookups = await lookUpGithubOrgs(['spdx', 'open-mv', 'margo-project'], fetchAccount)
 
     expect([...lookups]).toEqual([
-      ['spdx', { status: 'found', isOrganization: true, publicRepos: 42 }],
-      ['open-mv', { status: 'found', isOrganization: false, publicRepos: 0 }],
+      ['spdx', { status: 'found', githubOrgId: 1489953, isOrganization: true, publicRepos: 42 }],
+      ['open-mv', { status: 'found', githubOrgId: 7, isOrganization: false, publicRepos: 0 }],
       ['margo-project', { status: 'not-found' }],
     ])
   })
