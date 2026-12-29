@@ -4,6 +4,14 @@ import { DEFAULT_ACTIVITY_TYPE_SETTINGS } from '@crowd/integrations/src/integrat
 import { Logger } from '@crowd/logging'
 import { PlatformType } from '@crowd/types'
 
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+export const isInvalidActivityTypeKey = (key: unknown): boolean =>
+  typeof key !== 'string' || RESERVED_KEYS.has(key)
+
+const hasOwnKey = (obj: object, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(obj, key)
+
 export default class SettingsRepository extends RepositoryBase<SettingsRepository> {
   constructor(store: DbStore, parentLog: Logger) {
     super(store, parentLog)
@@ -14,9 +22,15 @@ export default class SettingsRepository extends RepositoryBase<SettingsRepositor
     type: string,
     segmentId: string,
   ): Promise<void> {
-    const defaultTypes = DEFAULT_ACTIVITY_TYPE_SETTINGS[platform]
+    if (isInvalidActivityTypeKey(platform) || isInvalidActivityTypeKey(type)) {
+      throw new Error('Invalid activity type key.')
+    }
 
-    if (defaultTypes && type in defaultTypes) {
+    const defaultTypes = hasOwnKey(DEFAULT_ACTIVITY_TYPE_SETTINGS, platform)
+      ? DEFAULT_ACTIVITY_TYPE_SETTINGS[platform]
+      : undefined
+
+    if (defaultTypes && hasOwnKey(defaultTypes, type)) {
       return
     }
 
@@ -27,23 +41,23 @@ export default class SettingsRepository extends RepositoryBase<SettingsRepositor
       },
     )
 
-    const custom = results.customActivityTypes
+    const custom = results.customActivityTypes ?? {}
 
-    if (platform in custom && type in custom[platform]) {
+    const stored = hasOwnKey(custom, platform) ? custom[platform] : null
+    const platformTypes = stored !== null && typeof stored === 'object' ? stored : {}
+
+    if (hasOwnKey(platformTypes, type)) {
       return
     }
 
-    if (!(platform in custom)) {
-      custom[platform] = {}
-    }
-
-    custom[platform][type] = {
+    platformTypes[type] = {
       display: {
         default: type,
         short: type,
         channel: '',
       },
     }
+    custom[platform] = platformTypes
 
     const result = await this.db().result(
       `update segments set "customActivityTypes" = $(custom) where id = $(segmentId)`,
