@@ -63,6 +63,16 @@ export interface PccParentMetadata {
   logoUrl: string | null
 }
 
+export interface PccParentRef {
+  pccProjectId: string
+  name: string
+}
+
+export interface PccPlacementTarget {
+  group: PccParentRef
+  project: PccParentRef
+}
+
 /** `subprojects` goes from the project's own sub-project down to the leaf. */
 export interface CdpCreationTarget {
   group: PccHierarchyNode
@@ -86,6 +96,8 @@ export interface ParsedPccProject {
   cdpTarget: CdpHierarchyTarget
   /** Null when a level the creation needs has no PCC id or slug in the export. */
   creationTarget: CdpCreationTarget | null
+  /** Null when the group or the project level has no PCC id in the export. */
+  placementTarget: PccPlacementTarget | null
   /** Levels above the leaf, nearest first, each with its own PCC metadata. Empty for an export without it. */
   parents: PccParentMetadata[]
 }
