@@ -19,7 +19,7 @@ export const credlyConnector: Manifest<CredlyDeps> = {
     },
     {
       name: 'expirySync',
-      cadenceMinutes: 1440,
+      cadenceMinutes: 1200,
       schema: credlyActivitySchema,
       run: runExpirySync,
     },
