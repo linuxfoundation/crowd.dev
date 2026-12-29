@@ -1,0 +1,86 @@
+import { describe, expect, test, vi } from 'vitest'
+
+import { SegmentType } from '@crowd/types'
+
+import { applySubprojectMoves, subprojectMovesInGroupOfThisRun } from './hierarchyApply'
+import type { SubprojectMove } from './hierarchyApply'
+import type { PlannedHierarchyChange } from './hierarchyPlan'
+
+function move(overrides: Partial<SubprojectMove> = {}): SubprojectMove {
+  return {
+    kind: 'move-subproject',
+    segmentId: 'subproject-slsa',
+    segmentName: 'SLSA',
+    fromProject: { segmentId: 'project-slsa', name: 'SLSA' },
+    toProject: { segmentId: 'project-supply-chain', name: 'Supply Chain Integrity Working Group' },
+    toGroup: { segmentId: 'group-openssf', name: 'OpenSSF' },
+    changesGroup: false,
+    leavesProjectEmpty: true,
+    step: 'this-run',
+    pccProjectIds: ['pcc-slsa'],
+    ...overrides,
+  }
+}
+
+describe('subprojectMovesInGroupOfThisRun', () => {
+  test('keeps the sub-project moves of this run that stay in their group', () => {
+    const inGroup = move()
+    const changes: PlannedHierarchyChange[] = [
+      inGroup,
+      move({ segmentId: 'later', step: 'later-run' }),
+      move({ segmentId: 'waiting', step: 'wait-for-project-move' }),
+      move({ segmentId: 'held', step: 'hold-slug-taken' }),
+      move({ segmentId: 'other-group', changesGroup: true }),
+      {
+        kind: 'move-project',
+        segmentId: 'project-valkey',
+        segmentName: 'Valkey',
+        fromGroup: null,
+        toGroup: { segmentId: 'group-tlf', name: 'The Linux Foundation' },
+        subprojects: 1,
+        step: 'this-run',
+        pccProjectIds: ['pcc-valkey'],
+      },
+      {
+        kind: 'rename',
+        segmentId: 'group-openssf',
+        segmentType: SegmentType.PROJECT_GROUP,
+        from: 'Open Source Security Foundation',
+        to: 'OpenSSF',
+        step: 'this-run',
+        pccProjectIds: ['pcc-slsa'],
+      },
+    ]
+
+    expect(subprojectMovesInGroupOfThisRun(changes)).toEqual([inGroup])
+  })
+})
+
+describe('applySubprojectMoves', () => {
+  test('moves every sub-project and reports them', async () => {
+    const first = move()
+    const second = move({ segmentId: 'subproject-s2c2f' })
+    const moveSubproject = vi.fn().mockResolvedValue(undefined)
+
+    const applied = await applySubprojectMoves([first, second], moveSubproject)
+
+    expect(moveSubproject.mock.calls).toEqual([[first], [second]])
+    expect(applied).toEqual({ moved: [first, second], failed: [] })
+  })
+
+  test('goes on with the next sub-project when one fails', async () => {
+    const first = move()
+    const second = move({ segmentId: 'subproject-s2c2f' })
+    const moveSubproject = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('changed since the plan was made'))
+      .mockResolvedValueOnce(undefined)
+
+    const applied = await applySubprojectMoves([first, second], moveSubproject)
+
+    expect(applied).toEqual({
+      moved: [second],
+      failed: [{ move: first, error: 'changed since the plan was made' }],
+    })
+  })
+})

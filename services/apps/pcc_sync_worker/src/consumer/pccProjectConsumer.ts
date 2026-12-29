@@ -41,6 +41,11 @@ import { fetchGithubAccount, fetchGithubOrgRepos } from './githubOrgLookup'
 import { GITHUB_ORGS_PLATFORM } from './githubOrgs'
 import { processGithubOrgsJob } from './githubOrgsJob'
 import {
+  applySubprojectMoves,
+  moveSubprojectInGroup,
+  subprojectMovesInGroupOfThisRun,
+} from './hierarchyApply'
+import {
   buildCdpHierarchy,
   checkHierarchyPlacements,
   countByAction,
@@ -709,7 +714,8 @@ export class PccProjectConsumer {
     if (mode === 'off') return
 
     try {
-      const hierarchy = buildCdpHierarchy(await loadCdpSegments(pgpQx(this.db)))
+      const qx = pgpQx(this.db)
+      const hierarchy = buildCdpHierarchy(await loadCdpSegments(qx))
       const placements = checkHierarchyPlacements(hierarchy, syncedProjects)
 
       for (const placement of placements) {
@@ -737,6 +743,26 @@ export class PccProjectConsumer {
           notPlanned: plan.notPlanned,
         },
         'PCC hierarchy plan completed',
+      )
+
+      if (mode !== 'on') return
+      if (!(await isSingleFileExport(qx, PLATFORM, job.exportStartedAt))) {
+        log.warn({ jobId: job.id }, 'PCC hierarchy changes not applied: export has several files')
+        return
+      }
+      const applied = await applySubprojectMoves(
+        subprojectMovesInGroupOfThisRun(plan.changes),
+        (move) => moveSubprojectInGroup(qx, move),
+      )
+      for (const move of applied.moved) {
+        log.info({ jobId: job.id, ...move }, 'PCC sub-project moved under its PCC project')
+      }
+      for (const { move, error } of applied.failed) {
+        log.error({ jobId: job.id, error, ...move }, 'PCC sub-project not moved')
+      }
+      log.info(
+        { jobId: job.id, moved: applied.moved.length, failed: applied.failed.length },
+        'PCC hierarchy changes applied',
       )
     } catch (err) {
       log.error({ jobId: job.id, err }, 'PCC hierarchy check failed')
