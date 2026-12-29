@@ -2,8 +2,12 @@ import { describe, expect, test, vi } from 'vitest'
 
 import { SegmentType } from '@crowd/types'
 
-import { applySubprojectMoves, subprojectMovesInGroupOfThisRun } from './hierarchyApply'
-import type { SubprojectMove } from './hierarchyApply'
+import {
+  applyHierarchyMoves,
+  projectMovesOfThisRun,
+  subprojectMovesInGroupOfThisRun,
+} from './hierarchyApply'
+import type { ProjectMove, SubprojectMove } from './hierarchyApply'
 import type { PlannedHierarchyChange } from './hierarchyPlan'
 
 function move(overrides: Partial<SubprojectMove> = {}): SubprojectMove {
@@ -21,6 +25,35 @@ function move(overrides: Partial<SubprojectMove> = {}): SubprojectMove {
     ...overrides,
   }
 }
+
+function projectMove(overrides: Partial<ProjectMove> = {}): ProjectMove {
+  return {
+    kind: 'move-project',
+    segmentId: 'project-valkey',
+    segmentName: 'Valkey',
+    fromGroup: { segmentId: 'group-valkey', name: 'Valkey' },
+    toGroup: { segmentId: 'group-tlf', name: 'The Linux Foundation' },
+    subprojects: 1,
+    step: 'this-run',
+    pccProjectIds: ['pcc-valkey'],
+    ...overrides,
+  }
+}
+
+describe('projectMovesOfThisRun', () => {
+  test('keeps the project moves of this run', () => {
+    const thisRun = projectMove()
+    const changes: PlannedHierarchyChange[] = [
+      move(),
+      thisRun,
+      projectMove({ segmentId: 'later', step: 'later-run' }),
+      projectMove({ segmentId: 'held', step: 'hold-groups-disagree' }),
+      projectMove({ segmentId: 'slug', step: 'hold-slug-taken' }),
+    ]
+
+    expect(projectMovesOfThisRun(changes)).toEqual([thisRun])
+  })
+})
 
 describe('subprojectMovesInGroupOfThisRun', () => {
   test('keeps the sub-project moves of this run that stay in their group', () => {
@@ -56,13 +89,13 @@ describe('subprojectMovesInGroupOfThisRun', () => {
   })
 })
 
-describe('applySubprojectMoves', () => {
+describe('applyHierarchyMoves', () => {
   test('moves every sub-project and reports them', async () => {
     const first = move()
     const second = move({ segmentId: 'subproject-s2c2f' })
     const moveSubproject = vi.fn().mockResolvedValue(undefined)
 
-    const applied = await applySubprojectMoves([first, second], moveSubproject)
+    const applied = await applyHierarchyMoves([first, second], moveSubproject)
 
     expect(moveSubproject.mock.calls).toEqual([[first], [second]])
     expect(applied).toEqual({ moved: [first, second], failed: [] })
@@ -76,7 +109,7 @@ describe('applySubprojectMoves', () => {
       .mockRejectedValueOnce(new Error('changed since the plan was made'))
       .mockResolvedValueOnce(undefined)
 
-    const applied = await applySubprojectMoves([first, second], moveSubproject)
+    const applied = await applyHierarchyMoves([first, second], moveSubproject)
 
     expect(applied).toEqual({
       moved: [second],
