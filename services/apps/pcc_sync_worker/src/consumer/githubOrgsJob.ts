@@ -8,8 +8,9 @@ import {
   githubOrgsToLookUp,
   loadGithubOrgFacts,
 } from './githubOrgChecks'
+import type { GithubOrgCheck, GithubOrgFacts } from './githubOrgChecks'
 import { connectPlannedGithubOrgs } from './githubOrgConnect'
-import type { ConnectRepos } from './githubOrgConnect'
+import type { ConnectRepos, GithubOrgConnectSummary } from './githubOrgConnect'
 import {
   githubOrgsToList,
   planGithubOrgConnections,
@@ -17,6 +18,9 @@ import {
 } from './githubOrgConnectionPlan'
 import { listGithubOrgRepos, lookUpGithubOrgs } from './githubOrgLookup'
 import type { FetchGithubAccount, FetchGithubOrgRepos } from './githubOrgLookup'
+import { planNewReposOfConnectedGithubOrgs } from './githubOrgNewRepos'
+import { buildGithubOrgRunReport } from './githubOrgRunReport'
+import type { GithubOrgRunReport } from './githubOrgRunReport'
 import {
   GITHUB_ORGS_PLATFORM,
   parseGithubOrgRow,
@@ -24,7 +28,7 @@ import {
   readGithubOrgSyncMode,
   summarizeGithubOrgs,
 } from './githubOrgs'
-import type { PccGithubOrg } from './githubOrgs'
+import type { GithubOrgConnectionLimits, PccGithubOrg } from './githubOrgs'
 import { releaseClaimBestEffort } from './jobClaim'
 import { isSingleFileExport } from './syncErrors'
 import { effectiveSyncStepMode } from './syncStepMode'
@@ -39,6 +43,7 @@ interface GithubOrgsJobDeps {
   fetchGithubAccount: FetchGithubAccount
   fetchGithubOrgRepos: FetchGithubOrgRepos
   connectRepos: ConnectRepos
+  sendReport: (report: GithubOrgRunReport) => Promise<unknown>
   dryRun: boolean
 }
 
@@ -64,6 +69,33 @@ async function readGithubOrgsExport(
   return { orgs, invalidRows }
 }
 
+async function syncNewReposOfConnectedOrgs(
+  jobId: number,
+  checks: GithubOrgCheck[],
+  facts: GithubOrgFacts,
+  limits: GithubOrgConnectionLimits,
+  mode: SyncStepMode,
+  {
+    qx,
+    fetchGithubOrgRepos,
+    connectRepos,
+  }: Pick<GithubOrgsJobDeps, 'qx' | 'fetchGithubOrgRepos' | 'connectRepos'>,
+): Promise<GithubOrgConnectSummary | null> {
+  const newRepos = await planNewReposOfConnectedGithubOrgs(
+    checks,
+    facts.stops,
+    limits.maxReposPerRun,
+    { qx, fetchGithubOrgRepos },
+  )
+  for (const { repoUrls, ...org } of newRepos) {
+    log.info({ jobId, ...org, repos: repoUrls.length }, 'PCC GitHub org new repositories planned')
+  }
+  const { ready: connectedBySync, ...newRepoSteps } = summarizeGithubOrgConnections(newRepos)
+  log.info({ jobId, connectedBySync, ...newRepoSteps }, 'PCC GitHub orgs new repositories planned')
+
+  return mode === 'on' ? connectPlannedGithubOrgs(jobId, newRepos, { qx, connectRepos }) : null
+}
+
 async function syncGithubOrgs(
   job: SnowflakeExportJob,
   orgs: PccGithubOrg[],
@@ -73,7 +105,11 @@ async function syncGithubOrgs(
     fetchGithubAccount,
     fetchGithubOrgRepos,
     connectRepos,
-  }: Pick<GithubOrgsJobDeps, 'qx' | 'fetchGithubAccount' | 'fetchGithubOrgRepos' | 'connectRepos'>,
+    sendReport,
+  }: Pick<
+    GithubOrgsJobDeps,
+    'qx' | 'fetchGithubAccount' | 'fetchGithubOrgRepos' | 'connectRepos' | 'sendReport'
+  >,
 ): Promise<void> {
   const jobId = job.id
   const wholeExport =
@@ -102,9 +138,19 @@ async function syncGithubOrgs(
     { jobId, ...limits, ...summarizeGithubOrgConnections(connections) },
     'PCC GitHub org connections planned',
   )
+  const connectedOrgs =
+    mode === 'on' ? await connectPlannedGithubOrgs(jobId, connections, { qx, connectRepos }) : null
 
-  if (mode === 'on') {
-    await connectPlannedGithubOrgs(jobId, connections, { qx, connectRepos })
+  let connectedNewRepos: GithubOrgConnectSummary | null = null
+  try {
+    connectedNewRepos = await syncNewReposOfConnectedOrgs(jobId, checks, facts, limits, mode, {
+      qx,
+      fetchGithubOrgRepos,
+      connectRepos,
+    })
+  } finally {
+    const report = connectedOrgs && buildGithubOrgRunReport(connectedOrgs, connectedNewRepos)
+    if (report) await sendReport(report)
   }
 }
 
@@ -117,6 +163,7 @@ export async function processGithubOrgsJob(
     fetchGithubAccount,
     fetchGithubOrgRepos,
     connectRepos,
+    sendReport,
     dryRun,
   }: GithubOrgsJobDeps,
 ): Promise<void> {
@@ -136,6 +183,7 @@ export async function processGithubOrgsJob(
         fetchGithubAccount,
         fetchGithubOrgRepos,
         connectRepos,
+        sendReport,
       })
     }
 

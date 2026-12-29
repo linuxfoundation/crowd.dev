@@ -1,4 +1,4 @@
-import { lockProjectCatalogOnboardingTarget } from '@crowd/data-access-layer'
+import { lockProjectCatalogOnboardingTarget } from '@crowd/data-access-layer/src/project-catalog'
 import type { QueryExecutor } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
 
@@ -22,12 +22,26 @@ export interface GithubOrgConnectDeps {
   connectRepos: ConnectRepos
 }
 
+export interface ConnectedGithubOrgOfRun {
+  githubOrg: string
+  cdpProjectSlug: string
+  repos: number
+}
+
+export interface FailedGithubOrgConnection {
+  cdpProjectSlug: string
+  githubOrgs: string[]
+  error: string
+}
+
 export interface GithubOrgConnectSummary {
   projectsConnected: number
   projectsFailed: number
   orgsConnected: number
   reposConnected: number
   orgsNotRecorded: number
+  connected: ConnectedGithubOrgOfRun[]
+  failures: FailedGithubOrgConnection[]
 }
 
 function orgsOfThisRunByCdpProject(
@@ -74,6 +88,8 @@ export async function connectPlannedGithubOrgs(
     orgsConnected: 0,
     reposConnected: 0,
     orgsNotRecorded: 0,
+    connected: [],
+    failures: [],
   }
 
   for (const [cdpSegmentId, orgs] of orgsOfThisRunByCdpProject(connections)) {
@@ -92,6 +108,11 @@ export async function connectPlannedGithubOrgs(
     })
     if (error !== null) {
       summary.projectsFailed++
+      summary.failures.push({
+        cdpProjectSlug: project.cdpProjectSlug,
+        githubOrgs: project.githubOrgs,
+        error,
+      })
       log.error({ ...project, error }, 'PCC GitHub orgs not connected')
       continue
     }
@@ -100,6 +121,11 @@ export async function connectPlannedGithubOrgs(
     for (const org of orgs) {
       summary.orgsConnected++
       summary.reposConnected += org.repoUrls.length
+      summary.connected.push({
+        githubOrg: org.githubOrg,
+        cdpProjectSlug: org.cdpProjectSlug,
+        repos: org.repoUrls.length,
+      })
       log.info(
         {
           jobId,
@@ -123,6 +149,16 @@ export async function connectPlannedGithubOrgs(
     }
   }
 
-  log.info({ jobId, ...summary }, 'PCC GitHub orgs connected')
+  log.info(
+    {
+      jobId,
+      projectsConnected: summary.projectsConnected,
+      projectsFailed: summary.projectsFailed,
+      orgsConnected: summary.orgsConnected,
+      reposConnected: summary.reposConnected,
+      orgsNotRecorded: summary.orgsNotRecorded,
+    },
+    'PCC GitHub orgs connected',
+  )
   return summary
 }

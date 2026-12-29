@@ -72,6 +72,26 @@ function readySpdxExport() {
   ])
 }
 
+function spdxConnectedBySync() {
+  const project = {
+    segmentId: SPDX_SEGMENT,
+    slug: 'spdx',
+    pccProjectId: SPDX,
+    status: 'active',
+    isLF: true,
+    hasInsightsProject: true,
+  }
+  const inCdp = { segmentId: SPDX_SEGMENT, url: 'https://github.com/spdx/tools-java' }
+  return vi.fn(async (sql: string) => {
+    if (sql.includes("type = 'subproject'")) return [project]
+    if (sql.includes('"pccGithubOrgConnections"')) {
+      return [{ githubOrg: 'spdx', pccProjectId: SPDX, segmentId: SPDX_SEGMENT }]
+    }
+    if (sql.includes('FROM repositories r')) return [inCdp]
+    return []
+  })
+}
+
 function connected() {
   return vi.fn().mockResolvedValue({ outcome: 'onboarded', error: null })
 }
@@ -104,6 +124,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount: github(),
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -125,6 +146,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount: github(),
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: true,
     })
 
@@ -142,6 +164,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount: github(),
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -163,6 +186,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount: github(),
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: true,
     })
 
@@ -185,6 +209,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount,
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -222,6 +247,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount,
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -259,6 +285,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount: github(),
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -283,6 +310,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount,
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -320,6 +348,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount,
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -343,6 +372,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount,
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -365,6 +395,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount,
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -387,6 +418,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount,
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -411,6 +443,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount: github(),
       fetchGithubOrgRepos: githubRepos(),
       connectRepos,
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -437,6 +470,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount: github(),
       fetchGithubOrgRepos: githubRepos(),
       connectRepos,
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
@@ -457,6 +491,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount: github(),
       fetchGithubOrgRepos: githubRepos(),
       connectRepos,
+      sendReport: vi.fn(),
       dryRun: true,
     })
 
@@ -477,11 +512,149 @@ describe('processGithubOrgsJob', () => {
       fetchGithubAccount: github(),
       fetchGithubOrgRepos: githubRepos(),
       connectRepos,
+      sendReport: vi.fn(),
       dryRun: false,
     })
 
     expect(qx.result).not.toHaveBeenCalled()
     expect(metadataStore.markCompleted).toHaveBeenCalled()
     expect(metadataStore.markFailed).not.toHaveBeenCalled()
+  })
+
+  test('connects the ready orgs even when the new repositories cannot be planned', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const metadataStore = jobStore()
+    const connectRepos = connected()
+    const readyProject = readySpdxProject()
+    const select = vi.fn(async (sql: string) => {
+      if (sql.includes('"pccGithubOrgConnections"')) throw new Error('connection lost')
+      return readyProject(sql)
+    })
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: readySpdxExport(),
+      metadataStore,
+      qx: database(select),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
+      connectRepos,
+      sendReport: vi.fn(),
+      dryRun: false,
+    })
+
+    expect(connectRepos).toHaveBeenCalledTimes(1)
+    expect(metadataStore.markFailed).toHaveBeenCalled()
+  })
+
+  test.each([
+    ['on', [[{ segmentId: SPDX_SEGMENT, repoUrls: ['https://github.com/spdx/new-tool'] }]]],
+    ['dry-run', []],
+  ])(
+    'with the step on %s, handles the new repositories of an org the sync connected',
+    async (mode, calls) => {
+      vi.stubEnv('PCC_GITHUB_ORG_SYNC', mode)
+      const connectRepos = connected()
+
+      await processGithubOrgsJob(JOB, {
+        s3Service: readySpdxExport(),
+        metadataStore: jobStore(),
+        qx: database(spdxConnectedBySync()),
+        fetchGithubAccount: github(),
+        fetchGithubOrgRepos: githubRepos([
+          'https://github.com/spdx/tools-java',
+          'https://github.com/spdx/new-tool',
+        ]),
+        connectRepos,
+        sendReport: vi.fn(),
+        dryRun: false,
+      })
+
+      expect(connectRepos.mock.calls).toEqual(calls)
+    },
+  )
+
+  test('reports on Slack the orgs a run connected', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const sendReport = vi.fn()
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: readySpdxExport(),
+      metadataStore: jobStore(),
+      qx: database(readySpdxProject()),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
+      connectRepos: connected(),
+      sendReport,
+      dryRun: false,
+    })
+
+    expect(sendReport).toHaveBeenCalledTimes(1)
+    expect(sendReport.mock.calls[0][0]).toMatchObject({
+      title: 'PCC sync: GitHub orgs connected',
+      text: expect.stringContaining('`spdx` → `spdx` (1 repository)'),
+    })
+  })
+
+  test('reports the connected orgs even when the new repositories cannot be planned', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const sendReport = vi.fn()
+    const readyProject = readySpdxProject()
+    const select = vi.fn(async (sql: string) => {
+      if (sql.includes('"pccGithubOrgConnections"')) throw new Error('connection lost')
+      return readyProject(sql)
+    })
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: readySpdxExport(),
+      metadataStore: jobStore(),
+      qx: database(select),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
+      connectRepos: connected(),
+      sendReport,
+      dryRun: false,
+    })
+
+    expect(sendReport).toHaveBeenCalledTimes(1)
+    expect(sendReport.mock.calls[0][0]).toMatchObject({
+      title: 'PCC sync: GitHub orgs connected with failures',
+      text: expect.stringContaining('*Orgs with new repositories:* not checked'),
+    })
+  })
+
+  test.each(['dry-run', 'off'])('sends no report when the step is on %s', async (mode) => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', mode)
+    const sendReport = vi.fn()
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: readySpdxExport(),
+      metadataStore: jobStore(),
+      qx: database(readySpdxProject()),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
+      connectRepos: connected(),
+      sendReport,
+      dryRun: false,
+    })
+
+    expect(sendReport).not.toHaveBeenCalled()
+  })
+
+  test('sends no report when a run with the step on connected nothing', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const sendReport = vi.fn()
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: readySpdxExport(),
+      metadataStore: jobStore(),
+      qx: database(),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
+      connectRepos: connected(),
+      sendReport,
+      dryRun: false,
+    })
+
+    expect(sendReport).not.toHaveBeenCalled()
   })
 })
