@@ -19,7 +19,10 @@ import {
 import { buildGithubOrgHeldReport, isGithubOrgHeldReportDay } from './githubOrgHeldReport'
 import { listGithubOrgRepos, lookUpGithubOrgs } from './githubOrgLookup'
 import type { FetchGithubAccount, FetchGithubOrgRepos } from './githubOrgLookup'
-import { planNewReposOfConnectedGithubOrgs } from './githubOrgNewRepos'
+import {
+  planNewReposOfConnectedGithubOrgs,
+  recordGithubOrgIdsOfConnections,
+} from './githubOrgNewRepos'
 import { buildGithubOrgRunReport } from './githubOrgRunReport'
 import type { GithubOrgRunReport } from './githubOrgRunReport'
 import {
@@ -79,15 +82,16 @@ async function syncNewReposOfConnectedOrgs(
   mode: SyncStepMode,
   {
     qx,
+    fetchGithubAccount,
     fetchGithubOrgRepos,
     connectRepos,
-  }: Pick<GithubOrgsJobDeps, 'qx' | 'fetchGithubOrgRepos' | 'connectRepos'>,
+  }: Pick<GithubOrgsJobDeps, 'qx' | 'fetchGithubAccount' | 'fetchGithubOrgRepos' | 'connectRepos'>,
 ): Promise<GithubOrgConnectSummary | null> {
   const newRepos = await planNewReposOfConnectedGithubOrgs(
     checks,
     facts.stops,
     limits.maxReposPerRun,
-    { qx, fetchGithubOrgRepos },
+    { qx, fetchGithubAccount, fetchGithubOrgRepos },
   )
   for (const { repoUrls, ...org } of newRepos) {
     log.info({ jobId, ...org, repos: repoUrls.length }, 'PCC GitHub org new repositories planned')
@@ -95,7 +99,13 @@ async function syncNewReposOfConnectedOrgs(
   const { ready: connectedBySync, ...newRepoSteps } = summarizeGithubOrgConnections(newRepos)
   log.info({ jobId, connectedBySync, ...newRepoSteps }, 'PCC GitHub orgs new repositories planned')
 
-  return mode === 'on' ? connectPlannedGithubOrgs(jobId, newRepos, { qx, connectRepos }) : null
+  if (mode !== 'on') return null
+  try {
+    await recordGithubOrgIdsOfConnections(qx, newRepos)
+  } catch (err) {
+    log.error({ jobId, err }, 'PCC GitHub org ids not recorded')
+  }
+  return connectPlannedGithubOrgs(jobId, newRepos, { qx, connectRepos })
 }
 
 async function syncGithubOrgs(
@@ -152,6 +162,7 @@ async function syncGithubOrgs(
   try {
     connectedNewRepos = await syncNewReposOfConnectedOrgs(jobId, checks, facts, limits, mode, {
       qx,
+      fetchGithubAccount,
       fetchGithubOrgRepos,
       connectRepos,
     })

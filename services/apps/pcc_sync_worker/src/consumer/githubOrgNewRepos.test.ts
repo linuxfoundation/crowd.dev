@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import type { GithubOrgCheck, GithubOrgOutcome } from './githubOrgChecks'
-import type { GithubOrgRepoList } from './githubOrgLookup'
+import type { GithubOrgLookup, GithubOrgRepoList } from './githubOrgLookup'
 import {
   githubOrgsToRefresh,
   planGithubOrgNewRepos,
@@ -27,17 +27,35 @@ function check(githubOrg: string, outcome: GithubOrgOutcome = 'already-in-cdp'):
   }
 }
 
-function connectedBySync(githubOrg: string): GithubOrgConnectedBySync {
+const GITHUB_ID = 1489953
+
+function connectedBySync(
+  githubOrg: string,
+  githubOrgId: string | null = `${GITHUB_ID}`,
+): GithubOrgConnectedBySync {
   return {
     githubOrg,
     pccProjectId: `pcc-${githubOrg}`,
     segmentId: `segment-${githubOrg}`,
+    githubOrgId,
   }
 }
 
-function connected(githubOrg: string) {
-  const [org] = githubOrgsToRefresh([check(githubOrg)], [connectedBySync(githubOrg.toLowerCase())])
+function connected(githubOrg: string, recordedGithubOrgId: string | null = `${GITHUB_ID}`) {
+  const [org] = githubOrgsToRefresh(
+    [check(githubOrg)],
+    [connectedBySync(githubOrg.toLowerCase(), recordedGithubOrgId)],
+  )
   return org
+}
+
+function onGithub(...githubOrgs: string[]): Map<string, GithubOrgLookup> {
+  return new Map(
+    githubOrgs.map((githubOrg) => [
+      githubOrg,
+      { status: 'found', githubOrgId: GITHUB_ID, isOrganization: true, publicRepos: 5 },
+    ]),
+  )
 }
 
 function listed(githubOrg: string, ...repos: string[]): [string, GithubOrgRepoList] {
@@ -135,6 +153,7 @@ describe('planGithubOrgNewRepos', () => {
   test('plans the repositories of the org that CDP does not have', () => {
     const plans = planGithubOrgNewRepos(
       [connected('spdx')],
+      onGithub('spdx'),
       new Map([listed('spdx', 'tools-java', 'spdx-spec', 'new-tool')]),
       ['https://github.com/spdx/tools-java', 'https://github.com/SPDX/spdx-spec.git'],
       200,
@@ -143,12 +162,13 @@ describe('planGithubOrgNewRepos', () => {
     expect(plans).toEqual([
       {
         githubOrg: 'spdx',
-        githubOrgId: null,
+        githubOrgId: GITHUB_ID,
         pccProjectId: 'pcc-spdx',
         cdpSegmentId: 'segment-spdx',
         cdpProjectSlug: 'spdx',
         step: 'connect-this-run',
         repoUrls: ['https://github.com/spdx/new-tool'],
+        githubOrgIdToRecord: null,
       },
     ])
   })
@@ -156,6 +176,7 @@ describe('planGithubOrgNewRepos', () => {
   test('plans nothing for an org without new repositories', () => {
     const plans = planGithubOrgNewRepos(
       [connected('spdx')],
+      onGithub('spdx'),
       new Map([listed('spdx', 'tools-java')]),
       ['https://github.com/spdx/tools-java'],
       200,
@@ -167,6 +188,7 @@ describe('planGithubOrgNewRepos', () => {
   test('retries on a later run an org GitHub did not list', () => {
     const plans = planGithubOrgNewRepos(
       [connected('spdx'), connected('finos')],
+      onGithub('spdx', 'finos'),
       new Map<string, GithubOrgRepoList>([
         ['spdx', { status: 'unavailable' }],
         listedWithKnown('finos', 'new-tool'),
@@ -184,6 +206,7 @@ describe('planGithubOrgNewRepos', () => {
   test('takes the orgs with fewer new repositories first, up to the limit of the run', () => {
     const plans = planGithubOrgNewRepos(
       [connected('big'), connected('small'), connected('medium')],
+      onGithub('big', 'small', 'medium'),
       new Map([
         listedWithKnown('big', 'a', 'b', 'c'),
         listedWithKnown('small', 'a'),
@@ -203,6 +226,7 @@ describe('planGithubOrgNewRepos', () => {
   test('holds an org when none of the repositories GitHub lists is known to CDP', () => {
     const plans = planGithubOrgNewRepos(
       [connected('spdx')],
+      onGithub('spdx'),
       new Map([listed('spdx', 'someone-elses-repo')]),
       ['https://github.com/spdx/tools-java'],
       200,
@@ -214,6 +238,7 @@ describe('planGithubOrgNewRepos', () => {
   test('still plans the new repositories when CDP repositories of the org left GitHub', () => {
     const plans = planGithubOrgNewRepos(
       [connected('spdx')],
+      onGithub('spdx'),
       new Map([listed('spdx', 'tools-java', 'new-tool')]),
       ['https://github.com/spdx/tools-java', 'https://github.com/spdx/deleted-on-github'],
       200,
@@ -225,11 +250,90 @@ describe('planGithubOrgNewRepos', () => {
   test('takes the first org even when it is over the limit of the run', () => {
     const plans = planGithubOrgNewRepos(
       [connected('big')],
+      onGithub('big'),
       new Map([listedWithKnown('big', 'a', 'b', 'c')]),
       knownRepos('big'),
       2,
     )
 
     expect(stepsOf(plans)).toEqual({ big: 'connect-this-run' })
+  })
+
+  test('holds an org whose login now has another GitHub id', () => {
+    const plans = planGithubOrgNewRepos(
+      [connected('spdx', '42')],
+      onGithub('spdx'),
+      new Map([listedWithKnown('spdx', 'new-tool')]),
+      knownRepos('spdx'),
+      200,
+    )
+
+    expect(plans).toMatchObject([
+      { step: 'hold-org-changed-on-github', repoUrls: [], githubOrgIdToRecord: null },
+    ])
+  })
+
+  test.each([
+    ['GitHub no longer knows', { status: 'not-found' }],
+    [
+      'is a personal account now',
+      { status: 'found', githubOrgId: 7, isOrganization: false, publicRepos: 1 },
+    ],
+  ] as [string, GithubOrgLookup][])('holds an org that %s', (_, lookup) => {
+    const plans = planGithubOrgNewRepos(
+      [connected('spdx', null)],
+      new Map([['spdx', lookup]]),
+      new Map([listedWithKnown('spdx', 'new-tool')]),
+      knownRepos('spdx'),
+      200,
+    )
+
+    expect(stepsOf(plans)).toEqual({ spdx: 'hold-org-changed-on-github' })
+  })
+
+  test('retries on a later run an org GitHub could not be asked about', () => {
+    const plans = planGithubOrgNewRepos(
+      [connected('spdx'), connected('finos')],
+      new Map<string, GithubOrgLookup>([['spdx', { status: 'unavailable' }]]),
+      new Map([listedWithKnown('spdx', 'new-tool'), listedWithKnown('finos', 'new-tool')]),
+      knownRepos('spdx', 'finos'),
+      200,
+    )
+
+    expect(stepsOf(plans)).toEqual({ spdx: 'retry-repo-list', finos: 'retry-repo-list' })
+  })
+
+  test('asks to record the GitHub id of an org connected before ids were kept', () => {
+    const plans = planGithubOrgNewRepos(
+      [connected('spdx', null), connected('finos', null), connected('lfai', null)],
+      onGithub('spdx', 'finos', 'lfai'),
+      new Map([
+        listedWithKnown('spdx', 'new-tool'),
+        listedWithKnown('finos'),
+        listed('lfai', 'someone-elses-repo'),
+      ]),
+      knownRepos('spdx', 'finos', 'lfai'),
+      200,
+    )
+
+    expect(
+      plans.map(({ githubOrg, githubOrgIdToRecord }) => [githubOrg, githubOrgIdToRecord]),
+    ).toEqual([
+      ['spdx', GITHUB_ID],
+      ['finos', GITHUB_ID],
+      ['lfai', null],
+    ])
+  })
+
+  test('records no id for an org that already has one', () => {
+    const plans = planGithubOrgNewRepos(
+      [connected('spdx')],
+      onGithub('spdx'),
+      new Map([listedWithKnown('spdx')]),
+      knownRepos('spdx'),
+      200,
+    )
+
+    expect(plans).toMatchObject([{ step: 'nothing-to-connect', githubOrgIdToRecord: null }])
   })
 })
