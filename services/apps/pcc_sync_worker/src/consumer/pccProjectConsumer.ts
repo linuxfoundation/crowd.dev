@@ -196,6 +196,7 @@ export class PccProjectConsumer {
         connectRepos: connectReposToSegment,
         sendReport: ({ persona, title, text }) =>
           sendSlackNotificationAsync(SlackChannel.CDP_INTEGRATIONS_ALERTS, persona, title, text),
+        now: () => new Date(),
         dryRun: this.dryRun,
       })
       return

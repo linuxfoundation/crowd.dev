@@ -16,6 +16,7 @@ import {
   planGithubOrgConnections,
   summarizeGithubOrgConnections,
 } from './githubOrgConnectionPlan'
+import { buildGithubOrgHeldReport, isGithubOrgHeldReportDay } from './githubOrgHeldReport'
 import { listGithubOrgRepos, lookUpGithubOrgs } from './githubOrgLookup'
 import type { FetchGithubAccount, FetchGithubOrgRepos } from './githubOrgLookup'
 import { planNewReposOfConnectedGithubOrgs } from './githubOrgNewRepos'
@@ -44,6 +45,7 @@ interface GithubOrgsJobDeps {
   fetchGithubOrgRepos: FetchGithubOrgRepos
   connectRepos: ConnectRepos
   sendReport: (report: GithubOrgRunReport) => Promise<unknown>
+  now: () => Date
   dryRun: boolean
 }
 
@@ -106,9 +108,10 @@ async function syncGithubOrgs(
     fetchGithubOrgRepos,
     connectRepos,
     sendReport,
+    now,
   }: Pick<
     GithubOrgsJobDeps,
-    'qx' | 'fetchGithubAccount' | 'fetchGithubOrgRepos' | 'connectRepos' | 'sendReport'
+    'qx' | 'fetchGithubAccount' | 'fetchGithubOrgRepos' | 'connectRepos' | 'sendReport' | 'now'
   >,
 ): Promise<void> {
   const jobId = job.id
@@ -127,6 +130,10 @@ async function syncGithubOrgs(
     log.info({ jobId, ...check }, 'PCC GitHub org checked')
   }
   log.info({ jobId, checked: checks.length, ...countByOutcome(checks) }, 'PCC GitHub orgs checked')
+
+  const heldReport =
+    mode === 'on' && isGithubOrgHeldReportDay(now()) && buildGithubOrgHeldReport(checks)
+  if (heldReport) await sendReport(heldReport)
 
   const limits = readGithubOrgConnectionLimits()
   const repoLists = await listGithubOrgRepos(githubOrgsToList(checks), fetchGithubOrgRepos)
@@ -164,6 +171,7 @@ export async function processGithubOrgsJob(
     fetchGithubOrgRepos,
     connectRepos,
     sendReport,
+    now,
     dryRun,
   }: GithubOrgsJobDeps,
 ): Promise<void> {
@@ -184,6 +192,7 @@ export async function processGithubOrgsJob(
         fetchGithubOrgRepos,
         connectRepos,
         sendReport,
+        now,
       })
     }
 
