@@ -302,6 +302,105 @@ describe('planHierarchyChanges', () => {
     ])
   })
 
+  test('holds the sub-projects of an umbrella project whose move is held', () => {
+    const oranGroup = segment(SegmentType.PROJECT_GROUP, node('oran-group', 'O-RAN'))
+    const oranProject = segment(SegmentType.PROJECT, ORAN, oranGroup)
+    const ric = ownProject(RIC, oranGroup)
+    const sameSlug = segment(SegmentType.PROJECT, node('oran-old'), tlfGroup, { slug: 'oran' })
+
+    const result = plan(
+      [tlfGroup, sameSlug, oranGroup, oranProject, ric.project, ric.subproject],
+      [synced(RIC, TLF, ORAN)],
+    )
+
+    expect(result.changes).toMatchObject([
+      { kind: 'move-project', step: 'hold-slug-taken' },
+      { kind: 'move-subproject', step: 'hold-project-move-held' },
+    ])
+  })
+
+  test('does not call a project empty when a held sub-project stays in it', () => {
+    const tools = node('slsa-tools')
+    const toolsSubproject = segment(SegmentType.SUB_PROJECT, tools, slsa.project)
+    const sameSlug = segment(SegmentType.SUB_PROJECT, node('tools-old'), supplyChainProject, {
+      slug: 'slsa-tools',
+    })
+
+    const result = plan(
+      [openssfGroup, supplyChainProject, sameSlug, slsa.project, slsa.subproject, toolsSubproject],
+      [synced(SLSA, OPENSSF, SUPPLY_CHAIN), synced(tools, OPENSSF, SUPPLY_CHAIN)],
+    )
+
+    expect(result.changes).toMatchObject([
+      { segmentName: 'SLSA', step: 'this-run', leavesProjectEmpty: false },
+      { segmentName: 'slsa-tools', step: 'hold-slug-taken', leavesProjectEmpty: false },
+    ])
+  })
+
+  test('does not call a project empty when another sub-project moves into it', () => {
+    const stray = node('stray')
+    const straySubproject = segment(SegmentType.SUB_PROJECT, stray, supplyChainProject)
+
+    const result = plan(
+      [openssfGroup, supplyChainProject, straySubproject, slsa.project, slsa.subproject],
+      [synced(SLSA, OPENSSF, SUPPLY_CHAIN), synced(stray, OPENSSF, SLSA)],
+    )
+
+    expect(result.changes).toMatchObject([
+      { segmentName: 'SLSA', step: 'this-run', leavesProjectEmpty: false },
+      { segmentName: 'stray', step: 'this-run', leavesProjectEmpty: false },
+    ])
+  })
+
+  test('plans the moves when a moved segment has no name', () => {
+    const unnamedSlsa = { ...slsa.subproject, name: null }
+
+    const result = plan(
+      [
+        openssfGroup,
+        supplyChainProject,
+        slsa.project,
+        unnamedSlsa,
+        s2c2f.project,
+        s2c2f.subproject,
+      ],
+      [synced(SLSA, OPENSSF, SUPPLY_CHAIN), synced(S2C2F, OPENSSF, SUPPLY_CHAIN)],
+    )
+
+    expect(result.changes.map(({ segmentId, step }) => [segmentId, step])).toEqual([
+      [unnamedSlsa.id, 'this-run'],
+      [s2c2f.subproject.id, 'this-run'],
+    ])
+  })
+
+  test('holds a project move when a sub-project that stays in it asks for another group', () => {
+    const valkeyGroup = segment(SegmentType.PROJECT_GROUP, node('valkey-group', 'Valkey'))
+    const valkey = ownProject(VALKEY, valkeyGroup)
+    const search = node('valkey-search')
+    const searchSubproject = segment(SegmentType.SUB_PROJECT, search, valkey.project)
+
+    const result = plan(
+      [tlfGroup, openssfGroup, valkeyGroup, valkey.project, valkey.subproject, searchSubproject],
+      [synced(VALKEY, TLF, VALKEY), synced(search, OPENSSF, node('not-in-cdp'))],
+    )
+
+    expect(result.changes).toMatchObject([{ kind: 'move-project', step: 'hold-groups-disagree' }])
+  })
+
+  test('renames a parent that carries the PCC id even when the placement is not planned', () => {
+    const renamedGroup = { ...openssfGroup, name: 'Open Source Security Foundation' }
+
+    const result = plan(
+      [renamedGroup, slsa.project, slsa.subproject],
+      [synced(SLSA, OPENSSF, SUPPLY_CHAIN)],
+    )
+
+    expect(result).toMatchObject({
+      changes: [{ kind: 'rename', segmentId: openssfGroup.id, to: 'OpenSSF' }],
+      notPlanned: { 'create-parent': 1 },
+    })
+  })
+
   test('leaves the moves over the cap for a later run, projects first', () => {
     const valkeyGroup = segment(SegmentType.PROJECT_GROUP, node('valkey-group', 'Valkey'))
     const valkey = ownProject(VALKEY, valkeyGroup)

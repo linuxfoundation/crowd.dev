@@ -3,7 +3,7 @@ import { SegmentType } from '@crowd/types'
 import type { CdpSegment } from './creationPlan'
 import type { CdpHierarchy, HierarchyPlacement, LevelCheck } from './hierarchyPlacement'
 
-const DEFAULT_MAX_MOVES_PER_RUN = 10
+export const DEFAULT_MAX_MOVES_PER_RUN = 10
 
 export function readHierarchyMaxMovesPerRun(env: NodeJS.ProcessEnv = process.env): number {
   const max = Number(env.PCC_HIERARCHY_SYNC_MAX_PER_RUN)
@@ -47,6 +47,7 @@ export type HierarchyStep =
   | 'wait-for-project-move'
   | 'hold-slug-taken'
   | 'hold-groups-disagree'
+  | 'hold-project-move-held'
 
 export type PlannedHierarchyChange = HierarchyChange & {
   step: HierarchyStep
@@ -132,10 +133,13 @@ function projectMoveRequests(placements: HierarchyPlacement[]): ProjectMoveReque
     requests.set(projectId, request)
   }
 
-  for (const { project, group } of placements) {
+  for (const { action, project, group } of placements) {
     if (!project || !group) continue
-    const request = requests.get(resolvedSegmentId(project) ?? '')
-    request?.groupIds.add(resolvedSegmentId(group) ?? `pcc:${group.target.pccProjectId}`)
+    const wantedGroup = resolvedSegmentId(group) ?? `pcc:${group.target.pccProjectId}`
+    requests.get(resolvedSegmentId(project) ?? '')?.groupIds.add(wantedGroup)
+    if (action !== 'move-under-project') {
+      requests.get(project.current.segmentId)?.groupIds.add(wantedGroup)
+    }
   }
   return [...requests.values()]
 }
@@ -173,28 +177,25 @@ function planProjectMoves(
 function planSubprojectMoves(
   hierarchy: CdpHierarchy,
   placements: HierarchyPlacement[],
-  projectsToMove: Set<string>,
+  projectMoves: PlannedMove[],
 ): PlannedMove[] {
-  const moving = placements.filter((placement) => placement.action === 'move-under-project')
-  const leaving = new Map<string, number>()
-  for (const { project } of moving) {
-    if (!project) continue
-    leaving.set(project.current.segmentId, (leaving.get(project.current.segmentId) ?? 0) + 1)
-  }
+  const projectMoveSteps = new Map(projectMoves.map((move) => [move.segmentId, move.step]))
 
   const moves: PlannedMove[] = []
-  for (const { segmentId, pccProjectId, project, group } of moving) {
+  for (const { action, segmentId, pccProjectId, project, group } of placements) {
+    if (action !== 'move-under-project') continue
     if (!project || !group) continue
     const subproject = hierarchy.byId.get(segmentId)
     const toProject = hierarchy.byId.get(project.targetSegmentId ?? '')
     const toGroup = hierarchy.byId.get(targetGroupId(group) ?? '')
     if (!subproject || !toProject || !toGroup) continue
 
+    const projectMoveStep = projectMoveSteps.get(toProject.id)
     let step: HierarchyStep = 'this-run'
-    if (projectsToMove.has(toProject.id)) step = 'wait-for-project-move'
+    if (projectMoveStep?.startsWith('hold-')) step = 'hold-project-move-held'
+    else if (projectMoveStep) step = 'wait-for-project-move'
     else if (slugIsTaken(hierarchy, subproject, toProject.id)) step = 'hold-slug-taken'
 
-    const siblings = (hierarchy.childrenByParentId.get(project.current.segmentId) ?? []).length
     moves.push({
       kind: 'move-subproject',
       segmentId,
@@ -202,7 +203,7 @@ function planSubprojectMoves(
       fromProject: { segmentId: project.current.segmentId, name: project.current.name },
       toProject: refOf(toProject),
       toGroup: refOf(toGroup),
-      leavesProjectEmpty: siblings === (leaving.get(project.current.segmentId) ?? 0),
+      leavesProjectEmpty: false,
       step,
       pccProjectIds: [pccProjectId],
     })
@@ -211,7 +212,10 @@ function planSubprojectMoves(
 }
 
 function byName(a: PlannedMove, b: PlannedMove): number {
-  return a.segmentName.localeCompare(b.segmentName) || a.segmentId.localeCompare(b.segmentId)
+  return (
+    (a.segmentName ?? '').localeCompare(b.segmentName ?? '') ||
+    a.segmentId.localeCompare(b.segmentId)
+  )
 }
 
 function holdSlugClashesBetweenMoves(hierarchy: CdpHierarchy, moves: PlannedMove[]): void {
@@ -222,6 +226,23 @@ function holdSlugClashesBetweenMoves(hierarchy: CdpHierarchy, moves: PlannedMove
     const claim = `${destination.segmentId}:${hierarchy.byId.get(move.segmentId)?.slug}`
     if (claimed.has(claim)) move.step = 'hold-slug-taken'
     else claimed.add(claim)
+  }
+}
+
+function markProjectsLeftEmpty(hierarchy: CdpHierarchy, moves: PlannedMove[]): void {
+  const leaving = new Map<string, number>()
+  const receiving = new Set<string>()
+  for (const move of moves) {
+    if (move.kind !== 'move-subproject' || move.step.startsWith('hold-')) continue
+    leaving.set(move.fromProject.segmentId, (leaving.get(move.fromProject.segmentId) ?? 0) + 1)
+    receiving.add(move.toProject.segmentId)
+  }
+  for (const move of moves) {
+    if (move.kind !== 'move-subproject' || move.step.startsWith('hold-')) continue
+    const subprojects = hierarchy.childrenByParentId.get(move.fromProject.segmentId) ?? []
+    move.leavesProjectEmpty =
+      subprojects.length === leaving.get(move.fromProject.segmentId) &&
+      !receiving.has(move.fromProject.segmentId)
   }
 }
 
@@ -241,14 +262,12 @@ export function planHierarchyChanges(
 ): HierarchyPlan {
   const renames = planRenames(placements).sort((a, b) => a.segmentId.localeCompare(b.segmentId))
   const projectMoves = planProjectMoves(hierarchy, placements).sort(byName)
-  const subprojectMoves = planSubprojectMoves(
-    hierarchy,
-    placements,
-    new Set(projectMoves.map((move) => move.segmentId)),
-  ).sort(byName)
+  holdSlugClashesBetweenMoves(hierarchy, projectMoves)
+  const subprojectMoves = planSubprojectMoves(hierarchy, placements, projectMoves).sort(byName)
+  holdSlugClashesBetweenMoves(hierarchy, subprojectMoves)
+  markProjectsLeftEmpty(hierarchy, subprojectMoves)
 
   const moves = [...projectMoves, ...subprojectMoves]
-  holdSlugClashesBetweenMoves(hierarchy, moves)
   applyCap(moves, maxMovesPerRun)
 
   const notPlanned: Record<string, number> = {}

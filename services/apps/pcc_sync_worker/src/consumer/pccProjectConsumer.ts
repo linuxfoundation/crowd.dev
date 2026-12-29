@@ -48,6 +48,7 @@ import {
 } from './hierarchyPlacement'
 import type { SyncedPccProject } from './hierarchyPlacement'
 import {
+  DEFAULT_MAX_MOVES_PER_RUN,
   countByKindAndStep,
   planHierarchyChanges,
   readHierarchyMaxMovesPerRun,
@@ -154,7 +155,7 @@ export class PccProjectConsumer {
     private readonly nonLfAdoption: NonLfAdoptionSettings = { mode: 'off', maxPerRun: 0 },
     private readonly parentNameCopiesMode: SyncStepMode = 'off',
     private readonly hierarchyMode: SyncStepMode = 'off',
-    private readonly hierarchyMaxMovesPerRun: number = 0,
+    private readonly hierarchyMaxMovesPerRun: number = DEFAULT_MAX_MOVES_PER_RUN,
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -724,7 +725,7 @@ export class PccProjectConsumer {
 
       const plan = planHierarchyChanges(hierarchy, placements, this.hierarchyMaxMovesPerRun)
       for (const change of plan.changes) {
-        log.info(change, 'PCC hierarchy change planned')
+        log.info({ jobId: job.id, mode, ...change }, 'PCC hierarchy change planned')
       }
       log.info(
         {
