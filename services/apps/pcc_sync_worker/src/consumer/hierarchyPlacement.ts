@@ -56,6 +56,7 @@ export interface CdpHierarchy {
   byId: Map<string, CdpSegment>
   byTypeAndPccProjectId: Map<string, CdpSegment[]>
   withoutPccIdByTypeAndName: Map<string, CdpSegment[]>
+  childrenByParentId: Map<string, CdpSegment[]>
 }
 
 function typeAndPccProjectId(type: string, pccProjectId: string): string {
@@ -77,9 +78,11 @@ export function buildCdpHierarchy(segments: CdpSegment[]): CdpHierarchy {
     byId: new Map(),
     byTypeAndPccProjectId: new Map(),
     withoutPccIdByTypeAndName: new Map(),
+    childrenByParentId: new Map(),
   }
   for (const segment of segments) {
     hierarchy.byId.set(segment.id, segment)
+    if (segment.parentId) addTo(hierarchy.childrenByParentId, segment.parentId, segment)
     if (segment.sourceId) {
       addTo(
         hierarchy.byTypeAndPccProjectId,
