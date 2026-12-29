@@ -134,6 +134,7 @@ describe('planHierarchyChanges', () => {
         fromProject: { segmentId: slsa.project.id, name: 'SLSA' },
         toProject: { segmentId: supplyChainProject.id, name: SUPPLY_CHAIN.name },
         toGroup: { segmentId: openssfGroup.id, name: 'OpenSSF' },
+        changesGroup: false,
         leavesProjectEmpty: true,
         step: 'this-run',
         pccProjectIds: ['pcc-slsa'],
@@ -401,7 +402,7 @@ describe('planHierarchyChanges', () => {
     })
   })
 
-  test('leaves the moves over the cap for a later run, projects first', () => {
+  test('leaves the moves over the cap for a later run, moves inside a group first', () => {
     const valkeyGroup = segment(SegmentType.PROJECT_GROUP, node('valkey-group', 'Valkey'))
     const valkey = ownProject(VALKEY, valkeyGroup)
 
@@ -429,9 +430,35 @@ describe('planHierarchyChanges', () => {
     expect(
       result.changes.map(({ kind, step, pccProjectIds }) => [kind, pccProjectIds[0], step]),
     ).toEqual([
-      ['move-project', 'pcc-valkey', 'this-run'],
       ['move-subproject', 'pcc-s2c2f', 'this-run'],
-      ['move-subproject', 'pcc-slsa', 'later-run'],
+      ['move-subproject', 'pcc-slsa', 'this-run'],
+      ['move-project', 'pcc-valkey', 'later-run'],
+    ])
+  })
+
+  test('says when a sub-project move changes the group, and plans it after the projects', () => {
+    const valkeyGroup = segment(SegmentType.PROJECT_GROUP, node('valkey-group', 'Valkey'))
+    const valkey = ownProject(VALKEY, valkeyGroup)
+    const ric = ownProject(RIC, tlfGroup)
+
+    const result = plan(
+      [
+        tlfGroup,
+        valkeyGroup,
+        valkey.project,
+        valkey.subproject,
+        ric.project,
+        ric.subproject,
+        openssfGroup,
+        supplyChainProject,
+      ],
+      [synced(RIC, OPENSSF, SUPPLY_CHAIN), synced(VALKEY, TLF, VALKEY)],
+      1,
+    )
+
+    expect(result.changes).toMatchObject([
+      { kind: 'move-project', step: 'this-run' },
+      { kind: 'move-subproject', changesGroup: true, step: 'later-run' },
     ])
   })
 
