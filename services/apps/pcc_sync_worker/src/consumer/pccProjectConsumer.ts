@@ -85,6 +85,11 @@ import {
   readParentMetadataMode,
 } from './parentMetadata'
 import {
+  loadStaleParentNameCopies,
+  readParentNameCopiesMode,
+  realignParentNameCopies,
+} from './parentNameCopies'
+import {
   PROJECT_NOT_IN_PCC,
   addPccProjectIdsOfRow,
   findProjectsMissingFromPcc,
@@ -134,6 +139,7 @@ export class PccProjectConsumer {
     private readonly insightsLfFlagMode: SyncStepMode = 'off',
     private readonly lfCollectionId: string | null = null,
     private readonly nonLfAdoption: NonLfAdoptionSettings = { mode: 'off', maxPerRun: 0 },
+    private readonly parentNameCopiesMode: SyncStepMode = 'off',
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -399,6 +405,7 @@ export class PccProjectConsumer {
         // it up later. Otherwise dry-run jobs are permanently stuck.
         await this.releaseClaimBestEffort(job.id)
         await this.syncParentMetadata(job, parentsByPccProjectId)
+        await this.realignParentNameCopies(job)
         await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
         await this.syncInsightsLfFlag(job)
@@ -414,6 +421,7 @@ export class PccProjectConsumer {
         })
         const createdPccProjectIds = await this.createMissingProjects(job, projectsToCreate)
         await this.syncParentMetadata(job, parentsByPccProjectId)
+        await this.realignParentNameCopies(job)
         await this.syncContributionVisibility(job)
         await this.syncInsightsLfFlag(job)
         await this.adoptNonLfProjects(job, projectsWithNonLfCandidates)
@@ -665,6 +673,35 @@ export class PccProjectConsumer {
       )
     } catch (err) {
       log.error({ jobId: job.id, err }, 'PCC parent metadata sync failed')
+    }
+  }
+
+  // Runs after the job is closed and never throws: a failed update must not fail the sync.
+  private async realignParentNameCopies(job: SnowflakeExportJob): Promise<void> {
+    const mode = effectiveSyncStepMode(this.parentNameCopiesMode, this.dryRun)
+    if (mode === 'off') return
+
+    try {
+      const qx = pgpQx(this.db)
+      const stale = await loadStaleParentNameCopies(qx)
+
+      if (mode === 'dry-run') {
+        for (const copy of stale) {
+          log.info(copy, '[dry-run] Would realign parent names copied on PCC sub-project')
+        }
+      } else {
+        await realignParentNameCopies(
+          qx,
+          stale.map((copy) => copy.segmentId),
+        )
+      }
+
+      log.info(
+        { jobId: job.id, mode, subprojects: stale.length },
+        'PCC parent name copies realigned',
+      )
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC parent name copies not realigned')
     }
   }
 
@@ -1296,6 +1333,9 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   const nonLfAdoption = readNonLfAdoptionSettings()
   log.info({ nonLfAdoption }, 'PCC non-LF adoption settings')
 
+  const parentNameCopiesMode = readParentNameCopiesMode()
+  log.info({ parentNameCopiesMode }, 'PCC parent name copies sync settings')
+
   return new PccProjectConsumer(
     metadataStore,
     s3Service,
@@ -1309,5 +1349,6 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     insightsLfFlagMode,
     lfCollectionId,
     nonLfAdoption,
+    parentNameCopiesMode,
   )
 }
