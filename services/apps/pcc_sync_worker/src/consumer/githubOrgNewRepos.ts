@@ -4,19 +4,28 @@ import type { QueryExecutor } from '@crowd/database'
 import { githubOrgKey } from './githubOrgChecks'
 import type { GithubOrgCheck, GithubOrgStop } from './githubOrgChecks'
 import type { GithubOrgConnection, GithubOrgConnectionStep } from './githubOrgConnectionPlan'
-import { listGithubOrgRepos } from './githubOrgLookup'
-import type { FetchGithubOrgRepos, GithubOrgRepoList } from './githubOrgLookup'
+import { listGithubOrgRepos, lookUpGithubOrgs } from './githubOrgLookup'
+import type {
+  FetchGithubAccount,
+  FetchGithubOrgRepos,
+  GithubOrgLookup,
+  GithubOrgRepoList,
+} from './githubOrgLookup'
 
 export interface GithubOrgConnectedBySync {
   githubOrg: string
   pccProjectId: string
   segmentId: string
+  githubOrgId: string | null
 }
 
 type ConnectedGithubOrgCheck = GithubOrgCheck & {
   cdpSegmentId: string
   cdpProjectSlug: string
+  recordedGithubOrgId: string | null
 }
+
+export type GithubOrgNewRepos = GithubOrgConnection & { githubOrgIdToRecord: number | null }
 
 function connectionKey(githubOrg: string, pccProjectId: string, segmentId: string): string {
   return `${githubOrgKey(githubOrg)}|${pccProjectId}|${segmentId}`
@@ -30,16 +39,22 @@ export function githubOrgsToRefresh(
   checks: GithubOrgCheck[],
   connectedBySync: GithubOrgConnectedBySync[],
 ): ConnectedGithubOrgCheck[] {
-  const connected = new Set(
-    connectedBySync.map((org) => connectionKey(org.githubOrg, org.pccProjectId, org.segmentId)),
+  const recordedIds = new Map(
+    connectedBySync.map((org) => [
+      connectionKey(org.githubOrg, org.pccProjectId, org.segmentId),
+      org.githubOrgId,
+    ]),
   )
-  return checks.filter(
-    (check): check is ConnectedGithubOrgCheck =>
-      check.outcome === 'already-in-cdp' &&
-      check.cdpSegmentId !== null &&
-      check.cdpProjectSlug !== null &&
-      connected.has(connectionKey(check.githubOrg, check.pccProjectId, check.cdpSegmentId)),
-  )
+  const orgs: ConnectedGithubOrgCheck[] = []
+  for (const check of checks) {
+    const { outcome, cdpSegmentId, cdpProjectSlug } = check
+    if (outcome !== 'already-in-cdp' || cdpSegmentId === null || cdpProjectSlug === null) continue
+    const key = connectionKey(check.githubOrg, check.pccProjectId, cdpSegmentId)
+    if (!recordedIds.has(key)) continue
+    const recordedGithubOrgId = recordedIds.get(key) ?? null
+    orgs.push({ ...check, cdpSegmentId, cdpProjectSlug, recordedGithubOrgId })
+  }
+  return orgs
 }
 
 export function withoutStoppedGithubOrgs<
@@ -73,27 +88,52 @@ function stepOfListedOrg(listed: string[], newToCdp: string[]): GithubOrgConnect
   return newToCdp.length === listed.length ? 'hold-org-changed-on-github' : 'connect-on-a-later-run'
 }
 
+// The login is the same org only while GitHub still gives it the id recorded at connection.
+function stepOfLookedUpOrg(
+  lookup: GithubOrgLookup | undefined,
+  recordedGithubOrgId: string | null,
+): GithubOrgConnectionStep | null {
+  if (lookup === undefined || lookup.status === 'unavailable') return 'retry-repo-list'
+  if (lookup.status === 'not-found' || !lookup.isOrganization) return 'hold-org-changed-on-github'
+  const changed = recordedGithubOrgId !== null && recordedGithubOrgId !== `${lookup.githubOrgId}`
+  return changed ? 'hold-org-changed-on-github' : null
+}
+
 // A repository CDP has ever had, on any project and removed or not, is never added: only
 // repositories that are new to CDP are.
 export function planGithubOrgNewRepos(
   orgs: ConnectedGithubOrgCheck[],
+  githubLookups: ReadonlyMap<string, GithubOrgLookup>,
   repoLists: ReadonlyMap<string, GithubOrgRepoList>,
   repoUrlsInCdp: string[],
   maxReposPerRun: number,
-): GithubOrgConnection[] {
+): GithubOrgNewRepos[] {
   const inCdp = new Set(repoUrlsInCdp.map(repoKey))
-  const plans = orgs.map((org): GithubOrgConnection => {
-    const list = repoLists.get(githubOrgKey(org.githubOrg))
-    const listed = list?.status === 'listed' ? list.repoUrls : []
-    const repoUrls = listed.filter((url) => !inCdp.has(repoKey(url)))
-    return {
+  const plans = orgs.map((org): GithubOrgNewRepos => {
+    const lookup = githubLookups.get(githubOrgKey(org.githubOrg))
+    const githubOrgId = lookup?.status === 'found' ? lookup.githubOrgId : null
+    const connection = {
       githubOrg: org.githubOrg,
-      githubOrgId: org.githubOrgId,
+      githubOrgId,
       pccProjectId: org.pccProjectId,
       cdpSegmentId: org.cdpSegmentId,
       cdpProjectSlug: org.cdpProjectSlug,
-      step: list?.status === 'listed' ? stepOfListedOrg(listed, repoUrls) : 'retry-repo-list',
+    }
+    const stopped = stepOfLookedUpOrg(lookup, org.recordedGithubOrgId)
+    const list = repoLists.get(githubOrgKey(org.githubOrg))
+    if (stopped !== null || list?.status !== 'listed') {
+      const step = stopped ?? 'retry-repo-list'
+      return { ...connection, step, repoUrls: [], githubOrgIdToRecord: null }
+    }
+
+    const repoUrls = list.repoUrls.filter((url) => !inCdp.has(repoKey(url)))
+    const hasRepoKnownToCdp = repoUrls.length < list.repoUrls.length
+    return {
+      ...connection,
+      step: stepOfListedOrg(list.repoUrls, repoUrls),
       repoUrls,
+      githubOrgIdToRecord:
+        org.recordedGithubOrgId === null && hasRepoKnownToCdp ? githubOrgId : null,
     }
   })
 
@@ -114,9 +154,38 @@ export async function loadGithubOrgsConnectedBySync(
 ): Promise<GithubOrgConnectedBySync[]> {
   return qx.select(
     `
-    SELECT DISTINCT "githubOrg", "pccProjectId", "segmentId"
+    SELECT "githubOrg", "pccProjectId", "segmentId", min("githubOrgId")::text AS "githubOrgId"
     FROM "pccGithubOrgConnections"
+    GROUP BY "githubOrg", "pccProjectId", "segmentId"
     `,
+  )
+}
+
+export async function recordGithubOrgIdsOfConnections(
+  qx: QueryExecutor,
+  orgs: GithubOrgNewRepos[],
+): Promise<void> {
+  const toRecord = orgs.filter(({ githubOrgIdToRecord }) => githubOrgIdToRecord !== null)
+  if (toRecord.length === 0) return
+
+  await qx.result(
+    `
+    UPDATE "pccGithubOrgConnections" c
+    SET "githubOrgId" = found."githubOrgId"
+    FROM unnest(
+      $(githubOrgs)::text[], $(pccProjectIds)::text[], $(segmentIds)::uuid[], $(githubOrgIds)::bigint[]
+    ) AS found("githubOrg", "pccProjectId", "segmentId", "githubOrgId")
+    WHERE c."githubOrg" = found."githubOrg"
+      AND c."pccProjectId" = found."pccProjectId"
+      AND c."segmentId" = found."segmentId"
+      AND c."githubOrgId" IS NULL
+    `,
+    {
+      githubOrgs: toRecord.map(({ githubOrg }) => githubOrgKey(githubOrg)),
+      pccProjectIds: toRecord.map(({ pccProjectId }) => pccProjectId),
+      segmentIds: toRecord.map(({ cdpSegmentId }) => cdpSegmentId),
+      githubOrgIds: toRecord.map(({ githubOrgIdToRecord }) => githubOrgIdToRecord),
+    },
   )
 }
 
@@ -144,6 +213,7 @@ export async function loadGithubRepoUrlsInCdp(
 
 export interface GithubOrgNewReposDeps {
   qx: QueryExecutor
+  fetchGithubAccount: FetchGithubAccount
   fetchGithubOrgRepos: FetchGithubOrgRepos
 }
 
@@ -151,8 +221,8 @@ export async function planNewReposOfConnectedGithubOrgs(
   checks: GithubOrgCheck[],
   stops: GithubOrgStop[],
   maxReposThisRun: number,
-  { qx, fetchGithubOrgRepos }: GithubOrgNewReposDeps,
-): Promise<GithubOrgConnection[]> {
+  { qx, fetchGithubAccount, fetchGithubOrgRepos }: GithubOrgNewReposDeps,
+): Promise<GithubOrgNewRepos[]> {
   const orgs = withoutStoppedGithubOrgs(
     githubOrgsToRefresh(checks, await loadGithubOrgsConnectedBySync(qx)),
     stops,
@@ -160,9 +230,14 @@ export async function planNewReposOfConnectedGithubOrgs(
   if (orgs.length === 0) return []
 
   const githubOrgs = [...new Set(orgs.map(({ githubOrg }) => githubOrgKey(githubOrg)))]
+  const githubLookups = await lookUpGithubOrgs(githubOrgs, fetchGithubAccount)
+  const stillOrgs = githubOrgs.filter((githubOrg) => {
+    const lookup = githubLookups.get(githubOrg)
+    return lookup?.status === 'found' && lookup.isOrganization
+  })
   const [repoLists, repoUrlsInCdp] = await Promise.all([
-    listGithubOrgRepos(githubOrgs, fetchGithubOrgRepos),
-    loadGithubRepoUrlsInCdp(qx, githubOrgs),
+    listGithubOrgRepos(stillOrgs, fetchGithubOrgRepos),
+    loadGithubRepoUrlsInCdp(qx, stillOrgs),
   ])
-  return planGithubOrgNewRepos(orgs, repoLists, repoUrlsInCdp, maxReposThisRun)
+  return planGithubOrgNewRepos(orgs, githubLookups, repoLists, repoUrlsInCdp, maxReposThisRun)
 }

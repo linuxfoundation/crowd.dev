@@ -75,7 +75,7 @@ function readySpdxExport() {
   ])
 }
 
-function spdxConnectedBySync() {
+function spdxConnectedBySync(githubOrgId: string | null = null) {
   const project = {
     segmentId: SPDX_SEGMENT,
     slug: 'spdx',
@@ -88,7 +88,7 @@ function spdxConnectedBySync() {
   return vi.fn(async (sql: string) => {
     if (sql.includes("type = 'subproject'")) return [project]
     if (sql.includes('"pccGithubOrgConnections"')) {
-      return [{ githubOrg: 'spdx', pccProjectId: SPDX, segmentId: SPDX_SEGMENT }]
+      return [{ githubOrg: 'spdx', pccProjectId: SPDX, segmentId: SPDX_SEGMENT, githubOrgId }]
     }
     if (sql.includes('FROM repositories r')) return [inCdp]
     return []
@@ -595,6 +595,83 @@ describe('processGithubOrgsJob', () => {
       expect(connectRepos.mock.calls).toEqual(calls)
     },
   )
+
+  function spdxWithNewTool() {
+    return githubRepos(['https://github.com/spdx/tools-java', 'https://github.com/spdx/new-tool'])
+  }
+
+  test('adds no repository to a connected org whose login now has another GitHub id', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const connectRepos = connected()
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: readySpdxExport(),
+      metadataStore: jobStore(),
+      qx: database(spdxConnectedBySync('42')),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: spdxWithNewTool(),
+      connectRepos,
+      sendReport: vi.fn(),
+      now: () => TUESDAY,
+      dryRun: false,
+    })
+
+    expect(connectRepos).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['on', 1],
+    ['dry-run', 0],
+  ])(
+    'with the step on %s, records the GitHub id of an org connected before ids were kept',
+    async (mode, updates) => {
+      vi.stubEnv('PCC_GITHUB_ORG_SYNC', mode)
+      const qx = database(spdxConnectedBySync(null))
+
+      await processGithubOrgsJob(JOB, {
+        s3Service: readySpdxExport(),
+        metadataStore: jobStore(),
+        qx,
+        fetchGithubAccount: github(),
+        fetchGithubOrgRepos: spdxWithNewTool(),
+        connectRepos: connected(),
+        sendReport: vi.fn(),
+        now: () => TUESDAY,
+        dryRun: false,
+      })
+
+      const idUpdates = qx.result.mock.calls.filter(([sql]) =>
+        `${sql}`.includes('UPDATE "pccGithubOrgConnections"'),
+      )
+      expect(idUpdates).toHaveLength(updates)
+      if (updates > 0) {
+        expect(idUpdates[0][1]).toMatchObject({ githubOrgs: ['spdx'], githubOrgIds: [1489953] })
+      }
+    },
+  )
+
+  test('still connects the new repositories when the GitHub ids cannot be recorded', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const connectRepos = connected()
+    const qx = database(spdxConnectedBySync(null))
+    qx.result.mockImplementation(async (sql: string) => {
+      if (sql.includes('UPDATE "pccGithubOrgConnections"')) throw new Error('connection lost')
+    })
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: readySpdxExport(),
+      metadataStore: jobStore(),
+      qx,
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: spdxWithNewTool(),
+      connectRepos,
+      sendReport: vi.fn(),
+      now: () => TUESDAY,
+      dryRun: false,
+    })
+
+    expect(connectRepos).toHaveBeenCalledTimes(1)
+  })
 
   test('reports on Slack the orgs a run connected', async () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')

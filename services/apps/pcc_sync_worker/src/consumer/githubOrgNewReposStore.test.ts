@@ -6,7 +6,12 @@ import { withQx } from '@crowd/test-kit/db'
 import { createSegments } from '@crowd/test-kit/factories'
 
 import { recordGithubOrgConnection } from './githubOrgConnectionRecord'
-import { loadGithubOrgsConnectedBySync, loadGithubRepoUrlsInCdp } from './githubOrgNewRepos'
+import {
+  loadGithubOrgsConnectedBySync,
+  loadGithubRepoUrlsInCdp,
+  recordGithubOrgIdsOfConnections,
+} from './githubOrgNewRepos'
+import type { GithubOrgNewRepos } from './githubOrgNewRepos'
 
 const test = withQx(base)
 
@@ -69,7 +74,85 @@ describe('loadGithubOrgsConnectedBySync', () => {
     await recordGithubOrgConnection(qx, { ...org, repoUrls: ['https://github.com/spdx/two'] })
 
     expect(await loadGithubOrgsConnectedBySync(qx)).toEqual([
-      { githubOrg: 'spdx', pccProjectId: 'pcc-spdx', segmentId: cdpSegmentId },
+      {
+        githubOrg: 'spdx',
+        pccProjectId: 'pcc-spdx',
+        segmentId: cdpSegmentId,
+        githubOrgId: '1489953',
+      },
+    ])
+  })
+
+  test('returns no id for an org connected before ids were kept', async ({ qx }) => {
+    const cdpSegmentId = generateUUIDv1()
+    await recordGithubOrgConnection(qx, {
+      githubOrg: 'spdx',
+      githubOrgId: null,
+      pccProjectId: 'pcc-spdx',
+      cdpSegmentId,
+      repoUrls: ['https://github.com/spdx/one'],
+    })
+
+    expect(await loadGithubOrgsConnectedBySync(qx)).toEqual([
+      { githubOrg: 'spdx', pccProjectId: 'pcc-spdx', segmentId: cdpSegmentId, githubOrgId: null },
+    ])
+  })
+})
+
+describe('recordGithubOrgIdsOfConnections', () => {
+  function newRepos(
+    githubOrg: string,
+    cdpSegmentId: string,
+    githubOrgIdToRecord: number | null,
+  ): GithubOrgNewRepos {
+    return {
+      githubOrg,
+      githubOrgId: githubOrgIdToRecord,
+      pccProjectId: `pcc-${githubOrg.toLowerCase()}`,
+      cdpSegmentId,
+      cdpProjectSlug: githubOrg.toLowerCase(),
+      step: 'nothing-to-connect',
+      repoUrls: [],
+      githubOrgIdToRecord,
+    }
+  }
+
+  test('fills the missing id of the orgs asked for and leaves the others alone', async ({ qx }) => {
+    const spdx = generateUUIDv1()
+    const finos = generateUUIDv1()
+    const lfai = generateUUIDv1()
+    const row = (githubOrg: string, cdpSegmentId: string, githubOrgId: number | null) =>
+      recordGithubOrgConnection(qx, {
+        githubOrg,
+        githubOrgId,
+        pccProjectId: `pcc-${githubOrg}`,
+        cdpSegmentId,
+        repoUrls: [`https://github.com/${githubOrg}/one`],
+      })
+    await row('spdx', spdx, null)
+    await row('spdx', spdx, null)
+    await row('finos', finos, 42)
+    await row('lfai', lfai, null)
+
+    await recordGithubOrgIdsOfConnections(qx, [
+      newRepos('SPDX', spdx, 1489953),
+      newRepos('finos', finos, 7),
+      newRepos('lfai', lfai, null),
+    ])
+
+    expect(
+      await qx.select(
+        `
+        SELECT "githubOrg", "githubOrgId"::text AS "githubOrgId"
+        FROM "pccGithubOrgConnections"
+        ORDER BY "githubOrg"
+        `,
+      ),
+    ).toEqual([
+      { githubOrg: 'finos', githubOrgId: '42' },
+      { githubOrg: 'lfai', githubOrgId: null },
+      { githubOrg: 'spdx', githubOrgId: '1489953' },
+      { githubOrg: 'spdx', githubOrgId: '1489953' },
     ])
   })
 })
