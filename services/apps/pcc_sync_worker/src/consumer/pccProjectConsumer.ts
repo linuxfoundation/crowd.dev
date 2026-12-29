@@ -48,6 +48,11 @@ import {
 } from './hierarchyPlacement'
 import type { SyncedPccProject } from './hierarchyPlacement'
 import {
+  countByKindAndStep,
+  planHierarchyChanges,
+  readHierarchyMaxMovesPerRun,
+} from './hierarchyPlan'
+import {
   loadFormationProjectsShownAsLf,
   markAsNotLfOnInsights,
   readInsightsLfFlagMode,
@@ -149,6 +154,7 @@ export class PccProjectConsumer {
     private readonly nonLfAdoption: NonLfAdoptionSettings = { mode: 'off', maxPerRun: 0 },
     private readonly parentNameCopiesMode: SyncStepMode = 'off',
     private readonly hierarchyMode: SyncStepMode = 'off',
+    private readonly hierarchyMaxMovesPerRun: number = 0,
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -714,6 +720,22 @@ export class PccProjectConsumer {
       log.info(
         { jobId: job.id, mode, projects: placements.length, ...countByAction(placements) },
         'PCC hierarchy check completed',
+      )
+
+      const plan = planHierarchyChanges(hierarchy, placements, this.hierarchyMaxMovesPerRun)
+      for (const change of plan.changes) {
+        log.info(change, 'PCC hierarchy change planned')
+      }
+      log.info(
+        {
+          jobId: job.id,
+          mode,
+          maxMovesPerRun: this.hierarchyMaxMovesPerRun,
+          changes: plan.changes.length,
+          ...countByKindAndStep(plan.changes),
+          notPlanned: plan.notPlanned,
+        },
+        'PCC hierarchy plan completed',
       )
     } catch (err) {
       log.error({ jobId: job.id, err }, 'PCC hierarchy check failed')
@@ -1381,7 +1403,8 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   log.info({ parentNameCopiesMode }, 'PCC parent name copies sync settings')
 
   const hierarchyMode = readHierarchySyncMode()
-  log.info({ hierarchyMode }, 'PCC hierarchy sync settings')
+  const hierarchyMaxMovesPerRun = readHierarchyMaxMovesPerRun()
+  log.info({ hierarchyMode, hierarchyMaxMovesPerRun }, 'PCC hierarchy sync settings')
 
   return new PccProjectConsumer(
     metadataStore,
@@ -1398,5 +1421,6 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     nonLfAdoption,
     parentNameCopiesMode,
     hierarchyMode,
+    hierarchyMaxMovesPerRun,
   )
 }
