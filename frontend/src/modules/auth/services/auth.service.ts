@@ -9,8 +9,12 @@ class AuthServiceClass {
     return localStorage.getItem('jwt');
   }
 
-  logout() {
+  removeToken() {
     localStorage.removeItem('jwt');
+  }
+
+  logout() {
+    this.removeToken();
     return Auth0Service.logout();
   }
 

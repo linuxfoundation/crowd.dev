@@ -13,7 +13,7 @@
     "@crowd/temporal": "workspace:*",
     "@temporalio/proto": "catalog:",
     "cors": "~2.8.5",
-    "express": "~4.18.2",
+    "express": "~4.22.3",
     "tsx": "catalog:"
   },
   "devDependencies": {

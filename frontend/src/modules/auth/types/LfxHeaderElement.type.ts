@@ -6,4 +6,5 @@ export interface LfxHeaderElement extends HTMLElement {
   authuser?: Auth0UserWithLfClaims;
   docslink?: string;
   supportlink?: string;
+  beforeLogout?: () => Promise<void>;
 }

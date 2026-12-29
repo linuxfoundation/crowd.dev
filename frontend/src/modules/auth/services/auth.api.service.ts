@@ -19,6 +19,17 @@ class AuthApiServiceClass {
       })
       .then((response) => response.data);
   }
+
+  signOut(token: string): Promise<void> {
+    return authAxios
+      .post('/auth/sign-out', undefined, {
+        headers: { Authorization: token },
+        timeout: 5000,
+        adapter: 'fetch',
+        fetchOptions: { keepalive: true },
+      })
+      .then(() => undefined);
+  }
 }
 
 export const AuthApiService = new AuthApiServiceClass();
