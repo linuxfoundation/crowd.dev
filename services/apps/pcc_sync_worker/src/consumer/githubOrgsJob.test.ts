@@ -52,6 +52,9 @@ function database(select = vi.fn().mockResolvedValue([]), exportFiles = 1) {
   }
 }
 
+const TUESDAY = new Date('2026-12-29T02:00:00Z')
+const MONDAY = new Date('2026-12-28T02:00:00Z')
+
 const SPDX_SEGMENT = '6f5c3c0e-5f0b-4d53-9f0e-2f0c1c1f7a01'
 
 function readySpdxProject() {
@@ -125,6 +128,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -147,6 +151,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: true,
     })
 
@@ -165,6 +170,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -187,6 +193,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: true,
     })
 
@@ -210,6 +217,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -248,6 +256,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -286,6 +295,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -311,6 +321,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -349,6 +360,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -373,6 +385,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -396,6 +409,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -419,6 +433,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos,
       connectRepos: vi.fn(),
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -444,6 +459,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos,
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -471,6 +487,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos,
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -492,6 +509,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos,
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: true,
     })
 
@@ -513,6 +531,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos,
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -539,6 +558,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos,
       sendReport: vi.fn(),
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -566,6 +586,7 @@ describe('processGithubOrgsJob', () => {
         ]),
         connectRepos,
         sendReport: vi.fn(),
+        now: () => TUESDAY,
         dryRun: false,
       })
 
@@ -585,6 +606,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: connected(),
       sendReport,
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -612,6 +634,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: connected(),
       sendReport,
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -634,6 +657,7 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: connected(),
       sendReport,
+      now: () => TUESDAY,
       dryRun: false,
     })
 
@@ -652,9 +676,139 @@ describe('processGithubOrgsJob', () => {
       fetchGithubOrgRepos: githubRepos(),
       connectRepos: connected(),
       sendReport,
+      now: () => TUESDAY,
       dryRun: false,
     })
 
     expect(sendReport).not.toHaveBeenCalled()
   })
+
+  function sharedSpdxExport() {
+    return exportOf([
+      {
+        GITHUB_ORG: 'spdx',
+        PROJECT_ID: SPDX,
+        PROJECT_NAME: 'SPDX',
+        PROJECT_STATUS: 'Active',
+        SHARED: true,
+      },
+    ])
+  }
+
+  test('lists on Monday the orgs that wait for a person', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const sendReport = vi.fn()
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: sharedSpdxExport(),
+      metadataStore: jobStore(),
+      qx: database(readySpdxProject()),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
+      connectRepos: connected(),
+      sendReport,
+      now: () => MONDAY,
+      dryRun: false,
+    })
+
+    expect(sendReport).toHaveBeenCalledTimes(1)
+    expect(sendReport.mock.calls[0][0]).toMatchObject({
+      title: 'PCC sync: GitHub orgs waiting for a person',
+      text: expect.stringContaining('`spdx` → `spdx`'),
+    })
+  })
+
+  test('sends the list of waiting orgs before the report of the run', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const sendReport = vi.fn()
+    const s3Service = exportOf([
+      { GITHUB_ORG: 'spdx', PROJECT_ID: SPDX, PROJECT_NAME: 'SPDX', PROJECT_STATUS: 'Active' },
+      {
+        GITHUB_ORG: 'ghost',
+        PROJECT_ID: 'a092M00001IfTnRQAV',
+        PROJECT_NAME: 'ELISA',
+        PROJECT_STATUS: 'Active',
+        SHARED: true,
+      },
+    ])
+    const projects = [
+      {
+        segmentId: SPDX_SEGMENT,
+        slug: 'spdx',
+        pccProjectId: SPDX,
+        status: 'active',
+        isLF: true,
+        hasInsightsProject: true,
+      },
+      {
+        segmentId: '0c2b6a55-7d0e-4c1c-8f43-0b9f6f1d2e02',
+        slug: 'elisa',
+        pccProjectId: 'a092M00001IfTnRQAV',
+        status: 'active',
+        isLF: true,
+        hasInsightsProject: true,
+      },
+    ]
+    const select = vi.fn(async (sql: string) =>
+      sql.includes("type = 'subproject'") ? projects : [],
+    )
+
+    await processGithubOrgsJob(JOB, {
+      s3Service,
+      metadataStore: jobStore(),
+      qx: database(select),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
+      connectRepos: connected(),
+      sendReport,
+      now: () => MONDAY,
+      dryRun: false,
+    })
+
+    expect(sendReport.mock.calls.map(([report]) => report.title)).toEqual([
+      'PCC sync: GitHub orgs waiting for a person',
+      'PCC sync: GitHub orgs connected',
+    ])
+  })
+
+  test('sends no list of waiting orgs on the other days', async () => {
+    vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'on')
+    const sendReport = vi.fn()
+
+    await processGithubOrgsJob(JOB, {
+      s3Service: sharedSpdxExport(),
+      metadataStore: jobStore(),
+      qx: database(readySpdxProject()),
+      fetchGithubAccount: github(),
+      fetchGithubOrgRepos: githubRepos(),
+      connectRepos: connected(),
+      sendReport,
+      now: () => TUESDAY,
+      dryRun: false,
+    })
+
+    expect(sendReport).not.toHaveBeenCalled()
+  })
+
+  test.each(['dry-run', 'off'])(
+    'sends no list of waiting orgs on Monday when the step is on %s',
+    async (mode) => {
+      vi.stubEnv('PCC_GITHUB_ORG_SYNC', mode)
+      const sendReport = vi.fn()
+
+      await processGithubOrgsJob(JOB, {
+        s3Service: sharedSpdxExport(),
+        metadataStore: jobStore(),
+        qx: database(readySpdxProject()),
+        fetchGithubAccount: github(),
+        fetchGithubOrgRepos: githubRepos(),
+        connectRepos: connected(),
+        sendReport,
+        now: () => MONDAY,
+        dryRun: false,
+      })
+
+      expect(sendReport).not.toHaveBeenCalled()
+    },
+  )
 })
