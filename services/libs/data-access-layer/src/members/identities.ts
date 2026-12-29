@@ -467,20 +467,24 @@ export async function deleteManyMemberIdentities(
     }[]
   },
 ) {
-  const formattedIdentities = identities
-    .map((i) => `('${i.platform}', '${i.value}', '${i.type}')`)
+  const identityTuples = identities
+    .map((_, i) => `($(platform_${i}), $(value_${i}), $(type_${i}))`)
     .join(', ')
+
+  const data: Record<string, string> = { memberId }
+  identities.forEach((identity, i) => {
+    data[`platform_${i}`] = identity.platform
+    data[`value_${i}`] = identity.value
+    data[`type_${i}`] = identity.type
+  })
 
   const count = await qx.result(
     `
       update "memberIdentities" set "deletedAt" = now()
       where "memberId" = $(memberId) and
-      (platform, value, type) in (${formattedIdentities}) and "deletedAt" is null;
+      (platform, value, type) in (${identityTuples}) and "deletedAt" is null;
     `,
-    {
-      memberId,
-      formattedIdentities,
-    },
+    data,
   )
   if (count > 0) {
     await touchMembersUpdatedAt(qx, [memberId])

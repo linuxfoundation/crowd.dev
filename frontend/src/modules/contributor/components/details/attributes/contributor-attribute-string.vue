@@ -1,8 +1,7 @@
 <template>
-  <div
-    class="text-medium"
-    v-html="props.data.substring(0, showMore ? props.data.length : 150) || '-'"
-  />
+  <div class="text-medium">
+    {{ props.data.substring(0, showMore ? props.data.length : 150) || '-' }}
+  </div>
   <lf-button
     v-if="props.data.length > 150"
     type="primary-link"

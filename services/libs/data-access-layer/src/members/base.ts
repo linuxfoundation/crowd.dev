@@ -1,6 +1,7 @@
 import { uniq } from 'lodash'
 
 import {
+  BadRequestError,
   DEFAULT_TENANT_ID,
   Error400,
   RawQueryParser,
@@ -208,6 +209,10 @@ export async function queryMembersAdvanced(
     attributeSettings = [] as IDbMemberAttributeSetting[],
   },
 ): Promise<PageData<IDbMemberData>> {
+  if (![limit, offset].every((value) => Number.isSafeInteger(value) && value >= 0)) {
+    throw new BadRequestError('Invalid limit or offset')
+  }
+
   // Initialize cache
   const cache = new MemberQueryCache(redis)
 

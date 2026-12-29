@@ -1,6 +1,5 @@
 SCHEMA >
     `activityId` String,
-    `conversationId` String,
     `createdAt` DateTime64(3),
     `updatedAt` DateTime64(3),
     `memberId` String,
@@ -20,7 +19,6 @@ SCHEMA >
     `gitInsertions` UInt32,
     `gitDeletions` UInt32,
     `score` Int8,
-    `isContribution` UInt8,
     `pullRequestReviewState` LowCardinality(String),
     `collectionSlug` String
 

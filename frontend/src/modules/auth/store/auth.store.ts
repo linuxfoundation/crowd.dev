@@ -29,6 +29,17 @@ export const useAuthStore = defineStore('auth', () => {
   const roles = computed<LfRole[]>(() => tenantUser.value?.roles || [LfRole.readonly]);
   const isEmailVerified = computed<boolean>(() => !!user.value?.id && user.value.emailVerified);
 
+  function endApiSessionBeforeHeaderLogout(): Promise<void> {
+    const token = AuthService.getToken();
+    if (!token) {
+      return Promise.resolve();
+    }
+    AuthService.removeToken();
+    return AuthApiService.signOut(token).catch((error: unknown) => {
+      console.error('Sign-out request failed', error);
+    });
+  }
+
   function setLfxHeader() {
     const lfxHeader = document.getElementById('lfx-header') as LfxHeaderElement | null;
 
@@ -39,6 +50,7 @@ export const useAuthStore = defineStore('auth', () => {
     lfxHeader.docslink = 'https://docs.linuxfoundation.org/lfx/community-management';
     lfxHeader.supportlink =
       'https://jira.linuxfoundation.org/plugins/servlet/desk/portal/4?requestGroup=54';
+    lfxHeader.beforeLogout = endApiSessionBeforeHeaderLogout;
 
     Auth0Service.getUser().then((auth0User?: Auth0UserWithLfClaims) => {
       if (auth0User) {
@@ -90,7 +102,17 @@ export const useAuthStore = defineStore('auth', () => {
     disconnectSocket();
     shutdownIntercom();
     user.value = null;
-    return Auth0Service.logout();
+    return AuthService.logout();
+  }
+
+  function signOut() {
+    const token = AuthService.getToken();
+    if (token) {
+      AuthApiService.signOut(token).catch((error: unknown) => {
+        console.error('Sign-out request failed', error);
+      });
+    }
+    return logout();
   }
 
   function authCallback(token: string | null): Promise<User | void> {
@@ -212,5 +234,6 @@ export const useAuthStore = defineStore('auth', () => {
     authCallback,
     signin,
     logout,
+    signOut,
   };
 });

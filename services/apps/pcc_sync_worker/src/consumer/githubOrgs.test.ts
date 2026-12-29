@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
-import { parseGithubOrgRow, readGithubOrgSyncMode, summarizeGithubOrgs } from './githubOrgs'
+import {
+  parseGithubOrgRow,
+  readGithubOrgConnectionLimits,
+  readGithubOrgSyncMode,
+  summarizeGithubOrgs,
+} from './githubOrgs'
 import type { PccGithubOrg } from './githubOrgs'
 
 const SPDX = 'a0941000002wBz9AAE'
@@ -35,6 +40,30 @@ describe('readGithubOrgSyncMode', () => {
     vi.stubEnv('PCC_GITHUB_ORG_SYNC', 'dry-run')
 
     expect(readGithubOrgSyncMode()).toBe('dry-run')
+  })
+})
+
+describe('readGithubOrgConnectionLimits', () => {
+  test('connects ten orgs and two hundred repositories a run unless told otherwise', () => {
+    expect(readGithubOrgConnectionLimits({})).toEqual({ maxOrgsPerRun: 10, maxReposPerRun: 200 })
+  })
+
+  test('reads both limits from the environment', () => {
+    const env = {
+      PCC_GITHUB_ORG_SYNC_MAX_PER_RUN: '3',
+      PCC_GITHUB_ORG_SYNC_MAX_REPOS_PER_RUN: '50',
+    }
+
+    expect(readGithubOrgConnectionLimits(env)).toEqual({ maxOrgsPerRun: 3, maxReposPerRun: 50 })
+  })
+
+  test.each(['0', '-2', '2.5', 'many', ''])('falls back to the usual limits for %j', (value) => {
+    const env = {
+      PCC_GITHUB_ORG_SYNC_MAX_PER_RUN: value,
+      PCC_GITHUB_ORG_SYNC_MAX_REPOS_PER_RUN: value,
+    }
+
+    expect(readGithubOrgConnectionLimits(env)).toEqual({ maxOrgsPerRun: 10, maxReposPerRun: 200 })
   })
 })
 

@@ -1,5 +1,6 @@
 import type { LogRenderingConfig } from '@/modules/lf/config/audit-logs/log-rendering/index';
 import { lfIdentities } from '@/config/identities';
+import escapeHtml from 'lodash/escape';
 
 type OrganizationIdentitiesState = Record<
   string,
@@ -34,19 +35,21 @@ const organizationsEditIdentities: LogRenderingConfig<OrganizationIdentitiesStat
 
     return {
       additions: (additions || []).map(
-        (p) => `${lfIdentities[p.platform]?.name || p.platform}: ${p.name}`,
+        (p) =>
+          `${escapeHtml(lfIdentities[p.platform]?.name || p.platform)}: ${escapeHtml(`${p.name}`)}`,
       ),
       removals: (removals || []).map(
-        (p) => `${lfIdentities[p.platform]?.name || p.platform}: ${p.name}`,
+        (p) =>
+          `${escapeHtml(lfIdentities[p.platform]?.name || p.platform)}: ${escapeHtml(`${p.name}`)}`,
       ),
       changes: [],
     };
   },
-  description: (log) => `ID: ${log.entityId}`,
+  description: (log) => `ID: ${escapeHtml(log.entityId)}`,
   properties: (log) => [
     {
       label: 'Company',
-      value: `ID: ${log.entityId}</span>`,
+      value: `ID: ${escapeHtml(log.entityId)}</span>`,
     },
   ],
 };

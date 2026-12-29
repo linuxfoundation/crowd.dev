@@ -21,7 +21,6 @@ import {
   IOpenSearchConfig,
   IOpenStatusApiConfig,
   IRedditConfig,
-  IntegrationProcessingConfiguration,
   LinuxFoundationConfiguration,
   NangoConfiguration,
   OrganizationEnrichmentConfiguration,
@@ -133,9 +132,6 @@ export const STACKEXCHANGE_CONFIG: StackExchangeConfiguration =
   config.get<StackExchangeConfiguration>('stackexchange') ?? {
     key: process.env.STACKEXCHANGE_KEY,
   }
-
-export const INTEGRATION_PROCESSING_CONFIG: IntegrationProcessingConfiguration =
-  config.get<IntegrationProcessingConfiguration>('integrationProcessing')
 
 export const CROWD_ANALYTICS_CONFIG: CrowdAnalyticsConfiguration =
   config.get<CrowdAnalyticsConfiguration>('crowdAnalytics')

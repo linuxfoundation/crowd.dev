@@ -4,6 +4,7 @@ import type {
 } from '@/modules/lf/config/audit-logs/log-rendering/index';
 import { OrganizationService } from '@/modules/organization/services/organization.api.service';
 import { dateHelper } from '@/shared/date-helper/date-helper';
+import escapeHtml from 'lodash/escape';
 
 interface MemberOrganizationStateRow {
   organizationId: string;
@@ -51,7 +52,7 @@ const membersEditOrganizations: LogRenderingConfig<MemberOrganizationStateRow[]>
     const orgById = orgs.reduce<Record<string, string>>(
       (obj, org) => ({
         ...obj,
-        [org.id]: org.displayName,
+        [org.id]: escapeHtml(org.displayName),
       }),
       {},
     );
@@ -71,8 +72,8 @@ const membersEditOrganizations: LogRenderingConfig<MemberOrganizationStateRow[]>
         ) {
           changes.changes
             .push(`<span>Company:</span> ${org.organizationId ? orgById[org.organizationId] : 'Individual'}
-            <br><s>${org.title ? `${org.title}: ` : ''}${formatDateRange(org.dateStart, org.dateEnd)}</s>
-            <br>${newOrg.title ? `${org.title}: ` : ''}${formatDateRange(newOrg.dateStart, newOrg.dateEnd)}
+            <br><s>${org.title ? `${escapeHtml(org.title)}: ` : ''}${formatDateRange(org.dateStart, org.dateEnd)}</s>
+            <br>${newOrg.title ? `${escapeHtml(newOrg.title)}: ` : ''}${formatDateRange(newOrg.dateStart, newOrg.dateEnd)}
           `);
         }
       }
@@ -89,11 +90,11 @@ const membersEditOrganizations: LogRenderingConfig<MemberOrganizationStateRow[]>
 
     return changes;
   },
-  description: (log) => `ID: ${log.entityId}`,
+  description: (log) => `ID: ${escapeHtml(log.entityId)}`,
   properties: (log) => [
     {
       label: 'Profile',
-      value: `<span>ID: ${log.entityId}</span>`,
+      value: `<span>ID: ${escapeHtml(log.entityId)}</span>`,
     },
   ],
 };

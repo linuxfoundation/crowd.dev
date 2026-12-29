@@ -7,7 +7,6 @@ export interface IQueryActivityResult {
   activityId: string
   body?: string | null
   channel?: string | null
-  conversationId?: string | null
   createdAt?: string
   createdById?: string
   memberId: string

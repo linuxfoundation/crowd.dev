@@ -146,7 +146,7 @@ export const connectNangoIntegration = async (
 ): Promise<string> => {
   ensureBackendClient()
 
-  log.info({ params, integration }, 'Creating a nango connection...')
+  log.info({ params: params?.params, integration }, 'Creating a nango connection...')
   const data = await getNangoCloudSessionToken()
 
   if (!frontendModule) {
@@ -168,7 +168,7 @@ export const createNangoConnection = async (
 ): Promise<string> => {
   ensureBackendClient()
 
-  log.info({ params, integration }, 'Creating a nango connection...')
+  log.info({ params: params?.params, integration }, 'Creating a nango connection...')
 
   const data = await getNangoCloudSessionToken()
   if (!frontendModule) {

@@ -2,12 +2,19 @@ import jwt from 'jsonwebtoken'
 import moment from 'moment'
 
 import { Error401 } from '@crowd/common'
+import {
+  UserField,
+  findUserById,
+  lockUserForUpdate,
+  setUserJwtTokenInvalidBefore,
+} from '@crowd/data-access-layer/src/users'
 import { getServiceChildLogger } from '@crowd/logging'
 
 import { API_CONFIG, SSO_CONFIG } from '../../conf'
 import SequelizeRepository from '../../database/repositories/sequelizeRepository'
 import TenantUserRepository from '../../database/repositories/tenantUserRepository'
 import UserRepository from '../../database/repositories/userRepository'
+import { optionsPrimaryQx, optionsQx } from '../../database/sequelizeQueryExecutor'
 import Roles from '../../security/roles'
 import identify from '../../segment/identify'
 import track from '../../segment/track'
@@ -15,6 +22,13 @@ import TenantService from '../tenantService'
 import { canLinkSsoIdentity } from './ssoIdentity'
 
 const log = getServiceChildLogger('AuthService')
+
+async function findSsoUser(providerId, email, options) {
+  return (
+    (await UserRepository.findByProviderId(providerId, options)) ??
+    (await UserRepository.findByEmail(email, options))
+  )
+}
 
 class AuthService {
   static async handleOnboard(
@@ -83,15 +97,18 @@ class AuthService {
         const { id } = decoded
         const jwtTokenIat = decoded.iat
 
-        UserRepository.findById(id, {
-          ...options,
-          bypassPermissionValidation: true,
-        })
-          .then((user) => {
+        Promise.all([
+          UserRepository.findById(id, {
+            ...options,
+            bypassPermissionValidation: true,
+          }),
+          findUserById(optionsPrimaryQx(options), id, [UserField.JWT_TOKEN_INVALID_BEFORE]),
+        ])
+          .then(([user, tokenState]) => {
             const isTokenManuallyExpired =
               user &&
-              user.jwtTokenInvalidBefore &&
-              moment.unix(jwtTokenIat).isBefore(moment(user.jwtTokenInvalidBefore))
+              tokenState?.jwtTokenInvalidBefore &&
+              moment.unix(jwtTokenIat).isBefore(moment(tokenState.jwtTokenInvalidBefore as Date))
 
             if (isTokenManuallyExpired) {
               reject(new Error401())
@@ -133,13 +150,20 @@ class AuthService {
     const transaction = await SequelizeRepository.createTransaction(options)
 
     try {
-      let user = await UserRepository.findByProviderId(providerId, options)
-      if (!user) {
-        user = await UserRepository.findByEmail(email, options)
+      const transactionOptions = { ...options, transaction }
+      let user = await findSsoUser(providerId, email, options)
+      if (user) {
+        const lockedUserId = user.id
+        await lockUserForUpdate(optionsQx(transactionOptions), lockedUserId)
+        user = await findSsoUser(providerId, email, transactionOptions)
+        if (user && user.id !== lockedUserId) {
+          throw new Error401()
+        }
       }
       if (user && !canLinkSsoIdentity(user, { provider, providerId, emailVerified })) {
         throw new Error401()
       }
+      const issuedAt = moment().startOf('second')
       if (user && (user.provider !== provider || user.providerId !== providerId)) {
         await UserRepository.update(
           user.id,
@@ -150,7 +174,12 @@ class AuthService {
             providerId,
             emailVerified,
           },
-          options,
+          transactionOptions,
+        )
+        await setUserJwtTokenInvalidBefore(
+          optionsQx(transactionOptions),
+          user.id,
+          issuedAt.toDate(),
         )
       }
       if (user) {
@@ -240,7 +269,7 @@ class AuthService {
         }
       }
 
-      const token = jwt.sign({ id: user.id }, API_CONFIG.jwtSecret, {
+      const token = jwt.sign({ id: user.id, iat: issuedAt.unix() }, API_CONFIG.jwtSecret, {
         expiresIn: API_CONFIG.jwtExpiresIn,
       })
 

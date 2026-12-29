@@ -47,7 +47,6 @@ import {
   IOrganization,
   IUnmergePreviewResult,
   MemberAttributeName,
-  MemberAttributeType,
   MemberIdentityType,
   MergeActionType,
   OrganizationIdentityType,
@@ -1007,11 +1006,7 @@ export default class MemberService extends LoggerBase {
     })
   }
 
-  async query(data, exportMode = false) {
-    const memberAttributeSettings = (
-      await MemberAttributeSettingsRepository.findAndCountAll({}, this.options)
-    ).rows.filter((setting) => setting.type !== MemberAttributeType.SPECIAL)
-
+  async query(data) {
     const segmentId = (data.segments || [])[0]
 
     if (!segmentId) {
@@ -1022,23 +1017,25 @@ export default class MemberService extends LoggerBase {
     const bgQx = optionsBgQx(this.options)
 
     return queryMembersAdvanced(qx, bgQx, this.options.redis, {
-      ...data,
+      filter: data.filter,
+      search: data.search,
+      limit: data.limit,
+      offset: data.offset,
+      orderBy: data.orderBy,
+      countOnly: data.countOnly,
       segmentId,
-      attributesSettings: memberAttributeSettings,
       include: {
         memberOrganizations: true,
         lfxMemberships: true,
         identities: true,
-        attributes: true,
         maintainers: true,
       },
-      exportMode,
     })
   }
 
   async queryForCsv(data) {
     data.limit = 10000000000000
-    const found = await this.query(data, true)
+    const found = await this.query(data)
 
     const relations = [{ relation: 'organizations', attributes: ['name'] }]
     for (const relation of relations) {

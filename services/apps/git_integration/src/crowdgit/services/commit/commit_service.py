@@ -1,15 +1,14 @@
 import asyncio
 import datetime
-import gc
 import hashlib
 import re
 import time
 import uuid
+from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
 
 import orjson
-from loguru import logger
 from pydantic import validate_email
 from tenacity import retry, stop_after_attempt, wait_fixed
 
@@ -32,7 +31,12 @@ from crowdgit.models import CloneBatchInfo, Repository, ServiceExecution
 from crowdgit.services.base.base_service import BaseService
 from crowdgit.services.commit.activitymap import ActivityMap
 from crowdgit.services.queue.queue_service import QueueService
-from crowdgit.services.utils import get_default_branch, run_shell_command
+from crowdgit.services.utils import (
+    decode_records,
+    get_default_branch,
+    read_command_records,
+    run_shell_command,
+)
 from crowdgit.settings import DEFAULT_TENANT_ID
 
 
@@ -57,6 +61,7 @@ class CommitService(BaseService):
     _GITHUB_NOREPLY_SUFFIX = "@users.noreply.github.com"
 
     MAX_CHUNK_SIZE = 250
+    MAX_CONCURRENT_CHUNKS = 2
     MAX_ACTIVITY_BODY_CHARS = 10_000
 
     def __init__(self, queue_service: QueueService):
@@ -122,13 +127,15 @@ class CommitService(BaseService):
 
         try:
             self.logger.info(f"Starting commits processing for {batch_info.remote}")
-            raw_commits = await self._execute_git_log(
+            commit_range = await self._prepare_commit_range(
                 batch_info.repo_path,
                 batch_info.clone_with_batches,
                 repository.last_processed_commit,
             )
-
-            await self._process_activities_from_commits(raw_commits, batch_info, repository)
+            raw_commits, encoding = await self._read_git_log(batch_info.repo_path, commit_range)
+            await self._process_activities_from_commits(
+                decode_records(raw_commits, encoding), batch_info, repository
+            )
 
             execution_time = round(time.time() - start_time, 2)
 
@@ -216,13 +223,24 @@ class CommitService(BaseService):
         wait=wait_fixed(1),
         reraise=True,
     )
-    async def _execute_git_log(
+    async def _read_git_log(self, repo_path: str, commit_range: str) -> tuple[list[bytes], str]:
+        return await read_command_records(
+            self._build_git_log_command(repo_path, commit_range),
+            self.COMMIT_START_SPLITTER.encode(),
+        )
+
+    @retry(
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(1),
+        reraise=True,
+    )
+    async def _prepare_commit_range(
         self,
         repo_path: str,
         clone_with_batches: bool,
         last_processed_commit: str | None = None,
     ) -> str:
-        """Execute git log command and return raw output."""
+        """Prepare the repository for git log and return the commit range to read."""
         # Ensure abbreviated commits are disabled
         await run_shell_command(
             ["git", "-C", repo_path, "config", "core.abbrevCommit", "false"], cwd=repo_path
@@ -233,9 +251,7 @@ class CommitService(BaseService):
         if not clone_with_batches:
             commit_reference = await self._get_commit_reference(repo_path)
             self.logger.info(f"Full clone: getting all commits in {commit_reference}")
-            return await run_shell_command(
-                self._build_git_log_command(repo_path, commit_reference)
-            )
+            return commit_reference
 
         # Batched clone: deepening is complete, run last_processed..HEAD
         if not last_processed_commit:
@@ -245,7 +261,7 @@ class CommitService(BaseService):
 
         commit_range = f"{last_processed_commit}..HEAD"
         self.logger.info(f"Executing git log for range: {commit_range}")
-        return await run_shell_command(self._build_git_log_command(repo_path, commit_range))
+        return commit_range
 
     def should_skip_commit(self, raw_commit: str | None) -> bool:
         """Check if commit should be skipped."""
@@ -722,80 +738,71 @@ class CommitService(BaseService):
         del activities_db, activities_queue
 
     async def _process_activities_from_commits(
-        self, raw_commits: str, batch_info: CloneBatchInfo, repository: Repository
+        self, raw_commits: Iterator[str], batch_info: CloneBatchInfo, repository: Repository
     ):
         """
-        Parse raw git log output, process commits into activities, and save to database.
+        Process raw commits into activities one chunk at a time, without holding them all.
         """
-        commit_texts = [
-            c.strip() for c in raw_commits.split(self.COMMIT_START_SPLITTER) if c.strip()
-        ]
-        del raw_commits
-        gc.collect()
-
-        logger.info(f"Actual number of commits to be processed: {len(commit_texts)}")
-
-        self._metrics_context["total_commits"] = len(commit_texts)
-
-        if len(commit_texts) == 0:
-            self.logger.info("No commits to be processed")
-            return
-
-        chunk_size = self.MAX_CHUNK_SIZE
-        total_chunks = (len(commit_texts) + chunk_size - 1) // chunk_size
-        self.logger.info(
-            f"Total commits {len(commit_texts)} - Total chunks: {total_chunks} - Chunk size: {chunk_size}"
-        )
-
-        max_concurrent = 2
-        semaphore = asyncio.Semaphore(max_concurrent)
-        self.logger.info(f"Processing with max_concurrent={max_concurrent}")
-
+        running_chunks: set[asyncio.Task] = set()
+        chunk: list[str] = []
         completed_chunks = 0
 
-        async def process_single_chunk(chunk_start_idx: int, chunk_end_idx: int):
-            nonlocal completed_chunks, total_chunks
+        async def process_chunk(commit_texts: list[str]) -> None:
+            try:
+                await self.process_commits_chunk(commit_texts, batch_info, repository)
+            except Exception as e:
+                self.logger.error(f"Error processing chunk: {repr(e)}")
+                raise
 
-            async with semaphore:
-                chunk = commit_texts[chunk_start_idx:chunk_end_idx]  # noqa: F821
-                try:
-                    # Process chunk and write to DB/Kafka
-                    await self.process_commits_chunk(
-                        chunk,
-                        batch_info,
-                        repository,
-                    )
-                    completed_chunks += 1
-                    self.logger.info(f"Progress: {completed_chunks}/{total_chunks} chunks")
-                    del chunk
-                except Exception as e:
-                    self.logger.error(f"Error processing chunk: {repr(e)}")
-                    raise
-
-        tasks = [
-            process_single_chunk(i, min(i + chunk_size, len(commit_texts)))
-            for i in range(0, len(commit_texts), chunk_size)
-        ]
-
-        self.logger.info(
-            f"Created {len(tasks)} tasks. Processing with max {max_concurrent} concurrent tasks"
-        )
+        async def start_chunk(commit_texts: list[str]) -> None:
+            nonlocal running_chunks, completed_chunks
+            if len(running_chunks) >= self.MAX_CONCURRENT_CHUNKS:
+                done, running_chunks = await asyncio.wait(
+                    running_chunks, return_when=asyncio.FIRST_COMPLETED
+                )
+                errors = [task.exception() for task in done if task.exception()]
+                if errors:
+                    raise errors[0]
+                completed_chunks += len(done)
+                self.logger.info(
+                    f"Progress: {completed_chunks} chunks, "
+                    f"{self._metrics_context['total_commits']} commits read"
+                )
+            running_chunks.add(asyncio.create_task(process_chunk(commit_texts)))
 
         try:
-            await asyncio.gather(*tasks)
+            for raw_commit in raw_commits:
+                commit_text = raw_commit.strip()
+                if not commit_text:
+                    continue
+                chunk.append(commit_text)
+                self._metrics_context["total_commits"] += 1
+                if len(chunk) == self.MAX_CHUNK_SIZE:
+                    await start_chunk(chunk)
+                    chunk = []
 
-            self.logger.info(f"All {total_chunks} chunks processed successfully.")
-
+            if chunk:
+                await start_chunk(chunk)
+            await asyncio.gather(*running_chunks)
+        except asyncio.CancelledError:
+            for task in running_chunks:
+                task.cancel()
+            await asyncio.gather(*running_chunks, return_exceptions=True)
+            raise
         except Exception as e:
             self.logger.error(
-                f"Error during chunk processing at chunk {completed_chunks}/{total_chunks}: {e}"
+                f"Error during chunk processing after {completed_chunks} chunks: {repr(e)}"
             )
+            await asyncio.gather(*running_chunks, return_exceptions=True)
             raise
 
-        finally:
-            del commit_texts
-            gc.collect()
-            self.logger.info("Memory cleanup completed")
+        total_commits = self._metrics_context["total_commits"]
+        if total_commits == 0:
+            self.logger.info("No commits to be processed")
+            return
+        self.logger.info(
+            f"All {total_commits} commits processed in chunks of {self.MAX_CHUNK_SIZE}"
+        )
 
     def _construct_commit_dict(
         self, commit_metadata_lines: list[str], numstats_text: str

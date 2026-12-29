@@ -5,6 +5,7 @@ import type {
 import { OrganizationService } from '@/modules/organization/services/organization.api.service';
 import { LfService } from '@/modules/lf/segments/segments.api.service';
 import { dateHelper } from '@/shared/date-helper/date-helper';
+import escapeHtml from 'lodash/escape';
 
 interface MemberAffiliationStateRow {
   organizationId: string | null;
@@ -57,7 +58,7 @@ const membersEditManualAffiliation: LogRenderingConfig<MemberAffiliationStateRow
     const orgById = orgs.reduce<Record<string, string>>(
       (obj, org) => ({
         ...obj,
-        [org.id]: org.displayName,
+        [org.id]: escapeHtml(org.displayName),
       }),
       {},
     );
@@ -65,7 +66,7 @@ const membersEditManualAffiliation: LogRenderingConfig<MemberAffiliationStateRow
     const segmentById = segments.reduce<Record<string, string>>(
       (obj, org) => ({
         ...obj,
-        [org.id]: org.name,
+        [org.id]: escapeHtml(org.name),
       }),
       {},
     );
@@ -107,11 +108,11 @@ const membersEditManualAffiliation: LogRenderingConfig<MemberAffiliationStateRow
 
     return changes;
   },
-  description: (log) => `ID: ${log.entityId}`,
+  description: (log) => `ID: ${escapeHtml(log.entityId)}`,
   properties: (log) => [
     {
       label: 'Profile',
-      value: `<span>ID: ${log.entityId}</span>`,
+      value: `<span>ID: ${escapeHtml(log.entityId)}</span>`,
     },
   ],
 };

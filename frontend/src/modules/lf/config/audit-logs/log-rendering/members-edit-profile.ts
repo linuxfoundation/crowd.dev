@@ -1,11 +1,13 @@
 import type { LogRenderingConfig } from '@/modules/lf/config/audit-logs/log-rendering/index';
+import escapeHtml from 'lodash/escape';
 
 function camelCaseToName(camelCase: string) {
-  return camelCase.replace(/([A-Z])/g, ' $1')
-    .replace(/^./, (str) => str.toUpperCase());
+  return camelCase.replace(/([A-Z])/g, ' $1').replace(/^./, (str) => str.toUpperCase());
 }
 
-function flattenObject(obj: Record<string, Record<string, unknown>> | undefined): Record<string, unknown> {
+function flattenObject(
+  obj: Record<string, Record<string, unknown>> | undefined,
+): Record<string, unknown> {
   if (!obj) {
     return {};
   }
@@ -31,8 +33,14 @@ const membersEditProfile: LogRenderingConfig<MemberProfileState> = {
     const removals: string[] = [];
     const changes: string[] = [];
 
-    const oldState: Record<string, unknown> = { ...log.oldState, ...flattenObject(log.oldState.attributes) };
-    const newState: Record<string, unknown> = { ...log.newState, ...flattenObject(log.newState.attributes) };
+    const oldState: Record<string, unknown> = {
+      ...log.oldState,
+      ...flattenObject(log.oldState.attributes),
+    };
+    const newState: Record<string, unknown> = {
+      ...log.newState,
+      ...flattenObject(log.newState.attributes),
+    };
     const diff = {
       // diff is the deep-object-diff of the two states, always an object.
       ...(log.diff as Record<string, unknown>),
@@ -41,21 +49,28 @@ const membersEditProfile: LogRenderingConfig<MemberProfileState> = {
     delete oldState.attributes;
     delete newState.attributes;
 
-    Object.keys(diff)
-      .forEach((key) => {
-        const keyName = camelCaseToName(key);
-        if (!!oldState[key] && !newState[key] && newState[key] !== undefined) {
-          const display = typeof oldState[key] === 'object' ? JSON.stringify(oldState[key]) : `${oldState[key]}`;
-          removals.push(`<span>${keyName}: </span> ${display}`);
-        } else if (!oldState[key] && !!newState[key]) {
-          const display = typeof newState[key] === 'object' ? JSON.stringify(newState[key]) : `${newState[key]}`;
-          additions.push(`<span>${keyName}: </span>${display}`);
-        } else if (oldState[key] !== newState[key] && newState[key] !== undefined) {
-          const displayOld = typeof oldState[key] === 'object' ? JSON.stringify(oldState[key]) : `${oldState[key]}`;
-          const displayNew = typeof newState[key] === 'object' ? JSON.stringify(newState[key]) : `${newState[key]}`;
-          changes.push(`<span>${keyName}: </span><s>${displayOld}</s> ${displayNew}`);
-        }
-      });
+    Object.keys(diff).forEach((key) => {
+      const keyName = escapeHtml(camelCaseToName(key));
+      if (!!oldState[key] && !newState[key] && newState[key] !== undefined) {
+        const display = escapeHtml(
+          typeof oldState[key] === 'object' ? JSON.stringify(oldState[key]) : `${oldState[key]}`,
+        );
+        removals.push(`<span>${keyName}: </span> ${display}`);
+      } else if (!oldState[key] && !!newState[key]) {
+        const display = escapeHtml(
+          typeof newState[key] === 'object' ? JSON.stringify(newState[key]) : `${newState[key]}`,
+        );
+        additions.push(`<span>${keyName}: </span>${display}`);
+      } else if (oldState[key] !== newState[key] && newState[key] !== undefined) {
+        const displayOld = escapeHtml(
+          typeof oldState[key] === 'object' ? JSON.stringify(oldState[key]) : `${oldState[key]}`,
+        );
+        const displayNew = escapeHtml(
+          typeof newState[key] === 'object' ? JSON.stringify(newState[key]) : `${newState[key]}`,
+        );
+        changes.push(`<span>${keyName}: </span><s>${displayOld}</s> ${displayNew}`);
+      }
+    });
 
     return {
       additions,
@@ -63,11 +78,13 @@ const membersEditProfile: LogRenderingConfig<MemberProfileState> = {
       changes,
     };
   },
-  description: (log) => `ID: ${log.entityId}`,
-  properties: (log) => [{
-    label: 'Profile',
-    value: `<span>ID: ${log.entityId}</span>`,
-  }],
+  description: (log) => `ID: ${escapeHtml(log.entityId)}`,
+  properties: (log) => [
+    {
+      label: 'Profile',
+      value: `<span>ID: ${escapeHtml(log.entityId)}</span>`,
+    },
+  ],
 };
 
 export default membersEditProfile;

@@ -3,9 +3,6 @@
     "port": 8080,
     "documentation": false
   },
-  "integrationProcessing": {
-    "maxRetries": 5
-  },
   "s3": {},
   "db": {
     "dialect": "postgres",

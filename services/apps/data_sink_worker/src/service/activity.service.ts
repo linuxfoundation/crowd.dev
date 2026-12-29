@@ -1942,7 +1942,6 @@ export default class ActivityService extends LoggerBase {
           memberId: a.payload.memberId,
           objectMemberId: a.payload.objectMemberId,
           organizationId: a.payload.organizationId,
-          conversationId: a.payload.conversationId,
           platform: a.payload.platform,
           username: a.payload.username,
           objectMemberUsername: a.payload.objectMemberUsername,

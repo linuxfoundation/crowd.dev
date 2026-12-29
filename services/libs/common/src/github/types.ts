@@ -35,6 +35,13 @@ export type GithubCommitAuthor =
   | { status: 'commit-not-found' }
   | { status: 'repo-inaccessible' }
 
+export interface IGithubAccountProfile {
+  id: number
+  login: string
+  isOrganization: boolean
+  publicRepos: number
+}
+
 export interface IPublicRepoReadme {
   content: string
   truncated: boolean

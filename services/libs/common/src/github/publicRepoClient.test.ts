@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   fetchCommitAuthor,
+  fetchGithubAccountProfile,
   fetchPublicOrgRepos,
   fetchPublicRepoMetrics,
   fetchPublicRepoReadme,
@@ -75,6 +76,25 @@ describe('fetchPublicOrgRepos', () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       'https://api.github.com/orgs/openbmc/repos?type=public&per_page=100&page=1',
     )
+  })
+
+  it('keeps archived repositories when asked to and still leaves forks out', async () => {
+    const repos = [
+      ...page(['live']),
+      ...page(['old'], { archived: true }),
+      ...page(['mirror'], { fork: true }),
+      ...page(['old-mirror'], { archived: true, fork: true }),
+    ]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(200, repos)))
+
+    const result = await fetchPublicOrgRepos('openbmc', 'token', 100, undefined, {
+      includeArchived: true,
+    })
+
+    expect(result).toEqual({
+      repoUrls: ['https://github.com/openbmc/live', 'https://github.com/openbmc/old'],
+      exceededLimit: false,
+    })
   })
 
   it('stops at the limit and reports that the organization is larger', async () => {
@@ -174,6 +194,44 @@ describe('isPublicGithubRepo', () => {
 
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 429 })))
     await expect(isPublicGithubRepo('https://github.com/org/repo', 'token')).rejects.toMatchObject({
+      kind: 'RATE_LIMIT',
+    })
+  })
+})
+
+describe('fetchGithubAccountProfile', () => {
+  it('tells an organization from a user and reports its public repositories', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, { id: 1489953, login: 'SPDX', type: 'Organization', public_repos: 42 }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, { id: 7, login: 'Open-MV', type: 'User', public_repos: 0 }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await fetchGithubAccountProfile('spdx', 'token')).toEqual({
+      id: 1489953,
+      login: 'SPDX',
+      isOrganization: true,
+      publicRepos: 42,
+    })
+    expect(await fetchGithubAccountProfile('open-mv', 'token')).toEqual({
+      id: 7,
+      login: 'Open-MV',
+      isOrganization: false,
+      publicRepos: 0,
+    })
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.github.com/users/spdx')
+  })
+
+  it('is null on 404 and throws RATE_LIMIT on 429', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })))
+    expect(await fetchGithubAccountProfile('margo-project', 'token')).toBeNull()
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 429 })))
+    await expect(fetchGithubAccountProfile('spdx', 'token')).rejects.toMatchObject({
       kind: 'RATE_LIMIT',
     })
   })
