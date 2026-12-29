@@ -38,7 +38,7 @@ describe('credlyConnector', () => {
       credlyConnector.syncs.map(({ name, cadenceMinutes }) => ({ name, cadenceMinutes })),
     ).toEqual([
       { name: 'badgePoll', cadenceMinutes: 720 },
-      { name: 'expirySync', cadenceMinutes: 1440 },
+      { name: 'expirySync', cadenceMinutes: 1200 },
     ])
     expect(credlyConnector.preparePool).toBeTypeOf('function')
     expect(credlyConnector.mintToken).toBeTypeOf('function')
