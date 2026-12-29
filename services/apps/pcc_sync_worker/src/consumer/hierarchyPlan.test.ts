@@ -303,6 +303,34 @@ describe('planHierarchyChanges', () => {
     ])
   })
 
+  test('gives a slug to the move inside the group before a move from another group', () => {
+    const otherGroup = segment(SegmentType.PROJECT_GROUP, node('other-group'))
+    const twinNode = node('a-twin', 'A Twin')
+    const twinProject = segment(SegmentType.PROJECT, twinNode, otherGroup)
+    const twin = segment(SegmentType.SUB_PROJECT, twinNode, twinProject, { slug: 'slsa' })
+
+    const result = plan(
+      [
+        openssfGroup,
+        otherGroup,
+        supplyChainProject,
+        slsa.project,
+        slsa.subproject,
+        twinProject,
+        twin,
+      ],
+      [
+        { ...synced(twinNode, OPENSSF, SUPPLY_CHAIN), segmentId: twin.id },
+        synced(SLSA, OPENSSF, SUPPLY_CHAIN),
+      ],
+    )
+
+    expect(result.changes.map(({ segmentId, step }) => [segmentId, step])).toEqual([
+      [slsa.subproject.id, 'this-run'],
+      [twin.id, 'hold-slug-taken'],
+    ])
+  })
+
   test('holds the sub-projects of an umbrella project whose move is held', () => {
     const oranGroup = segment(SegmentType.PROJECT_GROUP, node('oran-group', 'O-RAN'))
     const oranProject = segment(SegmentType.PROJECT, ORAN, oranGroup)

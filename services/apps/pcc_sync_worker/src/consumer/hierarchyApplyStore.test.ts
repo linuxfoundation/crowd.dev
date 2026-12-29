@@ -104,6 +104,20 @@ describe('moveSubprojectInGroup', () => {
     })
   })
 
+  test('moves a sub-project whose copy of the group is out of date', async ({ qx }) => {
+    const { group, workingGroup, slsaProject, slsa } = await createOpenssf(qx)
+    await qx.result(`UPDATE segments SET "grandparentSlug" = 'old-openssf' WHERE id = $(id)`, {
+      id: slsa.id,
+    })
+
+    await moveSubprojectInGroup(qx, moveOf(slsa, slsaProject, workingGroup, group))
+
+    expect(await placementOf(qx, slsa.id)).toMatchObject({
+      parentId: workingGroup.id,
+      grandparentSlug: 'old-openssf',
+    })
+  })
+
   test('leaves the old project and the other sub-projects as they are', async ({ qx }) => {
     const { group, workingGroup, slsaProject, slsa } = await createOpenssf(qx)
     const before = await placementOf(qx, slsaProject.id)

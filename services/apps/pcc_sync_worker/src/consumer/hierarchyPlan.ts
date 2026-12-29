@@ -265,16 +265,15 @@ export function planHierarchyChanges(
   const renames = planRenames(placements).sort((a, b) => a.segmentId.localeCompare(b.segmentId))
   const projectMoves = planProjectMoves(hierarchy, placements).sort(byName)
   holdSlugClashesBetweenMoves(hierarchy, projectMoves)
-  const subprojectMoves = planSubprojectMoves(hierarchy, placements, projectMoves).sort(byName)
+  const staysInGroup = (move: PlannedMove) => move.kind === 'move-subproject' && !move.changesGroup
+  const planned = planSubprojectMoves(hierarchy, placements, projectMoves).sort(byName)
+  const movesInGroup = planned.filter(staysInGroup)
+  const movesToOtherGroup = planned.filter((move) => !staysInGroup(move))
+  const subprojectMoves = [...movesInGroup, ...movesToOtherGroup]
   holdSlugClashesBetweenMoves(hierarchy, subprojectMoves)
   markProjectsLeftEmpty(hierarchy, subprojectMoves)
 
-  const staysInGroup = (move: PlannedMove) => move.kind === 'move-subproject' && !move.changesGroup
-  const moves = [
-    ...subprojectMoves.filter(staysInGroup),
-    ...projectMoves,
-    ...subprojectMoves.filter((move) => !staysInGroup(move)),
-  ]
+  const moves = [...movesInGroup, ...projectMoves, ...movesToOtherGroup]
   applyCap(moves, maxMovesPerRun)
 
   const notPlanned: Record<string, number> = {}

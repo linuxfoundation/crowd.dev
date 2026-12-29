@@ -35,14 +35,14 @@ export async function moveSubprojectInGroup(
         "parentSlug" = p.slug,
         "updatedAt"  = NOW()
     FROM segments p
+    JOIN segments current_project ON current_project."parentId" = p."parentId"
     WHERE s.id = $(segmentId)
       AND s."tenantId" = $(tenantId)
       AND s.type = 'subproject'
       AND s."parentId" = $(fromProjectId)
+      AND current_project.id = $(fromProjectId)
       AND p.id = $(toProjectId)
       AND p.type = 'project'
-      AND p."parentId" = s."grandparentId"
-      AND p."parentSlug" = s."grandparentSlug"
       AND NOT EXISTS (
         SELECT 1
         FROM segments sibling
