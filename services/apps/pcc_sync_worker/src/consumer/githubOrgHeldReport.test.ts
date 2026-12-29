@@ -75,6 +75,21 @@ describe('buildGithubOrgHeldReport', () => {
     })
   })
 
+  test('counts once an org that is on two PCC projects and names both projects', () => {
+    const text =
+      buildGithubOrgHeldReport([
+        check('lfai', 'hold-org-on-several-pcc-projects', { cdpProjectSlug: 'lfai' }),
+        check('LFAI', 'hold-org-on-several-pcc-projects', { cdpProjectSlug: 'lfdata' }),
+        check('lfai', 'hold-marked-shared', { cdpProjectSlug: 'lfai' }),
+      ])?.text ?? ''
+
+    expect(text).toContain('*Orgs not connected until a person acts:* 1')
+    expect(text).toContain(
+      '*The org is on more than one PCC project:* 1\n• `lfai` → `lfai`, `lfdata`',
+    )
+    expect(text).toContain('*The org is marked as shared in PCC:* 1\n• `lfai` → `lfai`')
+  })
+
   test('shows the first ten orgs of a reason and counts the rest', () => {
     const checks = Array.from({ length: 13 }, (_, index) =>
       check(`org-${index + 1}`, 'hold-project-has-code'),
