@@ -4,8 +4,12 @@ import type { QueryExecutor } from '@crowd/database'
 import { withQx } from '@crowd/test-kit/db'
 import { createSegments } from '@crowd/test-kit/factories'
 
-import { HierarchyChangeNoLongerApplies, moveSubprojectInGroup } from './hierarchyApply'
-import type { SubprojectMove } from './hierarchyApply'
+import {
+  HierarchyChangeNoLongerApplies,
+  moveProjectToGroup,
+  moveSubprojectInGroup,
+} from './hierarchyApply'
+import type { ProjectMove, SubprojectMove } from './hierarchyApply'
 
 const test = withQx(base)
 
@@ -161,6 +165,152 @@ describe('moveSubprojectInGroup', () => {
 
     await expect(
       moveSubprojectInGroup(qx, moveOf(slsaProject, group, workingGroup, group)),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+})
+
+async function createValkey(qx: QueryExecutor, tlfIsLF = true) {
+  const { projectGroups } = await createSegments(qx, [
+    {
+      name: 'Valkey',
+      slug: 'valkey-group',
+      projects: [
+        {
+          name: 'Valkey',
+          slug: 'valkey',
+          sourceId: 'pcc-valkey',
+          subprojects: [
+            { name: 'Valkey', slug: 'valkey', sourceId: 'pcc-valkey' },
+            { name: 'Valkey Search', slug: 'valkey-search', sourceId: 'pcc-valkey-search' },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'The Linux Foundation',
+      slug: 'tlf',
+      sourceId: 'pcc-tlf',
+      isLF: tlfIsLF,
+      projects: [{ name: 'Zephyr', slug: 'zephyr', sourceId: 'pcc-zephyr', isLF: tlfIsLF }],
+    },
+  ])
+  const [valkeyGroup, tlf] = projectGroups
+  const [valkey] = valkeyGroup.projects
+  return {
+    valkeyGroup: valkeyGroup.row,
+    valkey: valkey.row,
+    subprojects: valkey.subprojects,
+    tlf: tlf.row,
+    zephyr: tlf.projects[0].row,
+  }
+}
+
+function projectMoveOf(
+  project: { id: string; name: string },
+  from: { id: string; name: string } | null,
+  to: { id: string; name: string },
+): ProjectMove {
+  return {
+    kind: 'move-project',
+    segmentId: project.id,
+    segmentName: project.name,
+    fromGroup: from ? { segmentId: from.id, name: from.name } : null,
+    toGroup: { segmentId: to.id, name: to.name },
+    subprojects: 2,
+    step: 'this-run',
+    pccProjectIds: ['pcc-valkey'],
+  }
+}
+
+describe('moveProjectToGroup', () => {
+  test('puts the project under the other group', async ({ qx }) => {
+    const { valkeyGroup, valkey, tlf } = await createValkey(qx)
+
+    await moveProjectToGroup(qx, projectMoveOf(valkey, valkeyGroup, tlf))
+
+    expect(await placementOf(qx, valkey.id)).toEqual({
+      parentId: tlf.id,
+      parentName: 'The Linux Foundation',
+      parentSlug: 'tlf',
+      grandparentId: null,
+      grandparentName: null,
+      grandparentSlug: null,
+      slug: 'valkey',
+      type: 'project',
+    })
+  })
+
+  test('takes every sub-project of the project to the new group', async ({ qx }) => {
+    const { valkeyGroup, valkey, subprojects, tlf } = await createValkey(qx)
+
+    await moveProjectToGroup(qx, projectMoveOf(valkey, valkeyGroup, tlf))
+
+    for (const subproject of subprojects) {
+      expect(await placementOf(qx, subproject.id)).toMatchObject({
+        parentId: valkey.id,
+        parentName: 'Valkey',
+        parentSlug: 'valkey',
+        grandparentId: tlf.id,
+        grandparentName: 'The Linux Foundation',
+        grandparentSlug: 'tlf',
+        type: 'subproject',
+      })
+    }
+  })
+
+  test('refuses a group whose LF flag differs from the project', async ({ qx }) => {
+    const { valkeyGroup, valkey, subprojects, tlf } = await createValkey(qx, false)
+    const before = await placementOf(qx, subprojects[0].id)
+
+    await expect(
+      moveProjectToGroup(qx, projectMoveOf(valkey, valkeyGroup, tlf)),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+    expect(await placementOf(qx, subprojects[0].id)).toEqual(before)
+  })
+
+  test('leaves the old group and the projects of the new group as they are', async ({ qx }) => {
+    const { valkeyGroup, valkey, tlf, zephyr } = await createValkey(qx)
+    const before = [await placementOf(qx, valkeyGroup.id), await placementOf(qx, zephyr.id)]
+
+    await moveProjectToGroup(qx, projectMoveOf(valkey, valkeyGroup, tlf))
+
+    expect([await placementOf(qx, valkeyGroup.id), await placementOf(qx, zephyr.id)]).toEqual(
+      before,
+    )
+  })
+
+  test('refuses when the project is no longer in the group of the plan', async ({ qx }) => {
+    const { valkey, subprojects, tlf, zephyr } = await createValkey(qx)
+    const before = await placementOf(qx, subprojects[0].id)
+
+    await expect(moveProjectToGroup(qx, projectMoveOf(valkey, zephyr, tlf))).rejects.toBeInstanceOf(
+      HierarchyChangeNoLongerApplies,
+    )
+    expect(await placementOf(qx, subprojects[0].id)).toEqual(before)
+  })
+
+  test('refuses when the group already has a project with that slug', async ({ qx }) => {
+    const { valkeyGroup, valkey, tlf, zephyr } = await createValkey(qx)
+    await qx.result(`UPDATE segments SET slug = 'valkey' WHERE id = $(id)`, { id: zephyr.id })
+
+    await expect(
+      moveProjectToGroup(qx, projectMoveOf(valkey, valkeyGroup, tlf)),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+
+  test('refuses a destination that is not a group', async ({ qx }) => {
+    const { valkeyGroup, valkey, zephyr } = await createValkey(qx)
+
+    await expect(
+      moveProjectToGroup(qx, projectMoveOf(valkey, valkeyGroup, zephyr)),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+
+  test('refuses a segment that is not a project', async ({ qx }) => {
+    const { valkey, subprojects, tlf } = await createValkey(qx)
+
+    await expect(
+      moveProjectToGroup(qx, projectMoveOf(subprojects[0], valkey, tlf)),
     ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
   })
 })

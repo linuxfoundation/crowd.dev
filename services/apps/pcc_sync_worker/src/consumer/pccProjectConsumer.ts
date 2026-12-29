@@ -41,8 +41,10 @@ import { fetchGithubAccount, fetchGithubOrgRepos } from './githubOrgLookup'
 import { GITHUB_ORGS_PLATFORM } from './githubOrgs'
 import { processGithubOrgsJob } from './githubOrgsJob'
 import {
-  applySubprojectMoves,
+  applyHierarchyMoves,
+  moveProjectToGroup,
   moveSubprojectInGroup,
+  projectMovesOfThisRun,
   subprojectMovesInGroupOfThisRun,
 } from './hierarchyApply'
 import {
@@ -750,18 +752,35 @@ export class PccProjectConsumer {
         log.warn({ jobId: job.id }, 'PCC hierarchy changes not applied: export has several files')
         return
       }
-      const applied = await applySubprojectMoves(
+      const subprojects = await applyHierarchyMoves(
         subprojectMovesInGroupOfThisRun(plan.changes),
         (move) => moveSubprojectInGroup(qx, move),
       )
-      for (const move of applied.moved) {
+      for (const move of subprojects.moved) {
         log.info({ jobId: job.id, ...move }, 'PCC sub-project moved under its PCC project')
       }
-      for (const { move, error } of applied.failed) {
+      for (const { move, error } of subprojects.failed) {
         log.error({ jobId: job.id, error, ...move }, 'PCC sub-project not moved')
       }
+
+      const projects = await applyHierarchyMoves(projectMovesOfThisRun(plan.changes), (move) =>
+        moveProjectToGroup(qx, move),
+      )
+      for (const move of projects.moved) {
+        log.info({ jobId: job.id, ...move }, 'PCC project moved under its PCC group')
+      }
+      for (const { move, error } of projects.failed) {
+        log.error({ jobId: job.id, error, ...move }, 'PCC project not moved')
+      }
+
       log.info(
-        { jobId: job.id, moved: applied.moved.length, failed: applied.failed.length },
+        {
+          jobId: job.id,
+          moved: subprojects.moved.length,
+          failed: subprojects.failed.length,
+          projectsMoved: projects.moved.length,
+          projectsFailed: projects.failed.length,
+        },
         'PCC hierarchy changes applied',
       )
     } catch (err) {

@@ -14,10 +14,19 @@ export function subprojectMovesInGroupOfThisRun(
   )
 }
 
+export type ProjectMove = Extract<PlannedHierarchyChange, { kind: 'move-project' }>
+
+export function projectMovesOfThisRun(changes: PlannedHierarchyChange[]): ProjectMove[] {
+  return changes.filter(
+    (change): change is ProjectMove => change.kind === 'move-project' && change.step === 'this-run',
+  )
+}
+
 export class HierarchyChangeNoLongerApplies extends Error {
-  constructor(move: SubprojectMove) {
+  constructor(move: SubprojectMove | ProjectMove) {
+    const destination = move.kind === 'move-project' ? move.toGroup : move.toProject
     super(
-      `Sub-project ${move.segmentId} or project ${move.toProject.segmentId} changed since the plan was made`,
+      `Segment ${move.segmentId} or its destination ${destination.segmentId} changed since the plan was made`,
     )
     this.name = 'HierarchyChangeNoLongerApplies'
   }
@@ -60,19 +69,72 @@ export async function moveSubprojectInGroup(
   if (moved !== 1) throw new HierarchyChangeNoLongerApplies(move)
 }
 
-export interface AppliedHierarchyChanges {
-  moved: SubprojectMove[]
-  failed: { move: SubprojectMove; error: string }[]
+export async function moveProjectToGroup(qx: QueryExecutor, move: ProjectMove): Promise<void> {
+  const params = {
+    segmentId: move.segmentId,
+    fromGroupId: move.fromGroup?.segmentId ?? null,
+    toGroupId: move.toGroup.segmentId,
+    tenantId: DEFAULT_TENANT_ID,
+  }
+
+  await qx.tx(async (tx) => {
+    const moved = await tx.result(
+      `
+      UPDATE segments s
+      SET "parentId"   = g.id,
+          "parentName" = g.name,
+          "parentSlug" = g.slug,
+          "updatedAt"  = NOW()
+      FROM segments g
+      WHERE s.id = $(segmentId)
+        AND s."tenantId" = $(tenantId)
+        AND s.type = 'project'
+        AND s."parentId" IS NOT DISTINCT FROM $(fromGroupId)
+        AND g.id = $(toGroupId)
+        AND g.type = 'projectGroup'
+        AND g."isLF" = s."isLF"
+        AND NOT EXISTS (
+          SELECT 1
+          FROM segments sibling
+          WHERE sibling."parentId" = g.id
+            AND sibling.slug = s.slug
+        )
+      `,
+      params,
+    )
+    if (moved !== 1) throw new HierarchyChangeNoLongerApplies(move)
+
+    await tx.result(
+      `
+      UPDATE segments s
+      SET "grandparentId"   = g.id,
+          "grandparentName" = g.name,
+          "grandparentSlug" = g.slug,
+          "updatedAt"       = NOW()
+      FROM segments g
+      WHERE s."parentId" = $(segmentId)
+        AND s."tenantId" = $(tenantId)
+        AND s.type = 'subproject'
+        AND g.id = $(toGroupId)
+      `,
+      params,
+    )
+  })
 }
 
-export async function applySubprojectMoves(
-  moves: SubprojectMove[],
-  moveSubproject: (move: SubprojectMove) => Promise<void>,
-): Promise<AppliedHierarchyChanges> {
-  const applied: AppliedHierarchyChanges = { moved: [], failed: [] }
+export interface AppliedHierarchyMoves<Move> {
+  moved: Move[]
+  failed: { move: Move; error: string }[]
+}
+
+export async function applyHierarchyMoves<Move>(
+  moves: Move[],
+  applyMove: (move: Move) => Promise<void>,
+): Promise<AppliedHierarchyMoves<Move>> {
+  const applied: AppliedHierarchyMoves<Move> = { moved: [], failed: [] }
   for (const move of moves) {
     try {
-      await moveSubproject(move)
+      await applyMove(move)
       applied.moved.push(move)
     } catch (err) {
       applied.failed.push({ move, error: err instanceof Error ? err.message : String(err) })
