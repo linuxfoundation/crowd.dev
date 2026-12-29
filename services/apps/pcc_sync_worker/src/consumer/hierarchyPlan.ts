@@ -38,6 +38,7 @@ export type HierarchyChange =
       fromProject: SegmentRef
       toProject: SegmentRef
       toGroup: SegmentRef
+      changesGroup: boolean
       leavesProjectEmpty: boolean
     }
 
@@ -203,6 +204,7 @@ function planSubprojectMoves(
       fromProject: { segmentId: project.current.segmentId, name: project.current.name },
       toProject: refOf(toProject),
       toGroup: refOf(toGroup),
+      changesGroup: hierarchy.byId.get(project.current.segmentId)?.parentId !== toGroup.id,
       leavesProjectEmpty: false,
       step,
       pccProjectIds: [pccProjectId],
@@ -263,11 +265,15 @@ export function planHierarchyChanges(
   const renames = planRenames(placements).sort((a, b) => a.segmentId.localeCompare(b.segmentId))
   const projectMoves = planProjectMoves(hierarchy, placements).sort(byName)
   holdSlugClashesBetweenMoves(hierarchy, projectMoves)
-  const subprojectMoves = planSubprojectMoves(hierarchy, placements, projectMoves).sort(byName)
+  const staysInGroup = (move: PlannedMove) => move.kind === 'move-subproject' && !move.changesGroup
+  const planned = planSubprojectMoves(hierarchy, placements, projectMoves).sort(byName)
+  const movesInGroup = planned.filter(staysInGroup)
+  const movesToOtherGroup = planned.filter((move) => !staysInGroup(move))
+  const subprojectMoves = [...movesInGroup, ...movesToOtherGroup]
   holdSlugClashesBetweenMoves(hierarchy, subprojectMoves)
   markProjectsLeftEmpty(hierarchy, subprojectMoves)
 
-  const moves = [...projectMoves, ...subprojectMoves]
+  const moves = [...movesInGroup, ...projectMoves, ...movesToOtherGroup]
   applyCap(moves, maxMovesPerRun)
 
   const notPlanned: Record<string, number> = {}
