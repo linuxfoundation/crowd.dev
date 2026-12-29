@@ -27,31 +27,32 @@ async function customActivityTypes(qx: QueryExecutor, segmentId: string) {
 }
 
 describe('SettingsRepository.createActivityType', () => {
-  test('stores custom types by own keys and skips default ones, starting from none', async ({
-    qx,
-    _db,
-  }) => {
-    const repo = new SettingsRepository(new DbStore(log, _db), log)
-    const segmentId = await createSegment(qx)
-    await qx.result(`UPDATE segments SET "customActivityTypes" = NULL WHERE id = $(segmentId)`, {
-      segmentId,
-    })
+  test.for([null, { 'example-platform': null }])(
+    'stores custom types by own keys and skips default ones, starting from %o',
+    async (stored, { qx, _db }) => {
+      const repo = new SettingsRepository(new DbStore(log, _db), log)
+      const segmentId = await createSegment(qx)
+      await qx.result(
+        `UPDATE segments SET "customActivityTypes" = $(stored) WHERE id = $(segmentId)`,
+        { stored, segmentId },
+      )
 
-    await repo.createActivityType(PlatformType.GITHUB, 'fork', segmentId)
-    await repo.createActivityType(PlatformType.GITHUB, 'toString', segmentId)
-    await repo.createActivityType('example-platform' as PlatformType, 'hasOwnProperty', segmentId)
+      await repo.createActivityType(PlatformType.GITHUB, 'fork', segmentId)
+      await repo.createActivityType(PlatformType.GITHUB, 'toString', segmentId)
+      await repo.createActivityType('example-platform' as PlatformType, 'hasOwnProperty', segmentId)
 
-    expect(await customActivityTypes(qx, segmentId)).toEqual({
-      [PlatformType.GITHUB]: {
-        toString: { display: { default: 'toString', short: 'toString', channel: '' } },
-      },
-      'example-platform': {
-        hasOwnProperty: {
-          display: { default: 'hasOwnProperty', short: 'hasOwnProperty', channel: '' },
+      expect(await customActivityTypes(qx, segmentId)).toEqual({
+        [PlatformType.GITHUB]: {
+          toString: { display: { default: 'toString', short: 'toString', channel: '' } },
         },
-      },
-    })
-  })
+        'example-platform': {
+          hasOwnProperty: {
+            display: { default: 'hasOwnProperty', short: 'hasOwnProperty', channel: '' },
+          },
+        },
+      })
+    },
+  )
 
   test('rejects reserved keys and leaves Object untouched', async ({ qx, _db }) => {
     const repo = new SettingsRepository(new DbStore(log, _db), log)

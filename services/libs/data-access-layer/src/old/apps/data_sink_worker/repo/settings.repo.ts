@@ -43,21 +43,21 @@ export default class SettingsRepository extends RepositoryBase<SettingsRepositor
 
     const custom = results.customActivityTypes ?? {}
 
-    if (hasOwnKey(custom, platform) && hasOwnKey(custom[platform], type)) {
+    const stored = hasOwnKey(custom, platform) ? custom[platform] : null
+    const platformTypes = stored !== null && typeof stored === 'object' ? stored : {}
+
+    if (hasOwnKey(platformTypes, type)) {
       return
     }
 
-    if (!hasOwnKey(custom, platform)) {
-      custom[platform] = {}
-    }
-
-    custom[platform][type] = {
+    platformTypes[type] = {
       display: {
         default: type,
         short: type,
         channel: '',
       },
     }
+    custom[platform] = platformTypes
 
     const result = await this.db().result(
       `update segments set "customActivityTypes" = $(custom) where id = $(segmentId)`,
