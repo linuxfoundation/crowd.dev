@@ -34,8 +34,8 @@ export async function loadStaleParentNameCopies(qx: QueryExecutor): Promise<Stal
       AND s."tenantId" = $(tenantId)
       AND p."sourceId" IS NOT NULL
       AND (
-        (s."parentName" IS NOT NULL AND s."parentName" <> p.name)
-        OR (s."grandparentName" IS NOT NULL AND s."grandparentName" <> g.name)
+        (NULLIF(s."parentName", '') IS NOT NULL AND s."parentName" <> p.name)
+        OR (NULLIF(s."grandparentName", '') IS NOT NULL AND s."grandparentName" <> g.name)
       )
     ORDER BY s.id
     `,
@@ -51,8 +51,8 @@ export async function realignParentNameCopies(
   return qx.result(
     `
     UPDATE segments s
-    SET "parentName"      = CASE WHEN s."parentName" IS NOT NULL THEN p.name END,
-        "grandparentName" = CASE WHEN s."grandparentName" IS NOT NULL THEN g.name END,
+    SET "parentName"      = CASE WHEN NULLIF(s."parentName", '') IS NOT NULL THEN p.name ELSE s."parentName" END,
+        "grandparentName" = CASE WHEN NULLIF(s."grandparentName", '') IS NOT NULL THEN g.name ELSE s."grandparentName" END,
         "updatedAt"       = NOW()
     FROM segments p, segments g
     WHERE s.id = ANY($(segmentIds)::uuid[])

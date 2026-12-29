@@ -98,6 +98,16 @@ describe('loadStaleParentNameCopies', () => {
     expect(await loadStaleParentNameCopies(qx)).toEqual([])
   })
 
+  test('skips a sub-project whose copy is an empty string', async ({ qx }) => {
+    const { group, subproject } = await createBeeAi(qx)
+    await rename(qx, group.id, 'LF AI & Data Foundation')
+    await qx.result(`UPDATE segments SET "grandparentName" = '' WHERE id = $(id)`, {
+      id: subproject.id,
+    })
+
+    expect(await loadStaleParentNameCopies(qx)).toEqual([])
+  })
+
   test('skips a sub-project whose project is not a PCC project', async ({ qx }) => {
     const { project } = await createBeeAi(qx, null)
     await rename(qx, project.id, 'BeeAI')
@@ -134,6 +144,21 @@ describe('realignParentNameCopies', () => {
     expect(await copiedNames(qx, subproject.id)).toEqual({
       parentName: 'BeeAI',
       grandparentName: null,
+    })
+  })
+
+  test('leaves an empty string copy as it is', async ({ qx }) => {
+    const { project, subproject } = await createBeeAi(qx)
+    await rename(qx, project.id, 'BeeAI')
+    await qx.result(`UPDATE segments SET "grandparentName" = '' WHERE id = $(id)`, {
+      id: subproject.id,
+    })
+
+    await realignParentNameCopies(qx, [subproject.id])
+
+    expect(await copiedNames(qx, subproject.id)).toEqual({
+      parentName: 'BeeAI',
+      grandparentName: '',
     })
   })
 
