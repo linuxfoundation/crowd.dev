@@ -168,6 +168,7 @@ describe('parsePccRow', () => {
           subproject: 'Kubescape',
         },
         creationTarget: null,
+        placementTarget: null,
         parents: [],
       },
     })
@@ -512,6 +513,42 @@ describe('parsePccRow creation target', () => {
     const result = parsePccRow([rows[0], rows[1], { ...rows[2], MAPPED_PROJECT_ID: null }, rows[3]])
 
     expect(result).toMatchObject({ ok: true, project: { creationTarget: null } })
+  })
+
+  it('gives the PCC ids of the group and the project as the placement target', () => {
+    const result = parsePccRow(spineRowsFromTop(['LF Networking (LFN)', 'Anuket', 'RC1']))
+
+    expect(result).toMatchObject({
+      ok: true,
+      project: {
+        placementTarget: {
+          group: { pccProjectId: 'pcc-0', name: 'LF Networking (LFN)' },
+          project: { pccProjectId: 'pcc-1', name: 'Anuket' },
+        },
+      },
+    })
+  })
+
+  it('keeps the placement target when a slug the creation needs is missing', () => {
+    const [top, middle, leaf] = spineRowsFromTop(['LF Networking (LFN)', 'Anuket', 'RC1'])
+
+    const result = parsePccRow([top, { ...middle, MAPPED_PROJECT_SLUG: ' ' }, leaf])
+
+    expect(result).toMatchObject({
+      ok: true,
+      project: {
+        creationTarget: null,
+        placementTarget: { project: { pccProjectId: 'pcc-1', name: 'Anuket' } },
+      },
+    })
+  })
+
+  it('has no placement target when the group has no PCC id', () => {
+    const [top, leaf] = spineRowsFromTop(['LF AI & Data', 'AIRSEAI'])
+
+    const result = parsePccRow([{ ...top, MAPPED_PROJECT_ID: null }, leaf])
+
+    expect(result).toMatchObject({ ok: true, project: { placementTarget: null } })
   })
 })
 

@@ -1,6 +1,6 @@
 import { SegmentType } from '@crowd/types'
 
-import type { CdpCreationTarget, PccHierarchyNode } from '../parser'
+import type { PccParentRef, PccPlacementTarget } from '../parser'
 import type { CdpSegment } from './creationPlan'
 import { readSyncStepMode } from './syncStepMode'
 import type { SyncStepMode } from './syncStepMode'
@@ -12,7 +12,7 @@ export function readHierarchySyncMode(env: NodeJS.ProcessEnv = process.env): Syn
 export interface SyncedPccProject {
   pccProjectId: string
   segmentId: string
-  creationTarget: CdpCreationTarget | null
+  placementTarget: PccPlacementTarget | null
 }
 
 export type LevelVerdict =
@@ -21,12 +21,12 @@ export type LevelVerdict =
   | 'without-pcc-id'
   | 'other-existing'
   | 'other-missing'
-  | 'other-ambiguous'
+  | 'ambiguous'
 
 export interface LevelCheck {
   verdict: LevelVerdict
   current: { segmentId: string; name: string; pccProjectId: string | null }
-  target: PccHierarchyNode
+  target: PccParentRef
   targetSegmentId?: string
 }
 
@@ -97,31 +97,31 @@ function checkLevel(
   hierarchy: CdpHierarchy,
   type: SegmentType,
   current: CdpSegment,
-  target: PccHierarchyNode,
+  target: PccParentRef,
 ): LevelCheck {
   const check = {
     current: { segmentId: current.id, name: current.name, pccProjectId: current.sourceId },
     target,
   }
+  const linked =
+    hierarchy.byTypeAndPccProjectId.get(typeAndPccProjectId(type, target.pccProjectId)) ?? []
+  if (linked.length > 1) return { ...check, verdict: 'ambiguous' }
   if (current.sourceId === target.pccProjectId) {
     return { ...check, verdict: current.name === target.name ? 'same' : 'renamed' }
   }
-
-  const linked =
-    hierarchy.byTypeAndPccProjectId.get(typeAndPccProjectId(type, target.pccProjectId)) ?? []
-  if (linked.length > 1) return { ...check, verdict: 'other-ambiguous' }
   if (linked.length === 1) {
     return { ...check, verdict: 'other-existing', targetSegmentId: linked[0].id }
   }
 
   const sameName = hierarchy.withoutPccIdByTypeAndName.get(typeAndName(type, target.name)) ?? []
   if (sameName.length === 0) return { ...check, verdict: 'other-missing' }
-  return { ...check, verdict: 'without-pcc-id', targetSegmentId: sameName[0].id }
+  const unlinked = sameName.find((segment) => segment.id === current.id) ?? sameName[0]
+  return { ...check, verdict: 'without-pcc-id', targetSegmentId: unlinked.id }
 }
 
 function actionOf(project: LevelCheck, group: LevelCheck): HierarchyAction {
   const verdicts = [project.verdict, group.verdict]
-  if (verdicts.includes('other-ambiguous')) return 'hold-ambiguous-pcc-id'
+  if (verdicts.includes('ambiguous')) return 'hold-ambiguous-pcc-id'
   if (verdicts.includes('without-pcc-id')) return 'hold-parent-without-pcc-id'
   if (verdicts.includes('other-missing')) return 'create-parent'
   if (project.verdict === 'other-existing') return 'move-under-project'
@@ -145,8 +145,8 @@ export function checkHierarchyPlacement(
     return { ...placement, action: 'hold-not-a-subproject' }
   }
 
-  const { creationTarget } = synced
-  if (!creationTarget) return { ...placement, action: 'hold-incomplete-pcc-data' }
+  const { placementTarget } = synced
+  if (!placementTarget) return { ...placement, action: 'hold-incomplete-pcc-data' }
 
   const currentProject = segment.parentId ? hierarchy.byId.get(segment.parentId) : undefined
   const currentGroup = currentProject?.parentId
@@ -154,8 +154,18 @@ export function checkHierarchyPlacement(
     : undefined
   if (!currentProject || !currentGroup) return { ...placement, action: 'hold-no-parent-in-cdp' }
 
-  const project = checkLevel(hierarchy, SegmentType.PROJECT, currentProject, creationTarget.project)
-  const group = checkLevel(hierarchy, SegmentType.PROJECT_GROUP, currentGroup, creationTarget.group)
+  const project = checkLevel(
+    hierarchy,
+    SegmentType.PROJECT,
+    currentProject,
+    placementTarget.project,
+  )
+  const group = checkLevel(
+    hierarchy,
+    SegmentType.PROJECT_GROUP,
+    currentGroup,
+    placementTarget.group,
+  )
   const action = actionOf(project, group)
   if (action !== 'move-under-project') return { ...placement, action, project, group }
 

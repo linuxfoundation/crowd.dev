@@ -21,7 +21,9 @@ import type {
   ParseResult,
   PccHierarchyNode,
   PccParentMetadata,
+  PccParentRef,
   PccParquetRow,
+  PccPlacementTarget,
 } from './types'
 
 /**
@@ -194,6 +196,7 @@ export function parsePccRow(rawRows: Record<string, unknown>[]): ParseResult {
       segmentIdsFromSnowflake: distinctSegmentIds(rawRows),
       cdpTarget: cdpTargetResult.target,
       creationTarget: buildCreationTarget(groupLevel, projectLevel, levelRows),
+      placementTarget: buildPlacementTarget(groupLevel, projectLevel, levelRows),
       parents,
     },
   }
@@ -253,6 +256,20 @@ function buildCreationTarget(
   }
 
   return { group, project, subprojects }
+}
+
+function buildPlacementTarget(
+  groupLevel: number,
+  projectLevel: number,
+  levelRows: { level: number; id: string | null; name: string | null }[],
+): PccPlacementTarget | null {
+  const refAt = (level: number): PccParentRef | null => {
+    const row = levelRows.find((r) => r.level === level)
+    return row?.id && row.name ? { pccProjectId: row.id, name: row.name } : null
+  }
+  const group = refAt(groupLevel)
+  const project = refAt(projectLevel)
+  return group && project ? { group, project } : null
 }
 
 function missingNameAt(level: number): { ok: false; reason: string } {

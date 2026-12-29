@@ -338,7 +338,7 @@ export class PccProjectConsumer {
               syncedProjects.push({
                 pccProjectId: project.pccProjectId,
                 segmentId: result.segmentId,
-                creationTarget: project.creationTarget,
+                placementTarget: project.placementTarget,
               })
               if (result.hierarchyMismatch) mismatchCount++
               break

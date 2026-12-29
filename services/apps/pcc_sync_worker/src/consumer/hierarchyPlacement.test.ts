@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 
 import { SegmentType } from '@crowd/types'
 
-import type { CdpCreationTarget, PccHierarchyNode } from '../parser'
+import type { PccHierarchyNode, PccPlacementTarget } from '../parser'
 import type { CdpSegment } from './creationPlan'
 import {
   buildCdpHierarchy,
@@ -45,15 +45,19 @@ const supplyChainProject = segment(SegmentType.PROJECT, SUPPLY_CHAIN, { parentId
 const slsaProject = segment(SegmentType.PROJECT, SLSA, { parentId: openssfGroup.id })
 const slsaSubproject = segment(SegmentType.SUB_PROJECT, SLSA, { parentId: slsaProject.id })
 
-const SLSA_OWN_PROJECT: CdpCreationTarget = { group: OPENSSF, project: SLSA, subprojects: [SLSA] }
-const SLSA_UNDER_WORKING_GROUP: CdpCreationTarget = {
-  group: OPENSSF,
-  project: SUPPLY_CHAIN,
-  subprojects: [SUPPLY_CHAIN, SLSA],
+function ref({ pccProjectId, name }: PccHierarchyNode) {
+  return { pccProjectId, name }
 }
 
-function slsa(creationTarget: CdpCreationTarget | null): SyncedPccProject {
-  return { pccProjectId: SLSA.pccProjectId, segmentId: slsaSubproject.id, creationTarget }
+function target(group: PccHierarchyNode, project: PccHierarchyNode): PccPlacementTarget {
+  return { group: ref(group), project: ref(project) }
+}
+
+const SLSA_OWN_PROJECT = target(OPENSSF, SLSA)
+const SLSA_UNDER_WORKING_GROUP = target(OPENSSF, SUPPLY_CHAIN)
+
+function slsa(placementTarget: PccPlacementTarget | null): SyncedPccProject {
+  return { pccProjectId: SLSA.pccProjectId, segmentId: slsaSubproject.id, placementTarget }
 }
 
 describe('readHierarchySyncMode', () => {
@@ -97,7 +101,7 @@ describe('checkHierarchyPlacement', () => {
         name: 'Open Source Security Foundation',
         pccProjectId: 'pcc-openssf',
       },
-      target: OPENSSF,
+      target: ref(OPENSSF),
     })
   })
 
@@ -132,10 +136,7 @@ describe('checkHierarchyPlacement', () => {
       ricSubproject,
     ])
 
-    const placement = checkHierarchyPlacement(
-      hierarchy,
-      slsa({ group: TLF, project: ORAN, subprojects: [ORAN, SLSA] }),
-    )
+    const placement = checkHierarchyPlacement(hierarchy, slsa(target(TLF, ORAN)))
 
     expect(placement).toMatchObject({
       action: 'move-under-project',
@@ -148,10 +149,7 @@ describe('checkHierarchyPlacement', () => {
   test('moves the project to the PCC group that exists', () => {
     const hierarchy = buildCdpHierarchy([tlfGroup, openssfGroup, slsaProject, slsaSubproject])
 
-    const placement = checkHierarchyPlacement(
-      hierarchy,
-      slsa({ group: TLF, project: SLSA, subprojects: [SLSA] }),
-    )
+    const placement = checkHierarchyPlacement(hierarchy, slsa(target(TLF, SLSA)))
 
     expect(placement).toMatchObject({
       action: 'move-project-to-group',
@@ -201,6 +199,19 @@ describe('checkHierarchyPlacement', () => {
     })
   })
 
+  test('points at the current project when another one has the same name and no PCC id', () => {
+    const unlinked = { ...slsaProject, sourceId: null }
+    const namesake = { ...unlinked, id: 'project-slsa-elsewhere', parentId: tlfGroup.id }
+    const hierarchy = buildCdpHierarchy([openssfGroup, namesake, unlinked, slsaSubproject])
+
+    const placement = checkHierarchyPlacement(hierarchy, slsa(SLSA_OWN_PROJECT))
+
+    expect(placement.project).toMatchObject({
+      verdict: 'without-pcc-id',
+      targetSegmentId: slsaProject.id,
+    })
+  })
+
   test('holds when the current project has the PCC name and no PCC id', () => {
     const unlinked = { ...slsaProject, sourceId: null }
     const hierarchy = buildCdpHierarchy([openssfGroup, unlinked, slsaSubproject])
@@ -219,7 +230,7 @@ describe('checkHierarchyPlacement', () => {
     const placement = checkHierarchyPlacement(hierarchy, {
       pccProjectId: SLSA.pccProjectId,
       segmentId: slsaProject.id,
-      creationTarget: SLSA_OWN_PROJECT,
+      placementTarget: SLSA_OWN_PROJECT,
     })
 
     expect(placement.action).toBe('hold-not-a-subproject')
@@ -236,6 +247,27 @@ describe('checkHierarchyPlacement', () => {
     ])
 
     const placement = checkHierarchyPlacement(hierarchy, slsa(SLSA_UNDER_WORKING_GROUP))
+
+    expect(placement.action).toBe('hold-ambiguous-pcc-id')
+  })
+
+  test('holds when the current project shares its PCC id with another project', () => {
+    const duplicate = { ...slsaProject, id: 'project-slsa-2' }
+    const hierarchy = buildCdpHierarchy([openssfGroup, slsaProject, duplicate, slsaSubproject])
+
+    const placement = checkHierarchyPlacement(hierarchy, slsa(SLSA_OWN_PROJECT))
+
+    expect(placement).toMatchObject({
+      action: 'hold-ambiguous-pcc-id',
+      project: { verdict: 'ambiguous' },
+    })
+  })
+
+  test('holds when the current group shares its PCC id with another group', () => {
+    const duplicate = { ...openssfGroup, id: 'projectGroup-openssf-2' }
+    const hierarchy = buildCdpHierarchy([openssfGroup, duplicate, slsaProject, slsaSubproject])
+
+    const placement = checkHierarchyPlacement(hierarchy, slsa(SLSA_OWN_PROJECT))
 
     expect(placement.action).toBe('hold-ambiguous-pcc-id')
   })
