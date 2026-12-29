@@ -1,11 +1,15 @@
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
+import { ParquetReader } from '@dsnp/parquetjs'
 import { describe, expect, it } from 'vitest'
 
 import { MAX_JOBS_PER_IMPORT } from '../retryPolicy'
+import { inspectFooter } from '../s3'
 import {
   DOWNLOAD_SPLIT_COLUMNS,
+  FULL_COMPANY_ROWS_SQL,
+  FULL_COMPANY_ROW_COLUMN,
   LANDING_TTL_DAYS,
   TABLE_TARGETS,
   REEXPORT_WINDOW_DAYS,
@@ -118,5 +122,69 @@ describe('download split columns', () => {
       expect(stored).toContain(`\`${column}\` UInt64 DEFAULT 0`)
       expect(pipe).toMatch(new RegExp(`^\\s+${column},?$`, 'm'))
     }
+  })
+})
+
+describe('company attributes', () => {
+  const schema = readFileSync(
+    resolve(__dirname, '../../../../../libs/tinybird/datasources/scarf_companies.datasource'),
+    'utf8',
+  )
+  const columns = [...schema.matchAll(/^ {4}`(\w+)` (.+?) `json:[^`]+`(.*?),?$/gm)].map(
+    ([, name, type, rest]) => ({ name, type, rest }),
+  )
+  const laterColumns = columns.filter(
+    ({ name }) => !TABLE_TARGETS.company_attributes.columns.includes(name),
+  )
+
+  // Two made-up companies in the schema of a Scarf export file: one with every value, one with none.
+  it('stores every column of a Scarf export file', async () => {
+    const reader = await ParquetReader.openFile(resolve(__dirname, 'company_attributes.parquet'))
+    const info = inspectFooter(reader)
+    await reader.close()
+
+    expect(info.rows).toBe(2)
+    expect(info.columns).toEqual(columns.map(({ name }) => name))
+    for (const column of nonNullColumns('company_attributes', info.columns)) {
+      expect(info.nullCounts[column], column).toBe(0)
+    }
+  })
+
+  it('requires only the columns that older company files have too', () => {
+    expect(TABLE_TARGETS.company_attributes.columns).toEqual([
+      'companyId',
+      'name',
+      'domain',
+      'updatedAt',
+    ])
+    expect(columns.slice(0, 4).map(({ name }) => name)).toEqual(
+      TABLE_TARGETS.company_attributes.columns,
+    )
+  })
+
+  it('leaves the later columns null or [] in rows of an older file', () => {
+    expect(laterColumns.length).toBeGreaterThan(0)
+    for (const { name, type, rest } of laterColumns) {
+      const empty = type.startsWith('Nullable(') || rest.trim() === 'DEFAULT []'
+      expect(empty, name).toBe(true)
+    }
+  })
+
+  it('keeps the Fortune 500 and Forbes Global 2000 ranks as nullable numbers', () => {
+    const ranks = laterColumns.filter(({ name }) => name.endsWith('Ranking'))
+    expect(ranks.map(({ name, type }) => [name, type])).toEqual([
+      ['fortuneRanking', 'Nullable(UInt16)'],
+      ['forbesRanking', 'Nullable(UInt16)'],
+    ])
+  })
+
+  it('finds full rows by a later column that older files leave null', () => {
+    expect(laterColumns.find(({ name }) => name === FULL_COMPANY_ROW_COLUMN)?.type).toBe(
+      'Nullable(Bool)',
+    )
+    expect(FULL_COMPANY_ROWS_SQL).toBe(
+      'SELECT count() AS rows, NULL AS downloadsCount, NULL AS purls ' +
+        'FROM scarf_companies WHERE isNotNull(scarfTopCompany) FORMAT JSON',
+    )
   })
 })

@@ -21,6 +21,8 @@ import {
 import { countPackages } from './purls'
 import { ObjectStore, ParquetInfo, parseS3Uri } from './s3'
 import {
+  FULL_COMPANY_ROWS_SQL,
+  FULL_COMPANY_ROW_COLUMN,
   TABLE_TARGETS,
   cascadeSql,
   nonNullColumns,
@@ -129,8 +131,31 @@ async function checkDay(store: ObjectStore, run: LedgerRun): Promise<void> {
   }
 }
 
+// scarf_companies keeps the row appended last when updatedAt is equal, so an older company file
+// would empty the later attributes of companies whose full rows are already loaded.
+async function checkOlderCompanyFile(
+  tinybird: TinybirdQueryApi,
+  run: LedgerRun,
+  parquet: ParquetInfo,
+): Promise<void> {
+  if (run.table !== 'company_attributes' || parquet.columns.includes(FULL_COMPANY_ROW_COLUMN)) {
+    return
+  }
+  const { rows } = await querySingleRow(tinybird, FULL_COMPANY_ROWS_SQL)
+  if (Number(rows) > 0) {
+    throw new VerificationError(
+      `Parquet file has no ${FULL_COMPANY_ROW_COLUMN} column, and ` +
+        `${TABLE_TARGETS[run.table].datasource} already has rows with it; re-export the day`,
+    )
+  }
+}
+
 // Runs before the replace, so a file that fails here never touches the loaded day.
-export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promise<void> {
+export async function precheckParquet(
+  store: ObjectStore,
+  tinybird: TinybirdQueryApi,
+  run: LedgerRun,
+): Promise<void> {
   const { bucket, prefix: key } = parseS3Uri(run.dataUri)
   const parquet = await store.inspectParquet(bucket, key)
   const missing = TABLE_TARGETS[run.table].columns.filter((c) => !parquet.columns.includes(c))
@@ -139,6 +164,7 @@ export async function precheckParquet(store: ObjectStore, run: LedgerRun): Promi
   }
   expectEqual('Parquet row count', parquet.rows, run.rows, 'the file')
   await checkRequiredColumns(store, run, parquet)
+  await checkOlderCompanyFile(tinybird, run, parquet)
   if (TABLE_TARGETS[run.table].mode === 'replace') await checkDay(store, run)
 
   if (!TABLE_TARGETS[run.table].hasPackages) return

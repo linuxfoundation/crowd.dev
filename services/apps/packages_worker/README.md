@@ -107,12 +107,15 @@ place. An empty `company_attributes` run sends nothing.
 
 Before Tinybird is called, the import reads the file's package columns. It fails when the rows,
 purls or downloads differ from `_SUCCESS`, when two Scarf packages share a purl, when a column
-that Tinybird requires has an empty value, or when a replace file has rows of another day. It
-fails too when the Tinybird job ends with an error or quarantines rows. After the import it compares
-the day in Tinybird with `_SUCCESS`, and retries a mismatch twice, 30 and 60 seconds later, in case
-the count ran before the new data was visible. A run that fails one of these checks is `failed`
-until a newer run of that day arrives. When the check after the import fails, the day in Tinybird can
-be incomplete until then; nothing restores it.
+that Tinybird requires has an empty value, or when a replace file has rows of another day. A
+`company_attributes` file from before Scarf added the later company columns fails once
+`scarf_companies` has rows with them: on an equal `updatedAt` the row appended last wins, and the
+older row would empty those columns. Scarf has to export that day again. It fails too when the
+Tinybird job ends with an error or quarantines rows. After the import it compares the day in
+Tinybird with `_SUCCESS`, and retries a mismatch twice, 30 and 60 seconds later, in case the count
+ran before the new data was visible. A run that fails one of these checks is `failed` until a newer
+run of that day arrives. When the check after the import fails, the day in Tinybird can be
+incomplete until then; nothing restores it.
 
 An import that stopped waiting can leave its Tinybird job running. The next import of that table and
 day waits until every such job has ended, so an old job cannot overwrite newer data. When the answer

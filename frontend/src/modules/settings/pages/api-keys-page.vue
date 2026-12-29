@@ -103,7 +103,7 @@ const onShowToken = (): void => {
   });
 
   showToken.value = true;
-  inputRef.value.focus();
+  inputRef.value?.focus();
 };
 </script>
 

@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import config from '@/config';
+import { isStaging } from '@/config';
 import type { User } from '@/modules/auth/types/User.type';
 import { createSession, updateSession } from './tracking-service';
 
@@ -8,7 +8,7 @@ const useSessionTracking = (getUser: () => User | null) => {
 
   const INACTIVITY_PERIOD = 30 * 60 * 1000;
 
-  const shouldTrack: boolean = config.env !== 'staging';
+  const shouldTrack: boolean = !isStaging;
 
   const endSession = () => {
     if (!shouldTrack) {

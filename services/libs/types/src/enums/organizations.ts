@@ -1,7 +1,6 @@
 export enum OrganizationAttributeName {
   SOURCE_ID = 'sourceId',
   URL = 'url',
-  SYNC_REMOTE = 'syncRemote',
   DOMAIN = 'domain',
 }
 
@@ -18,6 +17,7 @@ export enum OrganizationSource {
   MEETINGS = 'meetings',
   COMMITTEES = 'committees',
   LUMA = 'luma',
+  KEY_CONTACTS = 'key-contacts',
   SCHED = 'sched',
   SESSIONIZE = 'sessionize',
 }
@@ -53,6 +53,7 @@ export enum OrganizationAttributeSource {
   MEETINGS = 'meetings',
   COMMITTEES = 'committees',
   LUMA = 'luma',
+  KEY_CONTACTS = 'key-contacts',
   SCHED = 'sched',
   SESSIONIZE = 'sessionize',
   // legacy - keeping this for backward compatibility

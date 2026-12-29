@@ -27,9 +27,10 @@ export async function touchMembersUpdatedAt(qx: QueryExecutor, memberIds: string
     return
   }
 
-  await qx.result(`UPDATE members SET "updatedAt" = NOW() WHERE id IN ($(memberIds:csv))`, {
-    memberIds: ids,
-  })
+  await qx.result(
+    `UPDATE members SET "updatedAt" = NOW() WHERE id IN ($(memberIds:csv)) AND "updatedAt" IS DISTINCT FROM NOW()`,
+    { memberIds: ids },
+  )
 }
 
 export async function getMemberManuallyChangedFields(

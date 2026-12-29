@@ -122,11 +122,6 @@ export interface OrganizationEnrichmentConfiguration {
   apiKey: string
 }
 
-export interface EagleEyeConfiguration {
-  url: string
-  apiKey: string
-}
-
 export interface GithubTokenConfiguration {
   clientId: string
   installationId: string
@@ -135,10 +130,6 @@ export interface GithubTokenConfiguration {
 
 export interface StackExchangeConfiguration {
   key: string
-}
-
-export interface IntegrationProcessingConfiguration {
-  maxRetries: number
 }
 
 export interface IOpenSearchConfig {

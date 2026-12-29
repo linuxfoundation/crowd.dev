@@ -54,26 +54,6 @@ export default (sequelize, DataTypes) => {
   )
 
   settings.associate = (models) => {
-    models.settings.hasMany(models.file, {
-      as: 'logos',
-      foreignKey: 'belongsToId',
-      constraints: false,
-      scope: {
-        belongsTo: models.settings.getTableName(),
-        belongsToColumn: 'logos',
-      },
-    })
-
-    models.settings.hasMany(models.file, {
-      as: 'backgroundImages',
-      foreignKey: 'belongsToId',
-      // constraints: false,
-      scope: {
-        belongsTo: models.settings.getTableName(),
-        belongsToColumn: 'backgroundImages',
-      },
-    })
-
     models.settings.belongsTo(models.tenant, {
       as: 'tenant',
       foreignKey: {

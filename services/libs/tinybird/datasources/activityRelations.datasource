@@ -1,9 +1,8 @@
 DESCRIPTION >
     - `activityRelations` contains raw activity relationship data mapping activities to members and organizations.
     - Raw datasource replicated from Postgres - use `activityRelations_deduplicated_cleaned_ds` for analytics queries.
-    - Links activities to their associated members, organizations, conversations, and hierarchical relationships.
+    - Links activities to their associated members, organizations, and hierarchical relationships.
     - `activityId` is the primary key linking to the main activity record.
-    - `conversationId` groups related activities into conversation threads (empty string if not part of conversation).
     - `createdAt` and `updatedAt` are standard timestamp fields for record lifecycle tracking and deduplication.
     - `memberId` identifies the member who performed the activity.
     - `objectMemberId` and `objectMemberUsername` identify target members for activities (e.g., mentions, assignments).
@@ -20,14 +19,12 @@ DESCRIPTION >
     - `sentimentScore` provides computed sentiment analysis score (-1 default indicates no score computed).
     - `gitInsertions` and `gitDeletions` track code changes for commits and PRs (0 default for non-code activities).
     - `score` provides computed importance/impact score for the activity (-1 default indicates no score computed).
-    - `isContribution` flag indicates whether the activity counts as a contribution for analytics (UInt8 boolean).
     - `pullRequestReviewState` tracks the state of PR reviews (approved, changes_requested, etc., empty string if not applicable).
 
 TAGS "Activity preprocessing pipeline"
 
 SCHEMA >
     `activityId` String `json:$.record.activityId`,
-    `conversationId` String `json:$.record.conversationId` DEFAULT '',
     `createdAt` DateTime64(3) `json:$.record.createdAt`,
     `updatedAt` DateTime64(3) `json:$.record.updatedAt`,
     `memberId` String `json:$.record.memberId`,
@@ -47,7 +44,6 @@ SCHEMA >
     `gitInsertions` UInt32 `json:$.record.gitInsertions` DEFAULT 0,
     `gitDeletions` UInt32 `json:$.record.gitDeletions` DEFAULT 0,
     `score` Int8 `json:$.record.score` DEFAULT -1,
-    `isContribution` UInt8 `json:$.record.isContribution` DEFAULT 0,
     `pullRequestReviewState` LowCardinality(String) `json:$.record.pullRequestReviewState` DEFAULT ''
 
 ENGINE ReplacingMergeTree

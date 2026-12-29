@@ -14,7 +14,6 @@ import {
   CrowdAnalyticsConfiguration,
   DbConfiguration,
   DiscordConfiguration,
-  EagleEyeConfiguration,
   EncryptionConfiguration,
   EnrichmentConfiguration,
   GithubTokenConfiguration,
@@ -22,7 +21,6 @@ import {
   IOpenSearchConfig,
   IOpenStatusApiConfig,
   IRedditConfig,
-  IntegrationProcessingConfiguration,
   LinuxFoundationConfiguration,
   NangoConfiguration,
   OrganizationEnrichmentConfiguration,
@@ -125,8 +123,6 @@ export const ENRICHMENT_CONFIG: EnrichmentConfiguration =
 export const ORGANIZATION_ENRICHMENT_CONFIG: OrganizationEnrichmentConfiguration =
   config.get<OrganizationEnrichmentConfiguration>('organizationEnrichment')
 
-export const EAGLE_EYE_CONFIG: EagleEyeConfiguration = config.get<EagleEyeConfiguration>('eagleEye')
-
 export const GITHUB_TOKEN_CONFIG: GithubTokenConfiguration =
   config.get<GithubTokenConfiguration>('githubToken')
 
@@ -136,9 +132,6 @@ export const STACKEXCHANGE_CONFIG: StackExchangeConfiguration =
   config.get<StackExchangeConfiguration>('stackexchange') ?? {
     key: process.env.STACKEXCHANGE_KEY,
   }
-
-export const INTEGRATION_PROCESSING_CONFIG: IntegrationProcessingConfiguration =
-  config.get<IntegrationProcessingConfiguration>('integrationProcessing')
 
 export const CROWD_ANALYTICS_CONFIG: CrowdAnalyticsConfiguration =
   config.get<CrowdAnalyticsConfiguration>('crowdAnalytics')

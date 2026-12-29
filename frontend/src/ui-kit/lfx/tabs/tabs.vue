@@ -5,9 +5,7 @@
 </template>
 
 <script setup lang="ts">
-import {
-  computed, onMounted, watch,
-} from 'vue';
+import { onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { TabsSize } from '@/ui-kit/tabs/types/TabsSize';
 
@@ -16,34 +14,23 @@ defineOptions({
 });
 
 const props = withDefaults(defineProps<{
-  modelValue?: string,
   size?: TabsSize,
   fragment?: boolean,
 }>(), {
-  modelValue: '',
   size: 'medium',
   fragment: true,
 });
 
-const emit = defineEmits<{(e: 'update:modelValue', value: string): void}>();
-
 const route = useRoute();
 const router = useRouter();
 
-const model = computed({
-  get() {
-    return props.modelValue || '';
-  },
-  set(value: string) {
-    emit('update:modelValue', value);
-  },
-});
+const model = defineModel<string>({ default: '' });
 
-watch(() => props.modelValue, () => {
+watch(model, () => {
   if (props.fragment) {
     router.replace({
       ...route,
-      hash: `#${props.modelValue}`,
+      hash: `#${model.value}`,
     });
   }
 });
@@ -54,7 +41,7 @@ const readHash = () => {
   }
   const hash = route?.hash.replace('#', '');
   if (hash && hash !== model.value) {
-    emit('update:modelValue', hash);
+    model.value = hash;
   }
 };
 

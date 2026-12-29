@@ -31,17 +31,14 @@ const routes: RouteRecordRaw[] = [
   ...Object.keys(modules)
     .filter((key: string): boolean => Boolean(modules[key].routes))
     .map((key: string): RouteRecordRaw[] =>
-      // shortcut: JS module descriptors are untyped. revisit: when CM-1607 adds a typed AppModule
-      (modules[key].routes as unknown as RouteRecordRaw[]).map(
-        (r: RouteRecordRaw): RouteRecordRaw => {
-          // eslint-disable-next-line no-param-reassign
-          r.meta = {
-            ...r.meta,
-            middleware: [...authGuards],
-          };
-          return r;
-        },
-      ),
+      modules[key].routes!.map((r: RouteRecordRaw): RouteRecordRaw => {
+        // eslint-disable-next-line no-param-reassign
+        r.meta = {
+          ...r.meta,
+          middleware: [...authGuards],
+        };
+        return r;
+      }),
     )
     .reduce((a: RouteRecordRaw[], b: RouteRecordRaw[]): RouteRecordRaw[] => a.concat(b), []),
   { path: '/:catchAll(.*)', redirect: '/404' },

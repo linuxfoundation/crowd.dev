@@ -249,8 +249,6 @@ const canUseActivityCountOptimization = ({
  * @param orderClause - The ORDER BY clause
  * @param searchConfig - Search CTE configuration
  * @param needsMemberOrgs - Whether to include member organizations
- * @param limit - Query limit
- * @param offset - Query offset
  * @returns The optimized SQL query string
  */
 const buildDirectIdPathQuery = ({
@@ -259,16 +257,12 @@ const buildDirectIdPathQuery = ({
   orderClause,
   searchConfig,
   needsMemberOrgs,
-  limit,
-  offset,
 }: {
   fields: string
   filterString: string
   orderClause: string
   searchConfig: SearchConfig
   needsMemberOrgs: boolean
-  limit: number
-  offset: number
 }): string => {
   // Build CTEs array
   const ctes: string[] = []
@@ -295,8 +289,8 @@ const buildDirectIdPathQuery = ({
       msa."segmentId" = $(segmentId)
       AND (${filterString})
     ORDER BY ${orderClause} NULLS LAST
-    LIMIT ${limit}
-    OFFSET ${offset}
+    LIMIT $(limit)
+    OFFSET $(offset)
   `.trim()
 }
 
@@ -310,8 +304,6 @@ const buildDirectIdPathQuery = ({
  * @param searchConfig - Search CTE configuration
  * @param direction - Sort direction for activityCount
  * @param hasNonIdMemberFields - Whether filter uses m.* fields (requires oversampling)
- * @param limit - Query limit
- * @param offset - Query offset
  * @returns The optimized SQL query string
  */
 const buildActivityCountOptimizedQuery = ({
@@ -320,16 +312,12 @@ const buildActivityCountOptimizedQuery = ({
   searchConfig,
   direction,
   hasNonIdMemberFields,
-  limit,
-  offset,
 }: {
   fields: string
   filterString: string
   searchConfig: SearchConfig
   direction: OrderDirection
   hasNonIdMemberFields: boolean
-  limit: number
-  offset: number
 }): string => {
   const ctes: string[] = []
   if (searchConfig.cte) ctes.push(searchConfig.cte.trim())
@@ -338,9 +326,7 @@ const buildActivityCountOptimizedQuery = ({
     ? `\n        INNER JOIN member_search ms ON ms."memberId" = msa."memberId"`
     : ''
 
-  const baseNeeded = limit + offset
   const oversampleMultiplier = hasNonIdMemberFields ? 10 : 1 // 10x oversampling for m.* filters
-  const totalNeeded = Math.min(baseNeeded * oversampleMultiplier, ACTIVITY_COUNT_TOP_N_CAP)
 
   ctes.push(
     `
@@ -356,7 +342,7 @@ const buildActivityCountOptimizedQuery = ({
         AND (${filterString})
       ORDER BY
         msa."activityCount" ${direction} NULLS LAST
-      LIMIT ${totalNeeded}
+      LIMIT LEAST(($(limit) + $(offset)) * ${oversampleMultiplier}, ${ACTIVITY_COUNT_TOP_N_CAP})
     )
   `.trim(),
   )
@@ -377,8 +363,8 @@ const buildActivityCountOptimizedQuery = ({
       ON me."memberId" = m.id
     ORDER BY
       msa."activityCount" ${direction} NULLS LAST
-    LIMIT ${limit}
-    OFFSET ${offset}
+    LIMIT $(limit)
+    OFFSET $(offset)
   `.trim()
 }
 
@@ -416,8 +402,6 @@ export const buildQuery = ({
       orderClause,
       searchConfig,
       needsMemberOrgs,
-      limit,
-      offset,
     })
   }
 
@@ -439,8 +423,6 @@ export const buildQuery = ({
       searchConfig,
       direction,
       hasNonIdMemberFields: filterHasNonIdMemberFields,
-      limit,
-      offset,
     })
   }
 
@@ -467,8 +449,8 @@ export const buildQuery = ({
     ${joins.join('\n')}
     WHERE (${filterString})
     ORDER BY ${orderClause} NULLS LAST
-    LIMIT ${limit}
-    OFFSET ${offset}
+    LIMIT $(limit)
+    OFFSET $(offset)
   `.trim()
 }
 

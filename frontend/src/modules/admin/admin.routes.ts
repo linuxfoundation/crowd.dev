@@ -1,3 +1,4 @@
+import type { RouteRecordRaw } from 'vue-router';
 import Layout from '@/modules/layout/components/layout.vue';
 import { PageEventKey } from '@/shared/modules/monitoring/types/event';
 import { PermissionGuard } from '@/shared/modules/permissions/router/PermissionGuard';
@@ -9,7 +10,7 @@ const ProjectsPage = () => import('@/modules/admin/modules/projects/pages/projec
 
 const AdminPanelPage = () => import('@/modules/admin/pages/admin-panel.page.vue');
 
-export default [
+const routes: RouteRecordRaw[] = [
   {
     name: '',
     path: '',
@@ -57,3 +58,5 @@ export default [
     ],
   },
 ];
+
+export default routes;

@@ -15,7 +15,6 @@
 
 <script setup lang="ts">
 import type { CheckboxSize } from '@/ui-kit/checkbox/types/CheckboxSize';
-import { computed } from 'vue';
 
 defineOptions({
   name: 'LfCheckbox',
@@ -23,7 +22,6 @@ defineOptions({
 
 const props = withDefaults(defineProps<{
   size?: CheckboxSize,
-  modelValue: string | boolean | string[],
   value?: string | boolean,
   disabled?: boolean,
   multiple?: boolean,
@@ -36,14 +34,5 @@ const props = withDefaults(defineProps<{
   indeterminate: false,
 });
 
-const emit = defineEmits<{(e: 'update:modelValue', value: string | boolean | string[]): void}>();
-
-const checked = computed<string | boolean | string[]>({
-  get() {
-    return props.modelValue;
-  },
-  set(val: string | boolean | string[]) {
-    emit('update:modelValue', val);
-  },
-});
+const checked = defineModel<string | boolean | string[]>({ required: true });
 </script>

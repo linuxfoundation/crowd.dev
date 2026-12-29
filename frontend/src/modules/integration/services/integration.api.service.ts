@@ -296,12 +296,6 @@ const stackOverflowOnboard = async (
   return response.data;
 };
 
-const hubspotConnect = async (): Promise<unknown> => {
-  const response = await authAxios.post('/hubspot-connect', {});
-
-  return response.data;
-};
-
 const gitConnect = async (
   remotes: string[],
   segments: SegmentIds = [],
@@ -546,7 +540,6 @@ export const IntegrationService = {
   stackOverflowValidate,
   stackOverflowVolume,
   stackOverflowOnboard,
-  hubspotConnect,
   gitConnect,
   confluenceConnect,
   gerritConnect,

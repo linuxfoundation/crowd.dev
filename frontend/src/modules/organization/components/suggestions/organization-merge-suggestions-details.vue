@@ -337,8 +337,8 @@ const props = withDefaults(defineProps<{
   loading?: boolean;
   extendBio?: number;
 }>(), {
-  organization: () => null,
-  compareOrganization: () => null,
+  organization: null,
+  compareOrganization: null,
   isPrimary: false,
   isPreview: false,
   loading: false,

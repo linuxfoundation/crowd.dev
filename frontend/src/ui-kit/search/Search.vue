@@ -12,7 +12,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref, toValue, watch } from 'vue';
 import { debounce } from 'lodash';
 import LfInput from '@/ui-kit/input/Input.vue';
 import LfIcon from '@/ui-kit/icon/Icon.vue';
@@ -22,15 +22,16 @@ defineOptions({
 });
 
 const props = defineProps<{
-  modelValue: string | number,
   lazy?: boolean,
 }>();
 
-const emit = defineEmits<{(e: 'update:modelValue', value: string | number): void}>();
+const model = defineModel<string | number>({ required: true });
 
-const valueProxy = ref<string | number>(props.modelValue);
+const valueProxy = ref<string | number>(toValue(model));
 
-const emitValue = (value: string | number) => emit('update:modelValue', value);
+const emitValue = (value: string | number) => {
+  model.value = value;
+};
 
 const debouncedEmitValue = debounce(emitValue, 300);
 
@@ -42,7 +43,7 @@ watch(valueProxy, (newVal) => {
   }
 });
 
-watch(() => props.modelValue, (newVal) => {
+watch(model, (newVal) => {
   valueProxy.value = newVal;
 });
 </script>

@@ -10,8 +10,9 @@
 import { DEFAULT_TENANT_ID } from '@crowd/common'
 import { DbConnOrTx, DbConnection, WRITE_DB_CONFIG, getDbConnection, pgpQx } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
+import { connectReposToSegment } from '@crowd/project-onboarding'
 import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/slack'
-import { MetadataStore, S3Service, SnowflakeExportJob, buildPlatformFilter } from '@crowd/snowflake'
+import { MetadataStore, S3Service, SnowflakeExportJob } from '@crowd/snowflake'
 
 import { parsePccRow } from '../parser'
 import type { CdpHierarchyTarget, ParsedPccProject, PccParentMetadata } from '../parser'
@@ -35,6 +36,9 @@ import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existin
 import type { CdpSubprojectIndex, ExistingProjectCandidate } from './existingProjects'
 import { findSegmentOfExport } from './exportedSegment'
 import type { SegmentRow } from './exportedSegment'
+import { fetchGithubAccount, fetchGithubOrgRepos } from './githubOrgLookup'
+import { GITHUB_ORGS_PLATFORM } from './githubOrgs'
+import { processGithubOrgsJob } from './githubOrgsJob'
 import {
   loadFormationProjectsShownAsLf,
   markAsNotLfOnInsights,
@@ -42,6 +46,7 @@ import {
   restoreLfFlagOfSegment,
 } from './insightsLfFlag'
 import { becomesVisibleOnStatusChange } from './insightsVisibility'
+import { claimNextJob } from './jobClaim'
 import {
   countFormationProjectsInLfCollection,
   readLfCollectionId,
@@ -98,6 +103,7 @@ import type { SyncStepMode } from './syncStepMode'
 const log = getServiceChildLogger('pccProjectConsumer')
 
 const PLATFORM = 'pcc'
+const CONSUMED_PLATFORMS = [PLATFORM, GITHUB_ORGS_PLATFORM]
 const MAX_POLLING_INTERVAL_MS = 30 * 60 * 1000 // 30 minutes
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -138,21 +144,18 @@ export class PccProjectConsumer {
 
     while (this.running) {
       try {
-        const job = await this.metadataStore.claimOldestPendingJob(buildPlatformFilter([PLATFORM]))
+        const job = await claimNextJob(
+          this.metadataStore,
+          CONSUMED_PLATFORMS,
+          this.dryRunProcessedJobIds,
+        )
 
         if (job) {
-          if (this.dryRun && this.dryRunProcessedJobIds.has(job.id)) {
-            // Already processed in this dry-run lifetime — the claim is about to be
-            // released again; fall through to the "no pending jobs" path so we back
-            // off instead of churning the same job forever.
-            await this.releaseClaimBestEffort(job.id)
-          } else {
-            this.currentPollingIntervalMs = this.pollingIntervalMs
-            await this.processJob(job)
-            if (this.dryRun) this.dryRunProcessedJobIds.add(job.id)
-            await new Promise<void>((resolve) => setImmediate(resolve))
-            continue
-          }
+          this.currentPollingIntervalMs = this.pollingIntervalMs
+          await this.dispatchJob(job)
+          if (this.dryRun) this.dryRunProcessedJobIds.add(job.id)
+          await new Promise<void>((resolve) => setImmediate(resolve))
+          continue
         }
       } catch (err) {
         log.error({ err }, 'Error in consumer loop')
@@ -181,6 +184,25 @@ export class PccProjectConsumer {
   // ─────────────────────────────────────────────────────────────────────────
   // Job processing
   // ─────────────────────────────────────────────────────────────────────────
+
+  private async dispatchJob(job: SnowflakeExportJob): Promise<void> {
+    if (job.platform === GITHUB_ORGS_PLATFORM) {
+      await processGithubOrgsJob(job, {
+        s3Service: this.s3Service,
+        metadataStore: this.metadataStore,
+        qx: pgpQx(this.db),
+        fetchGithubAccount,
+        fetchGithubOrgRepos,
+        connectRepos: connectReposToSegment,
+        sendReport: ({ persona, title, text }) =>
+          sendSlackNotificationAsync(SlackChannel.CDP_INTEGRATIONS_ALERTS, persona, title, text),
+        now: () => new Date(),
+        dryRun: this.dryRun,
+      })
+      return
+    }
+    await this.processJob(job)
+  }
 
   private async processJob(job: SnowflakeExportJob): Promise<void> {
     log.info({ jobId: job.id, s3Path: job.s3Path, dryRun: this.dryRun }, 'Processing PCC job')

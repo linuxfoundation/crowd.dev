@@ -27,7 +27,6 @@ export enum MemberAttributeName {
   IS_BOT = 'isBot',
   TIMEZONE = 'timezone',
   KARMA = 'karma',
-  SYNC_REMOTE = 'syncRemote',
   LANGUAGES = 'languages',
   PROGRAMMING_LANGUAGES = 'programmingLanguages',
   SENIORITY_LEVEL = 'seniorityLevel',
@@ -116,10 +115,6 @@ export const MemberAttributes = {
   [MemberAttributeName.KARMA]: {
     name: MemberAttributeName.KARMA,
     label: 'Karma',
-  },
-  [MemberAttributeName.SYNC_REMOTE]: {
-    name: MemberAttributeName.SYNC_REMOTE,
-    label: 'Sync remote',
   },
   [MemberAttributeName.COMPANY]: {
     name: MemberAttributeName.COMPANY,

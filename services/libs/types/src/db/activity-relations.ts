@@ -3,7 +3,6 @@ export interface ActivityRelationDbRow {
   memberId: string
   objectMemberId: string | null
   organizationId: string | null
-  conversationId: string | null
   parentId: string | null
   segmentId: string
   platform: string
@@ -20,7 +19,6 @@ export interface ActivityRelationDbRow {
   gitInsertions: number | null
   gitDeletions: number | null
   score: number | null
-  isContribution: boolean | null
   pullRequestReviewState: string | null
 }
 
@@ -50,6 +48,5 @@ export type ActivityRelationDbInsert = Pick<
       | 'channel'
       | 'createdAt'
       | 'updatedAt'
-      | 'isContribution'
     >
   >

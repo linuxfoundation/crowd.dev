@@ -35,7 +35,7 @@ This will replace the old Popover component in the future.
 
 <script lang="ts" setup>
 import {
-  ref, watch, onMounted, onBeforeUnmount, nextTick,
+  nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch,
 } from 'vue';
 import type {
   Instance, Placement, ModifierPhases, State,
@@ -71,8 +71,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{(e: 'update:visibility', value: boolean): void }>();
 
-const trigger = ref<HTMLElement | null>(null);
-const popover = ref<HTMLElement | null>(null);
+const trigger = useTemplateRef<HTMLElement>('trigger');
+const popover = useTemplateRef<HTMLElement>('popover');
 const popperInstance = ref<Instance | null>(null);
 const isVisible = ref(props.visibility);
 const closeTimeout = ref<number | null>(null);

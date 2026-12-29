@@ -1,15 +1,6 @@
 import { DEFAULT_TENANT_ID, generateUUIDv4 } from '@crowd/common'
 import { DbTransaction } from '@crowd/database'
 
-export async function setMemberAttributeSettings(tx: DbTransaction, options: string[], id: string) {
-  return tx.query(
-    `UPDATE "memberAttributeSettings"
-        SET options = $1
-        WHERE id = $2`,
-    [options, id],
-  )
-}
-
 export async function updateMemberAttributeSettings(
   tx: DbTransaction,
   attributeName: string,

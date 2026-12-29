@@ -1,8 +1,4 @@
 import { createApp } from 'vue';
-import VueClickAway from 'vue3-click-away';
-// @ts-ignore
-import VueGridLayout from 'vue-grid-layout';
-// @ts-ignore
 import Vue3Sanitize from 'vue-3-sanitize';
 import VueLazyLoad from 'vue3-lazyload';
 import { createPinia } from 'pinia';
@@ -10,13 +6,12 @@ import { createPinia } from 'pinia';
 import 'element-plus/dist/index.css';
 import { createRouter } from '@/router';
 import modules from '@/modules';
-import config from '@/config';
+import config, { isLocal, validateConfig } from '@/config';
 
 import App from '@/app.vue';
 import { vueSanitizeOptions } from '@/shared/plugins/sanitize';
 import marked from '@/shared/plugins/marked';
 import { useLogRocket } from '@/utils/logRocket';
-import { initRUM } from '@/utils/datadog/rum';
 import { loadSegment, isRealSegmentKey } from '@/utils/segment';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import { queryClient } from '@/shared/queries/client';
@@ -33,8 +28,10 @@ declare module 'vue' {
  * We're using Immediately Invoked Function Expressions (IIFE) here because of the async/awaits
  * (We should probably revisit/refactor this later to be less confusing)
  */
-/* eslint-disable no-param-reassign, no-underscore-dangle, func-names */
+/* eslint-disable func-names */
 (async function () {
+  validateConfig();
+
   if (isRealSegmentKey(config.segmentKey)) {
     loadSegment(config.segmentKey!);
   }
@@ -52,15 +49,13 @@ declare module 'vue' {
 
   const router = await createRouter();
 
-  app.use(VueGridLayout);
   app.use(Vue3Sanitize, vueSanitizeOptions);
-  app.use(VueClickAway);
   app.use(marked);
   app.use(VueLazyLoad, {});
 
   app.config.errorHandler = (err: unknown) => {
     console.error(err);
-    if (config.env !== 'local') {
+    if (!isLocal) {
       captureException(err as Error);
     }
   };
@@ -76,38 +71,4 @@ declare module 'vue' {
     });
 
   app.use(router).mount('#app');
-
-  if (config.env === 'production' && config.hotjarKey) {
-    // prettier-ignore
-    (function (h, o, t, j, a, r) {
-      // @ts-ignore
-      h.hj = h.hj
-        // @ts-ignore
-        || function (...args) {
-          // @ts-ignore
-          (h.hj.q = h.hj.q || []).push(args);
-        };
-      // @ts-ignore
-      h._hjSettings = { hjid: config.hotjarKey, hjsv: 6 };
-      // @ts-ignore
-      [a] = o.getElementsByTagName('head');
-      // @ts-ignore
-      r = o.createElement('script');
-      // @ts-ignore
-      r.async = 1;
-      // @ts-ignore
-      r.src = t + h._hjSettings.hjid + j + h._hjSettings.hjsv;
-      // @ts-ignore
-      a.appendChild(r);
-    }(
-      window,
-      document,
-      'https://static.hotjar.com/c/hotjar-',
-      '.js?sv=',
-    ));
-  }
-
-  if (config.env === 'production' && config.datadog.rum) {
-    initRUM();
-  }
 })();

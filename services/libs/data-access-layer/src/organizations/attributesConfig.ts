@@ -258,6 +258,7 @@ export const ORG_DB_ATTRIBUTE_SOURCE_PRIORITY = [
   OrganizationAttributeSource.TNC,
   OrganizationAttributeSource.MEETINGS,
   OrganizationAttributeSource.COMMITTEES,
+  OrganizationAttributeSource.KEY_CONTACTS,
   OrganizationAttributeSource.LUMA,
   OrganizationAttributeSource.SCHED,
   OrganizationAttributeSource.SESSIONIZE,

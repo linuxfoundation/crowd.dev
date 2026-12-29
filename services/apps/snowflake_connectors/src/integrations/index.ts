@@ -10,6 +10,8 @@ import { buildSourceQuery as committeesCommitteesBuildQuery } from './committees
 import { CommitteesCommitteesTransformer } from './committees/committees/transformer'
 import { buildSourceQuery as cventBuildSourceQuery } from './cvent/event-registrations/buildSourceQuery'
 import { CventTransformer } from './cvent/event-registrations/transformer'
+import { buildSourceQuery as keyContactsKeyContactsBuildQuery } from './key-contacts/key-contacts/buildSourceQuery'
+import { KeyContactsKeyContactsTransformer } from './key-contacts/key-contacts/transformer'
 import { buildSourceQuery as lumaEventRegistrationsBuildQuery } from './luma/event-registrations/buildSourceQuery'
 import { LumaEventRegistrationsTransformer } from './luma/event-registrations/transformer'
 import { buildSourceQuery as meetingAttendanceBuildQuery } from './meetings/meeting-attendance/buildSourceQuery'
@@ -41,6 +43,15 @@ const supported: Partial<Record<PlatformType, PlatformDefinition>> = {
         name: DataSourceName.COMMITTEES_COMMITTEES,
         buildSourceQuery: committeesCommitteesBuildQuery,
         transformer: new CommitteesCommitteesTransformer(),
+      },
+    ],
+  },
+  [PlatformType.KEY_CONTACTS]: {
+    sources: [
+      {
+        name: DataSourceName.KEY_CONTACTS_KEY_CONTACTS,
+        buildSourceQuery: keyContactsKeyContactsBuildQuery,
+        transformer: new KeyContactsKeyContactsTransformer(),
       },
     ],
   },

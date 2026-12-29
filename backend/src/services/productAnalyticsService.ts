@@ -27,9 +27,9 @@ export default class ProductAnalyticsService extends LoggerBase {
     }
   }
 
-  public async updateSession(id, data) {
+  public async updateSession(id: string, userId: string, endTime: string) {
     try {
-      return await updateSession(this.qx, id, data)
+      return await updateSession(this.qx, id, userId, endTime)
     } catch {
       throw new Error('Error during session update!')
     }

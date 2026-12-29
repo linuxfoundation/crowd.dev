@@ -113,7 +113,7 @@ import LfTab from '@/ui-kit/tabs/Tab.vue';
 import LfButton from '@/ui-kit/button/Button.vue';
 import LfCollectionsPage from '@/modules/admin/modules/collections/pages/collection.page.vue';
 import LfInsightsProjectsPage from '@/modules/admin/modules/insights-projects/pages/insights-projects.page.vue';
-import config from '@/config';
+import config, { isProduction } from '@/config';
 import LfCategoriesPage from '@/modules/admin/modules/categories/pages/categories.page.vue';
 import { lfIntegrationStatusesTabs } from '@/modules/admin/modules/integration/config/status';
 import LfPill from '@/ui-kit/pill/Pill.vue';
@@ -144,9 +144,8 @@ const eventMappingPending = computed(() => (eventMappingList.value ? pendingCoun
 
 const userId = computed(() => authStore.user?.id);
 const teamUserIds = computed(() => config.permissions.teamUserIds);
-const env = computed(() => config.env);
 
-const isTeamUser = computed(() => env.value !== 'production' || teamUserIds.value?.includes(userId.value!));
+const isTeamUser = computed(() => !isProduction || teamUserIds.value?.includes(userId.value!));
 
 const changeAdminPanelView = (view: string) => {
   switch (view) {

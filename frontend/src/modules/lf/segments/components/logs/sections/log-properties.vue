@@ -43,7 +43,7 @@
         <div class="w-5/12 text-sm leading-6 font-medium text-gray-500">
           {{ property.label }}
         </div>
-        <div class="w-7/12 text-sm leading-24 c-property" v-html="property.value" />
+        <div class="w-7/12 text-sm leading-24 c-property" v-html="$sanitize(property.value)" />
       </article>
     </template>
 

@@ -4,7 +4,6 @@ DESCRIPTION >
     - Use `activityRelations_deduplicated_cleaned_ds` for analytics queries as it contains additional denormalized fields.
     - Provides clean relationship mappings between activities, members, and organizations.
     - `activityId` is the unique identifier linking to the main activity record.
-    - `conversationId` groups related activities into conversation threads.
     - `createdAt` and `updatedAt` are standard timestamp fields for record lifecycle tracking and deduplication.
     - `memberId` identifies the member who performed the activity.
     - `objectMemberId` and `objectMemberUsername` identify target members for activities (e.g., mentions, assignments).
@@ -15,7 +14,6 @@ DESCRIPTION >
     - `username` contains the username of the member who performed the activity.
     - `username` contains the source-platform handle of the actor at event time (e.g., GitHub login).
     - `channel` contains the repository, channel, or forum where the activity occurred; empty string if not applicable.
-    - `isContribution` flags whether the activity counts as a contribution (UInt8 boolean; 0 = no, 1 = yes).
     - `sourceId` is the native identifier from the source platform for the activity/event (used for traceability).
     - `sourceParentId` is the native parent identifier from the source platform; empty string if none.
     - `timestamp` is the event time from the source platform; defaults to `createdAt` when not explicitly provided upstream.
@@ -25,7 +23,6 @@ TAGS "Activity preprocessing pipeline"
 
 SCHEMA >
     `activityId` String,
-    `conversationId` String,
     `createdAt` DateTime64(3),
     `updatedAt` DateTime64(3),
     `memberId` String,
@@ -37,7 +34,6 @@ SCHEMA >
     `segmentId` String,
     `username` String,
     `channel` String DEFAULT '',
-    `isContribution` UInt8 DEFAULT 0,
     `sourceId` String,
     `sourceParentId` String DEFAULT '',
     `timestamp` DateTime64(3) DEFAULT createdAt,

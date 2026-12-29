@@ -18,6 +18,7 @@ export enum OrganizationSource {
   TNC = 'tnc',
   MEETINGS = 'meetings',
   COMMITTEES = 'committees',
+  KEY_CONTACTS = 'key-contacts',
   LUMA = 'luma',
   SCHED = 'sched',
   SESSIONIZE = 'sessionize',

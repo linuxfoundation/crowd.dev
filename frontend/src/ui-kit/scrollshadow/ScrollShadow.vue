@@ -9,13 +9,13 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, useTemplateRef } from 'vue';
 
 defineOptions({
   name: 'LfScrollShadow',
 });
 
-const scrollContainer = ref<HTMLElement | null>(null);
+const scrollContainer = useTemplateRef<HTMLElement>('scrollContainer');
 const showTopShadow = ref<boolean>(true);
 const showBottomShadow = ref<boolean>(true);
 

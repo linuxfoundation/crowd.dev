@@ -1,6 +1,6 @@
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { storeToRefs } from 'pinia';
-import config from '@/config';
+import { isStaging } from '@/config';
 import { createEvent } from './tracking-service';
 import useSessionTracking from './useSessionTracking';
 
@@ -8,7 +8,7 @@ const useProductTracking = () => {
   const authStore = useAuthStore();
   const { user } = storeToRefs(authStore);
 
-  const shouldTrack = config.env !== 'staging';
+  const shouldTrack = !isStaging;
 
   const trackEvent = ({
     key,

@@ -40,8 +40,8 @@ export default class WebSocketNamespace<TSocket extends ISocket = ISocket> {
       // auth middleware
       this.socketIoNamespace.use(async (socket: any, next: NextFunction) => {
         try {
-          if (socket.handshake.query && socket.handshake.query.token) {
-            socket.user = await AuthService.findByToken(socket.handshake.query.token, socket)
+          if (socket.handshake.auth && socket.handshake.auth.token) {
+            socket.user = await AuthService.findByToken(socket.handshake.auth.token, socket)
             next()
           } else {
             next(new Error('Authentication error'))

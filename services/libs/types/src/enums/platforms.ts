@@ -29,6 +29,7 @@ export enum PlatformType {
   TNC = 'tnc',
   MEETINGS = 'meetings',
   LUMA = 'luma',
+  KEY_CONTACTS = 'key-contacts',
   SCHED = 'sched',
   GITLAB = 'gitlab',
   FACEBOOK = 'facebook',

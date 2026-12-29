@@ -26,16 +26,14 @@ export async function createSession(
 export async function updateSession(
   qx: QueryExecutor,
   id: string,
-  data: Partial<ISessionData>,
+  userId: string,
+  endTime: string,
 ): Promise<void> {
-  const updateFields = Object.entries(data)
-    .map(([key, value]) => `"${key}" = '${value}'`)
-    .join(', ')
-
   await qx.result(
     `update "sessions"
-            set ${updateFields}
-            where "id" = '${id}'`,
+            set "endTime" = $(endTime)
+            where "id" = $(id) and "userId" = $(userId)`,
+    { id, userId, endTime },
   )
 }
 

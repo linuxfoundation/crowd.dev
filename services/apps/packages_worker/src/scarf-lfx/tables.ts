@@ -84,6 +84,13 @@ export const TABLE_TARGETS: Record<LfxTable, TableTarget> = {
   },
 }
 
+export const FULL_COMPANY_ROW_COLUMN = 'scarfTopCompany'
+
+export const FULL_COMPANY_ROWS_SQL =
+  `SELECT count() AS rows, NULL AS downloadsCount, NULL AS purls ` +
+  `FROM ${TABLE_TARGETS.company_attributes.datasource} ` +
+  `WHERE isNotNull(${FULL_COMPANY_ROW_COLUMN}) FORMAT JSON`
+
 // Every column but the package IDs, which have a default in Tinybird.
 export function requiredColumns(table: LfxTable): string[] {
   return TABLE_TARGETS[table].columns.filter((column) => !PACKAGE_COLUMNS.includes(column))

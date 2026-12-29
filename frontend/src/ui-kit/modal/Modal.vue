@@ -28,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { watch } from 'vue';
 import LfButton from '@/ui-kit/button/Button.vue';
 import LfIcon from '@/ui-kit/icon/Icon.vue';
 
@@ -38,7 +38,6 @@ defineOptions({
 
 const props = withDefaults(
   defineProps<{
-    modelValue: boolean;
     width?: string;
     containerClass?: string;
     contentClass?: string;
@@ -58,19 +57,10 @@ const props = withDefaults(
   },
 );
 
-const emit = defineEmits<{(e: 'update:modelValue', value: boolean): void}>();
-
-const isModalOpened = computed<boolean>({
-  get() {
-    return props.modelValue;
-  },
-  set(value: boolean) {
-    emit('update:modelValue', value);
-  },
-});
+const isModalOpened = defineModel<boolean>({ required: true });
 
 const close = () => {
-  emit('update:modelValue', false);
+  isModalOpened.value = false;
 };
 
 const clickOutsideClose = () => {
@@ -87,7 +77,7 @@ const onEscapeKeyUp = (event: KeyboardEvent) => {
 };
 
 watch(
-  () => isModalOpened.value,
+  isModalOpened,
   (show: boolean) => {
     if (!show) {
       window.removeEventListener('keyup', onEscapeKeyUp);

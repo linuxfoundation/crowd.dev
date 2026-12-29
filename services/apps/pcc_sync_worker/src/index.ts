@@ -5,7 +5,11 @@ import { getServiceChildLogger } from '@crowd/logging'
 
 import { createPccProjectConsumer } from './consumer/pccProjectConsumer'
 import { svc } from './main'
-import { schedulePccS3Cleanup, schedulePccS3Export } from './schedules'
+import {
+  schedulePccGithubOrgsS3Export,
+  schedulePccS3Cleanup,
+  schedulePccS3Export,
+} from './schedules'
 
 const log = getServiceChildLogger('main')
 
@@ -36,6 +40,7 @@ setImmediate(async () => {
     await svc.init()
 
     await schedulePccS3Export()
+    await schedulePccGithubOrgsS3Export()
     await schedulePccS3Cleanup()
 
     consumer.start().catch((err) => {

@@ -30,43 +30,28 @@ With no `VUE_APP_BACKEND_URL`, `defaultConfig.backendUrl` is `undefined`, so the
 
 `scripts/docker-entrypoint.sh` runs before nginx starts. For each name in its `ENV_VARIABLES` array, it `sed`s the placeholder `CROWD_<KEY>` to that variable's actual value (read from the container's own environment) across `dist/assets/*.js` and `dist/index.html`. The container's environment comes from the `frontend-config` configmap, sourced from `crowd-kube/<env>/.frontend.env.enc` (encrypted; decrypt with `SECRET_ENCRYPTION_KEY` to inspect).
 
-A key only reaches the running app in production if it's in **both** places: `ENV_VARIABLES` in `docker-entrypoint.sh` (so the placeholder gets substituted) and `composedConfig` in `src/config.ts` (so there's a placeholder to substitute). Booleans are plain strings compared with `=== 'true'` (see `config.isGitIntegrationEnabled` etc.) — a placeholder left unsubstituted is never the string `'true'`, so it silently evaluates to `false`.
+A key only reaches the running app in production if it's in **both** places: `ENV_VARIABLES` in `docker-entrypoint.sh` (so the placeholder gets substituted) and `composedConfig` in `src/config.ts` (so there's a placeholder to substitute).
 
 ## Key reference
 
-| Key                                       | Read in                             | Substituted at container start | In `.env.dist.local` | Status                                                                      |
-| ----------------------------------------- | ----------------------------------- | ------------------------------ | -------------------- | --------------------------------------------------------------------------- |
-| `VUE_APP_AUTH0_CLIENT_ID`                 | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_AUTH0_DATABASE`                  | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_AUTH0_DOMAIN`                    | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_BACKEND_URL`                     | `config.ts`                         | yes                            | yes                  | active                                                                      |
-| `VUE_APP_COMMUNITY_PREMIUM`               | `config.ts`                         | yes                            | yes                  | active, owned by N-01/N-02                                                  |
-| `VUE_APP_DATADOG_RUM_APPLICATION_ID`      | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_DATADOG_RUM_CLIENT_TOKEN`        | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_DISCORD_INSTALLATION_URL`        | `config.ts`                         | yes                            | yes                  | active                                                                      |
-| `VUE_APP_EDITION`                         | `config.ts`                         | yes                            | yes                  | active, owned by N-01/N-02                                                  |
-| `VUE_APP_ENV`                             | `config.ts`                         | yes                            | yes                  | active                                                                      |
-| `VUE_APP_FRONTEND_HOST`                   | `config.ts`                         | yes                            | yes                  | active                                                                      |
-| `VUE_APP_FRONTEND_PROTOCOL`               | `config.ts`                         | yes                            | yes                  | active                                                                      |
-| `VUE_APP_HOTJAR_KEY`                      | `config.ts`                         | yes                            | no                   | active, owned by N-01/N-02                                                  |
-| `VUE_APP_INTERCOM_APP_ID`                 | `config.ts`                         | yes                            | yes                  | active                                                                      |
-| `VUE_APP_IS_CONFLUENCE_ENABLED`           | `config.ts`                         | no                             | no                   | local-only; always `false` in prod; N-05 (CM-1643) decides honour-or-delete |
-| `VUE_APP_IS_GERRIT_ENABLED`               | `config.ts`                         | no                             | no                   | local-only; always `false` in prod; N-05 (CM-1643) decides honour-or-delete |
-| `VUE_APP_IS_GIT_ENABLED`                  | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_IS_GROUPSIO_ENABLED`             | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_IS_TWITTER_ENABLED`              | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_LF_TENANT_ID`                    | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_NANGO_URL`                       | `config.ts`                         | yes                            | yes                  | active                                                                      |
-| `VUE_APP_SEGMENT_KEY`                     | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_STRIPE_CUSTOMER_PORTAL_LINK`     | `config.ts`                         | yes                            | no                   | active, owned by N-01/N-02                                                  |
-| `VUE_APP_STRIPE_GROWTH_PLAN_PAYMENT_LINK` | `config.ts`                         | yes                            | no                   | active, owned by N-01/N-02                                                  |
-| `VUE_APP_STRIPE_PUBLISHABLE_KEY`          | `config.ts`                         | yes                            | no                   | active, owned by N-01/N-02                                                  |
-| `VUE_APP_TEAM_USER_IDS`                   | `config.ts`                         | yes                            | no                   | active                                                                      |
-| `VUE_APP_TYPEFORM_ID`                     | `config.ts` (`composedConfig` only) | no                             | no                   | local-only; scheduled for removal by N-03 (CM-1641)                         |
-| `VUE_APP_TYPEFORM_TITLE`                  | `config.ts` (`composedConfig` only) | no                             | no                   | local-only; scheduled for removal by N-03 (CM-1641)                         |
-| `VUE_APP_WEBSOCKETS_URL`                  | `config.ts`                         | yes                            | yes                  | active                                                                      |
-
-"owned by N-01/N-02" keys stay in the entrypoint and `composedConfig` until those tickets land — not touched here.
+| Key                                  | Read in     | Substituted at container start | In `.env.dist.local` | Status |
+| ------------------------------------ | ----------- | ------------------------------ | -------------------- | ------ |
+| `VUE_APP_AUTH0_CLIENT_ID`            | `config.ts` | yes                            | no                   | active |
+| `VUE_APP_AUTH0_DATABASE`             | `config.ts` | yes                            | no                   | active |
+| `VUE_APP_AUTH0_DOMAIN`               | `config.ts` | yes                            | no                   | active |
+| `VUE_APP_BACKEND_URL`                | `config.ts` | yes                            | yes                  | active |
+| `VUE_APP_DATADOG_RUM_APPLICATION_ID` | `config.ts` | yes                            | no                   | active |
+| `VUE_APP_DATADOG_RUM_CLIENT_TOKEN`   | `config.ts` | yes                            | no                   | active |
+| `VUE_APP_DISCORD_INSTALLATION_URL`   | `config.ts` | yes                            | yes                  | active |
+| `VUE_APP_ENV`                        | `config.ts` | yes                            | yes                  | active |
+| `VUE_APP_FRONTEND_HOST`              | `config.ts` | yes                            | yes                  | active |
+| `VUE_APP_FRONTEND_PROTOCOL`          | `config.ts` | yes                            | yes                  | active |
+| `VUE_APP_INTERCOM_APP_ID`            | `config.ts` | yes                            | yes                  | active |
+| `VUE_APP_LF_TENANT_ID`               | `config.ts` | yes                            | no                   | active |
+| `VUE_APP_NANGO_URL`                  | `config.ts` | yes                            | yes                  | active |
+| `VUE_APP_SEGMENT_KEY`                | `config.ts` | yes                            | no                   | active |
+| `VUE_APP_TEAM_USER_IDS`              | `config.ts` | yes                            | no                   | active |
+| `VUE_APP_WEBSOCKETS_URL`             | `config.ts` | yes                            | yes                  | active |
 
 ## Adding a new key
 

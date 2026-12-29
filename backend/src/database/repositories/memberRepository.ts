@@ -733,11 +733,6 @@ class MemberRepository {
 
         captureOldState(record.get({ plain: true }))
 
-        // exclude syncRemote attributes, since these are populated from memberSyncRemote table
-        if (data.attributes?.syncRemote) {
-          delete data.attributes.syncRemote
-        }
-
         if (manualChange) {
           const manuallyChangedFields: string[] = record.manuallyChangedFields || []
 

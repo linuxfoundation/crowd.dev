@@ -44,7 +44,7 @@ export const connectSocket = (token: string, getUser: () => User | null) => {
 
   socketIoClient = io(`${config.websocketsUrl}/user`, {
     path: getSocketPath(),
-    query: {
+    auth: {
       token,
     },
     transports: ['websocket'],

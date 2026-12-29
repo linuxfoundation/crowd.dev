@@ -10,6 +10,7 @@
       <slot name="prefix" />
     </div>
     <input
+      :id="id"
       v-model="value"
       :placeholder="props.placeholder"
       :type="props.type"
@@ -23,14 +24,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { useFieldControl } from '@/ui-kit/field/useFieldControl';
 
 defineOptions({
   name: 'LfInput',
 });
 
 const props = withDefaults(defineProps<{
-  modelValue: string | number,
   placeholder?: string,
   disabled?: boolean,
   invalid?: boolean,
@@ -42,14 +42,6 @@ const props = withDefaults(defineProps<{
   type: 'text',
 });
 
-const emit = defineEmits<{(e: 'update:modelValue', value: string | number): void}>();
-
-const value = computed<string | number>({
-  get() {
-    return props.modelValue;
-  },
-  set(val: string | number) {
-    emit('update:modelValue', val);
-  },
-});
+const value = defineModel<string | number>({ required: true });
+const id = useFieldControl();
 </script>

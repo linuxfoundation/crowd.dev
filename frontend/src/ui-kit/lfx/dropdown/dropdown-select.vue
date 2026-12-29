@@ -34,7 +34,6 @@ defineOptions({
 
 const props = withDefaults(
   defineProps<{
-    modelValue: string;
     placement?: Placement;
     width?: string;
     visibility?: boolean;
@@ -48,16 +47,12 @@ const props = withDefaults(
   },
 );
 
-const emit = defineEmits<{(e: 'update:modelValue', value: string): void;
-  (e: 'update:visibility', value: boolean): void;
+const emit = defineEmits<{(e: 'update:visibility', value: boolean): void;
 }>();
 
 const slots = useSlots();
 
-const value = computed({
-  get: () => props.modelValue,
-  set: (value: string) => emit('update:modelValue', value),
-});
+const value = defineModel<string>({ required: true });
 
 const isVisible = computed({
   get: () => props.visibility,

@@ -34,29 +34,28 @@ SPDX-License-Identifier: MIT
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, toValue } from 'vue';
 import { debounce } from 'lodash-es';
 import LfIcon from '@/ui-kit/icon/Icon.vue';
 
 const props = defineProps<{
-  modelValue: string;
   placeholder?: string;
   lazy?: boolean;
 }>();
 
-const emit = defineEmits<{(e: 'update:modelValue', value: string): void }>();
+const modelValue = defineModel<string>({ required: true });
 
-const model = ref(props.modelValue);
+const model = ref(toValue(modelValue));
 
 const debouncedEmit = debounce((value: string) => {
-  emit('update:modelValue', value);
+  modelValue.value = value;
 }, 300);
 
 const changedValue = () => {
   if (props.lazy) {
     debouncedEmit(model.value);
   } else {
-    emit('update:modelValue', model.value);
+    modelValue.value = model.value;
   }
 };
 </script>

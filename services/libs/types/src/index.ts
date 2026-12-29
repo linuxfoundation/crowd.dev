@@ -42,8 +42,6 @@ export * from './customView'
 
 export * from './temporal'
 
-export * from './eagleeye'
-
 export * from './segments'
 
 export * from './enums'

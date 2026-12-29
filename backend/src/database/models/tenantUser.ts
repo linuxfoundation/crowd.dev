@@ -46,12 +46,7 @@ export default (sequelize, DataTypes) => {
       settings: {
         type: DataTypes.JSONB,
         allowNull: false,
-        defaultValue: {
-          isEagleEyeGuideDismissed: false,
-          eagleEye: {
-            onboarded: false,
-          },
-        },
+        defaultValue: {},
       },
     },
     {

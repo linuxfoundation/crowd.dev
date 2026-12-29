@@ -1,10 +1,10 @@
 import LogRocket from 'logrocket';
-import config from '@/config';
+import { isProduction } from '@/config';
 import type { User } from '@/modules/user/types/User';
 
 const APP_ID = 'nm6fil/crowddev';
 
-const isLogRocketEnabled: () => boolean = () => config.env === 'production';
+const isLogRocketEnabled: () => boolean = () => isProduction;
 
 const init = () => {
   if (isLogRocketEnabled()) {
