@@ -204,17 +204,21 @@ describe('fetchGithubAccountProfile', () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
-        jsonResponse(200, { login: 'SPDX', type: 'Organization', public_repos: 42 }),
+        jsonResponse(200, { id: 1489953, login: 'SPDX', type: 'Organization', public_repos: 42 }),
       )
-      .mockResolvedValueOnce(jsonResponse(200, { login: 'Open-MV', type: 'User', public_repos: 0 }))
+      .mockResolvedValueOnce(
+        jsonResponse(200, { id: 7, login: 'Open-MV', type: 'User', public_repos: 0 }),
+      )
     vi.stubGlobal('fetch', fetchMock)
 
     expect(await fetchGithubAccountProfile('spdx', 'token')).toEqual({
+      id: 1489953,
       login: 'SPDX',
       isOrganization: true,
       publicRepos: 42,
     })
     expect(await fetchGithubAccountProfile('open-mv', 'token')).toEqual({
+      id: 7,
       login: 'Open-MV',
       isOrganization: false,
       publicRepos: 0,

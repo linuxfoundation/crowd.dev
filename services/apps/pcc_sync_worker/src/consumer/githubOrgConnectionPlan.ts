@@ -13,6 +13,7 @@ export type GithubOrgConnectionStep =
 
 export interface GithubOrgConnection {
   githubOrg: string
+  githubOrgId: number | null
   pccProjectId: string
   cdpSegmentId: string
   cdpProjectSlug: string
@@ -117,6 +118,7 @@ export function planGithubOrgConnections(
     const repoUrls = list?.status === 'listed' ? list.repoUrls : []
     return {
       githubOrg: check.githubOrg,
+      githubOrgId: check.githubOrgId,
       pccProjectId: check.pccProjectId,
       cdpSegmentId: check.cdpSegmentId,
       cdpProjectSlug: check.cdpProjectSlug,

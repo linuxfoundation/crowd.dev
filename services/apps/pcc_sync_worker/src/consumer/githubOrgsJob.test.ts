@@ -99,7 +99,9 @@ function connected() {
   return vi.fn().mockResolvedValue({ outcome: 'onboarded', error: null })
 }
 
-function github(account: unknown = { login: 'spdx', isOrganization: true, publicRepos: 12 }) {
+function github(
+  account: unknown = { id: 1489953, login: 'spdx', isOrganization: true, publicRepos: 12 },
+) {
   return vi.fn().mockResolvedValue(account)
 }
 
@@ -468,7 +470,7 @@ describe('processGithubOrgsJob', () => {
     ])
     expect(qx.result).toHaveBeenCalledWith(
       expect.stringContaining('"pccGithubOrgConnections"'),
-      expect.objectContaining({ githubOrg: 'spdx', segmentId: SPDX_SEGMENT }),
+      expect.objectContaining({ githubOrg: 'spdx', githubOrgId: 1489953, segmentId: SPDX_SEGMENT }),
     )
     expect(metadataStore.markCompleted).toHaveBeenCalled()
   })

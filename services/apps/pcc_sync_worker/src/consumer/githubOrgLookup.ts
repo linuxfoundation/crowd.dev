@@ -16,7 +16,7 @@ import { GITHUB_ORG_REPO_LIMIT } from './githubOrgs'
 const log = getServiceChildLogger('githubOrgLookup')
 
 export type GithubOrgLookup =
-  | { status: 'found'; isOrganization: boolean; publicRepos: number }
+  | { status: 'found'; githubOrgId: number; isOrganization: boolean; publicRepos: number }
   | { status: 'not-found' }
   | { status: 'unavailable' }
 
@@ -87,8 +87,8 @@ async function askGithubAboutEach<T>(
 function toLookup(answer: GithubAnswer<IGithubAccountProfile | null>): GithubOrgLookup {
   if (!answer.answered) return { status: 'unavailable' }
   if (answer.value === null) return { status: 'not-found' }
-  const { isOrganization, publicRepos } = answer.value
-  return { status: 'found', isOrganization, publicRepos }
+  const { id, isOrganization, publicRepos } = answer.value
+  return { status: 'found', githubOrgId: id, isOrganization, publicRepos }
 }
 
 export async function lookUpGithubOrgs(

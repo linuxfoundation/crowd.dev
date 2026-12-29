@@ -22,6 +22,7 @@ function check(githubOrg: string, outcome: GithubOrgOutcome = 'already-in-cdp'):
     orgReposOnOtherCdpProjects: 0,
     orgReposRemovedFromCdp: 0,
     orgPublicReposOnGithub: null,
+    githubOrgId: null,
     reason: null,
   }
 }
@@ -142,6 +143,7 @@ describe('planGithubOrgNewRepos', () => {
     expect(plans).toEqual([
       {
         githubOrg: 'spdx',
+        githubOrgId: null,
         pccProjectId: 'pcc-spdx',
         cdpSegmentId: 'segment-spdx',
         cdpProjectSlug: 'spdx',

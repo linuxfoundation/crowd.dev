@@ -14,6 +14,7 @@ function planned(
 ): GithubOrgConnection {
   return {
     githubOrg,
+    githubOrgId: 1489953,
     pccProjectId: `pcc-${cdpSegmentId}`,
     cdpSegmentId,
     cdpProjectSlug: `slug-${cdpSegmentId}`,
