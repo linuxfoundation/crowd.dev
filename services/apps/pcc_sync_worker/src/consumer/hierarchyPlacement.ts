@@ -1,0 +1,187 @@
+import { SegmentType } from '@crowd/types'
+
+import type { CdpCreationTarget, PccHierarchyNode } from '../parser'
+import type { CdpSegment } from './creationPlan'
+import { readSyncStepMode } from './syncStepMode'
+import type { SyncStepMode } from './syncStepMode'
+
+export function readHierarchySyncMode(env: NodeJS.ProcessEnv = process.env): SyncStepMode {
+  return readSyncStepMode(env.PCC_HIERARCHY_SYNC)
+}
+
+export interface SyncedPccProject {
+  pccProjectId: string
+  segmentId: string
+  creationTarget: CdpCreationTarget | null
+}
+
+export type LevelVerdict =
+  | 'same'
+  | 'renamed'
+  | 'without-pcc-id'
+  | 'other-existing'
+  | 'other-missing'
+  | 'other-ambiguous'
+
+export interface LevelCheck {
+  verdict: LevelVerdict
+  current: { segmentId: string; name: string; pccProjectId: string | null }
+  target: PccHierarchyNode
+  targetSegmentId?: string
+}
+
+export type HierarchyAction =
+  | 'in-place'
+  | 'rename-parent'
+  | 'move-project-to-group'
+  | 'move-under-project'
+  | 'create-parent'
+  | 'hold-parent-without-pcc-id'
+  | 'hold-ambiguous-pcc-id'
+  | 'hold-incomplete-pcc-data'
+  | 'hold-not-a-subproject'
+  | 'hold-no-parent-in-cdp'
+
+export interface HierarchyPlacement {
+  pccProjectId: string
+  segmentId: string
+  segmentName: string | null
+  action: HierarchyAction
+  project?: LevelCheck
+  group?: LevelCheck
+  targetProjectIsInTargetGroup?: boolean
+}
+
+export interface CdpHierarchy {
+  byId: Map<string, CdpSegment>
+  byTypeAndPccProjectId: Map<string, CdpSegment[]>
+  withoutPccIdByTypeAndName: Map<string, CdpSegment[]>
+}
+
+function typeAndPccProjectId(type: string, pccProjectId: string): string {
+  return `${type}:${pccProjectId}`
+}
+
+function typeAndName(type: string, name: string): string {
+  return `${type}:${name.trim().toLowerCase()}`
+}
+
+function addTo(index: Map<string, CdpSegment[]>, key: string, segment: CdpSegment): void {
+  const segments = index.get(key)
+  if (segments) segments.push(segment)
+  else index.set(key, [segment])
+}
+
+export function buildCdpHierarchy(segments: CdpSegment[]): CdpHierarchy {
+  const hierarchy: CdpHierarchy = {
+    byId: new Map(),
+    byTypeAndPccProjectId: new Map(),
+    withoutPccIdByTypeAndName: new Map(),
+  }
+  for (const segment of segments) {
+    hierarchy.byId.set(segment.id, segment)
+    if (segment.sourceId) {
+      addTo(
+        hierarchy.byTypeAndPccProjectId,
+        typeAndPccProjectId(segment.type, segment.sourceId),
+        segment,
+      )
+    } else if (segment.name) {
+      addTo(hierarchy.withoutPccIdByTypeAndName, typeAndName(segment.type, segment.name), segment)
+    }
+  }
+  return hierarchy
+}
+
+function checkLevel(
+  hierarchy: CdpHierarchy,
+  type: SegmentType,
+  current: CdpSegment,
+  target: PccHierarchyNode,
+): LevelCheck {
+  const check = {
+    current: { segmentId: current.id, name: current.name, pccProjectId: current.sourceId },
+    target,
+  }
+  if (current.sourceId === target.pccProjectId) {
+    return { ...check, verdict: current.name === target.name ? 'same' : 'renamed' }
+  }
+
+  const linked =
+    hierarchy.byTypeAndPccProjectId.get(typeAndPccProjectId(type, target.pccProjectId)) ?? []
+  if (linked.length > 1) return { ...check, verdict: 'other-ambiguous' }
+  if (linked.length === 1) {
+    return { ...check, verdict: 'other-existing', targetSegmentId: linked[0].id }
+  }
+
+  const sameName = hierarchy.withoutPccIdByTypeAndName.get(typeAndName(type, target.name)) ?? []
+  if (sameName.length === 0) return { ...check, verdict: 'other-missing' }
+  return { ...check, verdict: 'without-pcc-id', targetSegmentId: sameName[0].id }
+}
+
+function actionOf(project: LevelCheck, group: LevelCheck): HierarchyAction {
+  const verdicts = [project.verdict, group.verdict]
+  if (verdicts.includes('other-ambiguous')) return 'hold-ambiguous-pcc-id'
+  if (verdicts.includes('without-pcc-id')) return 'hold-parent-without-pcc-id'
+  if (verdicts.includes('other-missing')) return 'create-parent'
+  if (project.verdict === 'other-existing') return 'move-under-project'
+  if (group.verdict === 'other-existing') return 'move-project-to-group'
+  if (verdicts.includes('renamed')) return 'rename-parent'
+  return 'in-place'
+}
+
+export function checkHierarchyPlacement(
+  hierarchy: CdpHierarchy,
+  synced: SyncedPccProject,
+): HierarchyPlacement {
+  const segment = hierarchy.byId.get(synced.segmentId)
+  const placement = {
+    pccProjectId: synced.pccProjectId,
+    segmentId: synced.segmentId,
+    segmentName: segment?.name ?? null,
+  }
+
+  if (segment?.type !== SegmentType.SUB_PROJECT) {
+    return { ...placement, action: 'hold-not-a-subproject' }
+  }
+
+  const { creationTarget } = synced
+  if (!creationTarget) return { ...placement, action: 'hold-incomplete-pcc-data' }
+
+  const currentProject = segment.parentId ? hierarchy.byId.get(segment.parentId) : undefined
+  const currentGroup = currentProject?.parentId
+    ? hierarchy.byId.get(currentProject.parentId)
+    : undefined
+  if (!currentProject || !currentGroup) return { ...placement, action: 'hold-no-parent-in-cdp' }
+
+  const project = checkLevel(hierarchy, SegmentType.PROJECT, currentProject, creationTarget.project)
+  const group = checkLevel(hierarchy, SegmentType.PROJECT_GROUP, currentGroup, creationTarget.group)
+  const action = actionOf(project, group)
+  if (action !== 'move-under-project') return { ...placement, action, project, group }
+
+  const targetProject = hierarchy.byId.get(project.targetSegmentId ?? '')
+  const targetGroupSegmentId =
+    group.verdict === 'other-existing' ? group.targetSegmentId : currentGroup.id
+  return {
+    ...placement,
+    action,
+    project,
+    group,
+    targetProjectIsInTargetGroup: targetProject?.parentId === targetGroupSegmentId,
+  }
+}
+
+export function checkHierarchyPlacements(
+  hierarchy: CdpHierarchy,
+  synced: SyncedPccProject[],
+): HierarchyPlacement[] {
+  return synced.map((project) => checkHierarchyPlacement(hierarchy, project))
+}
+
+export function countByAction(placements: HierarchyPlacement[]): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const { action } of placements) {
+    counts[action] = (counts[action] ?? 0) + 1
+  }
+  return counts
+}
