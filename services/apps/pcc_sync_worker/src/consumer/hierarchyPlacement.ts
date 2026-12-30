@@ -25,6 +25,29 @@ export async function loadHierarchySegments(qx: QueryExecutor): Promise<Hierarch
   )
 }
 
+export async function loadProjectsInUse(qx: QueryExecutor): Promise<Set<string>> {
+  const rows: { segmentId: string }[] = await qx.select(
+    `
+    SELECT s.id AS "segmentId"
+    FROM segments s
+    WHERE s."tenantId" = $(tenantId)
+      AND s.type = 'project'
+      AND (
+        EXISTS (
+          SELECT 1 FROM "insightsProjects" ip
+          WHERE ip."segmentId" = s.id AND ip."deletedAt" IS NULL
+        )
+        OR EXISTS (
+          SELECT 1 FROM integrations i
+          WHERE i."segmentId" = s.id AND i."deletedAt" IS NULL
+        )
+      )
+    `,
+    { tenantId: DEFAULT_TENANT_ID },
+  )
+  return new Set(rows.map(({ segmentId }) => segmentId))
+}
+
 export interface SyncedPccProject {
   pccProjectId: string
   segmentId: string

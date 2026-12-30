@@ -47,7 +47,9 @@ import {
   moveSubprojectToOtherGroup,
   projectCreationsOfThisRun,
   projectMovesOfThisRun,
+  projectRetirementsOfThisRun,
   renameParent,
+  retireEmptiedProject,
   renamesOfThisRun,
   subprojectMovesInGroupOfThisRun,
   subprojectMovesToOtherGroupOfThisRun,
@@ -57,6 +59,7 @@ import {
   checkHierarchyPlacements,
   countByAction,
   loadHierarchySegments,
+  loadProjectsInUse,
   readHierarchySyncMode,
 } from './hierarchyPlacement'
 import type { SyncedPccProject } from './hierarchyPlacement'
@@ -257,6 +260,7 @@ export class PccProjectConsumer {
     const projectsToCreate: ProjectToCreate[] = []
     const projectsWithNonLfCandidates: PccProjectWithNonLfCandidates[] = []
     const parentsByPccProjectId = new Map<string, PccParentMetadata>()
+    const ancestorPccProjectIds = new Set<string>()
     const syncedPccProjectIds: string[] = []
     const syncedProjects: SyncedPccProject[] = []
 
@@ -350,6 +354,7 @@ export class PccProjectConsumer {
 
           const { project } = parsed
           addParents(parentsByPccProjectId, project.parents)
+          for (const id of project.ancestorPccProjectIds) ancestorPccProjectIds.add(id)
           const result = await this.processRow(tx, project, cdpSubprojects, cdpSegments)
 
           switch (result.action) {
@@ -442,7 +447,11 @@ export class PccProjectConsumer {
         await this.releaseClaimBestEffort(job.id)
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.realignParentNameCopies(job)
-        await this.checkHierarchyPlacements(job, syncedProjects)
+        await this.checkHierarchyPlacements(
+          job,
+          syncedProjects,
+          schemaMismatchCount + missingProjectIdCount === 0 ? ancestorPccProjectIds : null,
+        )
         await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
         await this.syncInsightsLfFlag(job)
@@ -459,7 +468,11 @@ export class PccProjectConsumer {
         const createdPccProjectIds = await this.createMissingProjects(job, projectsToCreate)
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.realignParentNameCopies(job)
-        await this.checkHierarchyPlacements(job, syncedProjects)
+        await this.checkHierarchyPlacements(
+          job,
+          syncedProjects,
+          schemaMismatchCount + missingProjectIdCount === 0 ? ancestorPccProjectIds : null,
+        )
         await this.syncContributionVisibility(job)
         await this.syncInsightsLfFlag(job)
         await this.adoptNonLfProjects(job, projectsWithNonLfCandidates)
@@ -718,6 +731,7 @@ export class PccProjectConsumer {
   private async checkHierarchyPlacements(
     job: SnowflakeExportJob,
     syncedProjects: SyncedPccProject[],
+    parentsOfEveryPccRow: ReadonlySet<string> | null,
   ): Promise<void> {
     const mode = effectiveSyncStepMode(this.hierarchyMode, this.dryRun)
     if (mode === 'off') return
@@ -738,7 +752,15 @@ export class PccProjectConsumer {
         'PCC hierarchy check completed',
       )
 
-      const plan = planHierarchyChanges(hierarchy, placements, this.hierarchyMaxMovesPerRun)
+      const plan = planHierarchyChanges(
+        hierarchy,
+        placements,
+        this.hierarchyMaxMovesPerRun,
+        parentsOfEveryPccRow && {
+          parentsOfEveryPccRow,
+          projectsInUse: await loadProjectsInUse(qx),
+        },
+      )
       for (const change of plan.changes) {
         log.info({ jobId: job.id, mode, ...change }, 'PCC hierarchy change planned')
       }
@@ -808,6 +830,17 @@ export class PccProjectConsumer {
         log.error({ jobId: job.id, error, ...move }, 'PCC sub-project not moved')
       }
 
+      const retirements = await applyHierarchyMoves(
+        projectRetirementsOfThisRun(plan.changes),
+        (retirement) => retireEmptiedProject(qx, retirement),
+      )
+      for (const retirement of retirements.moved) {
+        log.info({ jobId: job.id, ...retirement }, 'PCC emptied project retired')
+      }
+      for (const { move: retirement, error } of retirements.failed) {
+        log.error({ jobId: job.id, error, ...retirement }, 'PCC emptied project not retired')
+      }
+
       log.info(
         {
           jobId: job.id,
@@ -819,6 +852,8 @@ export class PccProjectConsumer {
           failed: subprojectsFailed.length,
           projectsMoved: projects.moved.length,
           projectsFailed: projects.failed.length,
+          projectsRetired: retirements.moved.length,
+          projectRetirementsFailed: retirements.failed.length,
         },
         'PCC hierarchy changes applied',
       )
@@ -829,6 +864,7 @@ export class PccProjectConsumer {
           creations,
           projectMoves: projects,
           subprojectMoves: { moved: subprojectsMoved, failed: subprojectsFailed },
+          retirements,
         },
         plan,
       )

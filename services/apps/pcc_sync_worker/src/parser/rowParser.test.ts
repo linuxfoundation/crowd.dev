@@ -170,6 +170,7 @@ describe('parsePccRow', () => {
         creationTarget: null,
         placementTarget: null,
         parents: [],
+        ancestorPccProjectIds: [],
       },
     })
   })
@@ -628,6 +629,29 @@ describe('parsePccRow parents', () => {
 
   it('returns no parents for an export that does not carry their metadata', () => {
     expect(parentsOf(kubectlUnderCncf({}))).toEqual([])
+  })
+
+  it('gives the PCC id of every level above the leaf, also without its metadata', () => {
+    const rows = kubectlUnderCncf({})
+    const result = parsePccRow([...rows, ...rows])
+    if (!result.ok) throw new Error('expected a parsed project')
+
+    expect(result.project.parents).toEqual([])
+    expect(result.project.ancestorPccProjectIds).toEqual(['pcc-cncf'])
+  })
+
+  it('gives the PCC id of a level above the leaf whose hierarchy level cannot be read', () => {
+    const [leafRow, cncfRow] = kubectlUnderCncf({})
+    const unreadable = {
+      ...cncfRow,
+      MAPPED_PROJECT_ID: 'pcc-sig-cli',
+      MAPPED_PROJECT_NAME: 'SIG CLI',
+      HIERARCHY_LEVEL: null,
+    }
+    const result = parsePccRow([leafRow, unreadable, cncfRow])
+    if (!result.ok) throw new Error('expected a parsed project')
+
+    expect(result.project.ancestorPccProjectIds).toEqual(['pcc-sig-cli', 'pcc-cncf'])
   })
 
   it('returns no parents for a project with no level above it', () => {
