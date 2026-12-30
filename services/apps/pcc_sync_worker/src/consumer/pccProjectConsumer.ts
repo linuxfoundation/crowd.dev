@@ -28,7 +28,6 @@ import {
   creationSummaryCounts,
   emptyCreationSummary,
   loadCdpSegmentIndex,
-  loadCdpSegments,
   planCreation,
 } from './creationPlan'
 import type { CdpSegmentIndex, CreationPlan } from './creationPlan'
@@ -57,6 +56,7 @@ import {
   buildCdpHierarchy,
   checkHierarchyPlacements,
   countByAction,
+  loadHierarchySegments,
   readHierarchySyncMode,
 } from './hierarchyPlacement'
 import type { SyncedPccProject } from './hierarchyPlacement'
@@ -723,7 +723,7 @@ export class PccProjectConsumer {
 
     try {
       const qx = pgpQx(this.db)
-      const hierarchy = buildCdpHierarchy(await loadCdpSegments(qx))
+      const hierarchy = buildCdpHierarchy(await loadHierarchySegments(qx))
       const placements = checkHierarchyPlacements(hierarchy, syncedProjects)
 
       for (const placement of placements) {

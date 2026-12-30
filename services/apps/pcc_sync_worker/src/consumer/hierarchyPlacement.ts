@@ -1,4 +1,7 @@
+import { DEFAULT_TENANT_ID } from '@crowd/common'
+import type { QueryExecutor } from '@crowd/database'
 import { SegmentType } from '@crowd/types'
+import type { SegmentDbRow } from '@crowd/types'
 
 import type { PccParentRef, PccPlacementTarget } from '../parser'
 import type { CdpSegment } from './creationPlan'
@@ -7,6 +10,19 @@ import type { SyncStepMode } from './syncStepMode'
 
 export function readHierarchySyncMode(env: NodeJS.ProcessEnv = process.env): SyncStepMode {
   return readSyncStepMode(env.PCC_HIERARCHY_SYNC)
+}
+
+export type HierarchySegment = CdpSegment & Pick<SegmentDbRow, 'isLF'>
+
+export async function loadHierarchySegments(qx: QueryExecutor): Promise<HierarchySegment[]> {
+  return qx.select(
+    `
+    SELECT id, type, slug, name, "sourceId", "parentId", "isLF"
+    FROM segments
+    WHERE "tenantId" = $(tenantId)
+    `,
+    { tenantId: DEFAULT_TENANT_ID },
+  )
 }
 
 export interface SyncedPccProject {
@@ -53,10 +69,10 @@ export interface HierarchyPlacement {
 }
 
 export interface CdpHierarchy {
-  byId: Map<string, CdpSegment>
-  byTypeAndPccProjectId: Map<string, CdpSegment[]>
-  withoutPccIdByTypeAndName: Map<string, CdpSegment[]>
-  childrenByParentId: Map<string, CdpSegment[]>
+  byId: Map<string, HierarchySegment>
+  byTypeAndPccProjectId: Map<string, HierarchySegment[]>
+  withoutPccIdByTypeAndName: Map<string, HierarchySegment[]>
+  childrenByParentId: Map<string, HierarchySegment[]>
 }
 
 function typeAndPccProjectId(type: string, pccProjectId: string): string {
@@ -67,13 +83,17 @@ function typeAndName(type: string, name: string): string {
   return `${type}:${name.trim().toLowerCase()}`
 }
 
-function addTo(index: Map<string, CdpSegment[]>, key: string, segment: CdpSegment): void {
+function addTo(
+  index: Map<string, HierarchySegment[]>,
+  key: string,
+  segment: HierarchySegment,
+): void {
   const segments = index.get(key)
   if (segments) segments.push(segment)
   else index.set(key, [segment])
 }
 
-export function buildCdpHierarchy(segments: CdpSegment[]): CdpHierarchy {
+export function buildCdpHierarchy(segments: HierarchySegment[]): CdpHierarchy {
   const hierarchy: CdpHierarchy = {
     byId: new Map(),
     byTypeAndPccProjectId: new Map(),
@@ -99,7 +119,7 @@ export function buildCdpHierarchy(segments: CdpSegment[]): CdpHierarchy {
 function checkLevel(
   hierarchy: CdpHierarchy,
   type: SegmentType,
-  current: CdpSegment,
+  current: HierarchySegment,
   target: PccParentRef,
 ): LevelCheck {
   const check = {

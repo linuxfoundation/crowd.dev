@@ -3,9 +3,8 @@ import { describe, expect, test } from 'vitest'
 import { SegmentType } from '@crowd/types'
 
 import type { PccHierarchyNode, PccPlacementTarget } from '../parser'
-import type { CdpSegment } from './creationPlan'
 import { buildCdpHierarchy, checkHierarchyPlacements } from './hierarchyPlacement'
-import type { SyncedPccProject } from './hierarchyPlacement'
+import type { HierarchySegment, SyncedPccProject } from './hierarchyPlacement'
 import type { PlannedHierarchyChange } from './hierarchyPlan'
 import {
   countByKindAndStep,
@@ -20,9 +19,9 @@ function node(slug: string, name = slug): PccHierarchyNode {
 function segment(
   type: SegmentType,
   linkedTo: PccHierarchyNode,
-  parent: CdpSegment | null = null,
-  overrides: Partial<CdpSegment> = {},
-): CdpSegment {
+  parent: HierarchySegment | null = null,
+  overrides: Partial<HierarchySegment> = {},
+): HierarchySegment {
   return {
     id: `${type}-${linkedTo.slug}`,
     type,
@@ -30,11 +29,12 @@ function segment(
     name: linkedTo.name,
     sourceId: linkedTo.pccProjectId,
     parentId: parent?.id ?? null,
+    isLF: true,
     ...overrides,
   }
 }
 
-function ownProject(leaf: PccHierarchyNode, group: CdpSegment) {
+function ownProject(leaf: PccHierarchyNode, group: HierarchySegment) {
   const project = segment(SegmentType.PROJECT, leaf, group)
   return { project, subproject: segment(SegmentType.SUB_PROJECT, leaf, project) }
 }
@@ -55,7 +55,7 @@ function synced(
   }
 }
 
-function plan(segments: CdpSegment[], projects: SyncedPccProject[], maxMovesPerRun = 10) {
+function plan(segments: HierarchySegment[], projects: SyncedPccProject[], maxMovesPerRun = 10) {
   const hierarchy = buildCdpHierarchy(segments)
   return planHierarchyChanges(
     hierarchy,
@@ -611,6 +611,68 @@ describe('planHierarchyChanges', () => {
     )
 
     expect(result).toEqual({ changes: [], notPlanned: { 'create-parent': 1 } })
+  })
+
+  test('holds a project move between an LF group and a non-LF group', () => {
+    const communityGroup = segment(SegmentType.PROJECT_GROUP, node('community'), null, {
+      isLF: false,
+    })
+    const project = segment(SegmentType.PROJECT, VALKEY, communityGroup, { isLF: false })
+    const subproject = segment(SegmentType.SUB_PROJECT, VALKEY, project, { isLF: false })
+
+    const result = plan(
+      [tlfGroup, communityGroup, project, subproject],
+      [synced(VALKEY, TLF, VALKEY)],
+    )
+
+    expect(result.changes).toMatchObject([{ kind: 'move-project', step: 'hold-lf-flag-differs' }])
+  })
+
+  test('holds a sub-project move to a project of a group with another LF flag', () => {
+    const communityGroup = segment(SegmentType.PROJECT_GROUP, node('community'), null, {
+      isLF: false,
+    })
+    const umbrella = segment(SegmentType.PROJECT, node('umbrella'), communityGroup, { isLF: false })
+    const subproject = segment(SegmentType.SUB_PROJECT, SLSA, umbrella, { isLF: false })
+
+    const result = plan(
+      [openssfGroup, communityGroup, umbrella, supplyChainProject, subproject],
+      [synced(SLSA, OPENSSF, SUPPLY_CHAIN)],
+    )
+
+    expect(result.changes).toMatchObject([
+      { kind: 'move-subproject', changesGroup: true, step: 'hold-lf-flag-differs' },
+    ])
+  })
+
+  test('holds the creation of a project under a non-LF group', () => {
+    const communityGroup = segment(SegmentType.PROJECT_GROUP, node('community'), null, {
+      isLF: false,
+    })
+    const umbrella = segment(SegmentType.PROJECT, node('umbrella'), communityGroup, { isLF: false })
+    const subproject = segment(SegmentType.SUB_PROJECT, SLSA, umbrella, { isLF: false })
+
+    const result = plan(
+      [communityGroup, umbrella, subproject],
+      [synced(SLSA, node('community'), SLSA)],
+    )
+
+    expect(result.changes).toMatchObject([{ kind: 'create-project', step: 'hold-lf-flag-differs' }])
+  })
+
+  test('holds the creation of a project that only non-LF sub-projects ask for', () => {
+    const communityGroup = segment(SegmentType.PROJECT_GROUP, node('community'), null, {
+      isLF: false,
+    })
+    const umbrella = segment(SegmentType.PROJECT, node('umbrella'), communityGroup, { isLF: false })
+    const subproject = segment(SegmentType.SUB_PROJECT, SLSA, umbrella, { isLF: false })
+
+    const result = plan(
+      [openssfGroup, communityGroup, umbrella, subproject],
+      [synced(SLSA, OPENSSF, SLSA)],
+    )
+
+    expect(result.changes).toMatchObject([{ kind: 'create-project', step: 'hold-lf-flag-differs' }])
   })
 
   test('counts the projects it does not plan', () => {

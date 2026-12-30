@@ -1,8 +1,12 @@
 import { SegmentType } from '@crowd/types'
 
-import type { CdpSegment } from './creationPlan'
 import { slugKey } from './existingProjects'
-import type { CdpHierarchy, HierarchyPlacement, LevelCheck } from './hierarchyPlacement'
+import type {
+  CdpHierarchy,
+  HierarchyPlacement,
+  HierarchySegment,
+  LevelCheck,
+} from './hierarchyPlacement'
 
 export const DEFAULT_MAX_MOVES_PER_RUN = 10
 
@@ -56,6 +60,7 @@ export type HierarchyStep =
   | 'wait-for-project-move'
   | 'hold-slug-taken'
   | 'hold-name-taken'
+  | 'hold-lf-flag-differs'
   | 'hold-groups-disagree'
   | 'hold-project-move-held'
 
@@ -73,7 +78,7 @@ export interface HierarchyPlan {
   notPlanned: Record<string, number>
 }
 
-function refOf(segment: CdpSegment): SegmentRef {
+function refOf(segment: HierarchySegment): SegmentRef {
   return { segmentId: segment.id, name: segment.name }
 }
 
@@ -86,7 +91,11 @@ function resolvedSegmentId(check: LevelCheck): string | undefined {
   return check.verdict === 'other-existing' ? check.targetSegmentId : undefined
 }
 
-function slugIsTaken(hierarchy: CdpHierarchy, moved: CdpSegment, newParentId: string): boolean {
+function slugIsTaken(
+  hierarchy: CdpHierarchy,
+  moved: HierarchySegment,
+  newParentId: string,
+): boolean {
   const siblings = hierarchy.childrenByParentId.get(newParentId) ?? []
   return siblings.some((sibling) => sibling.id !== moved.id && sibling.slug === moved.slug)
 }
@@ -170,6 +179,7 @@ function planProjectMoves(
     const fromGroup = project.parentId ? hierarchy.byId.get(project.parentId) : undefined
     let step: HierarchyStep = 'this-run'
     if (groupIds.size > 1) step = 'hold-groups-disagree'
+    else if (project.isLF !== toGroup.isLF) step = 'hold-lf-flag-differs'
     else if (slugIsTaken(hierarchy, project, toGroup.id)) step = 'hold-slug-taken'
 
     moves.push({
@@ -205,6 +215,7 @@ function planSubprojectMoves(
     const projectMoveStep = projectMoveSteps.get(toProject.id)
     let step: HierarchyStep = 'this-run'
     if (projectMoveStep?.startsWith('hold-')) step = 'hold-project-move-held'
+    else if (subproject.isLF !== toGroup.isLF) step = 'hold-lf-flag-differs'
     else if (projectMoveStep) step = 'wait-for-project-move'
     else if (slugIsTaken(hierarchy, subproject, toProject.id)) step = 'hold-slug-taken'
 
@@ -240,11 +251,15 @@ function planProjectCreations(
     projectSlugsTaken.add(slugKey(segment.slug))
     projectNamesTaken.add(nameKey(segment.name))
   }
-  for (const { action, project, group, pccProjectId } of placements) {
+  const requestedByLfSubproject = new Set<string>()
+  for (const { action, project, group, pccProjectId, segmentId } of placements) {
     if (action !== 'create-parent' || project?.verdict !== 'other-missing' || !group) continue
     const toGroup = hierarchy.byId.get(resolvedSegmentId(group) ?? '')
     const { slug } = project.target
     if (!toGroup || !slug) continue
+
+    if (hierarchy.byId.get(segmentId)?.isLF)
+      requestedByLfSubproject.add(project.target.pccProjectId)
 
     const planned = creations.get(project.target.pccProjectId)
     if (planned) {
@@ -268,6 +283,15 @@ function planProjectCreations(
       step,
       pccProjectIds: [pccProjectId],
     })
+  }
+  for (const creation of creations.values()) {
+    const groupIsLf = hierarchy.byId.get(creation.group.segmentId)?.isLF === true
+    if (
+      creation.step === 'this-run' &&
+      !(groupIsLf && requestedByLfSubproject.has(creation.pccProjectId))
+    ) {
+      creation.step = 'hold-lf-flag-differs'
+    }
   }
   return [...creations.values()].sort((a, b) => a.pccProjectId.localeCompare(b.pccProjectId))
 }
