@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest'
 import { SegmentType } from '@crowd/types'
 
 import type { PccHierarchyNode, PccPlacementTarget } from '../parser'
-import type { CdpSegment } from './creationPlan'
 import {
   buildCdpHierarchy,
   checkHierarchyPlacement,
@@ -11,7 +10,7 @@ import {
   countByAction,
   readHierarchySyncMode,
 } from './hierarchyPlacement'
-import type { SyncedPccProject } from './hierarchyPlacement'
+import type { HierarchySegment, SyncedPccProject } from './hierarchyPlacement'
 
 function node(slug: string, name = slug): PccHierarchyNode {
   return { pccProjectId: `pcc-${slug}`, name, slug }
@@ -20,8 +19,8 @@ function node(slug: string, name = slug): PccHierarchyNode {
 function segment(
   type: SegmentType,
   linkedTo: PccHierarchyNode,
-  overrides: Partial<CdpSegment> = {},
-): CdpSegment {
+  overrides: Partial<HierarchySegment> = {},
+): HierarchySegment {
   return {
     id: `${type}-${linkedTo.slug}`,
     type,
@@ -29,6 +28,7 @@ function segment(
     name: linkedTo.name,
     sourceId: linkedTo.pccProjectId,
     parentId: null,
+    isLF: true,
     ...overrides,
   }
 }
