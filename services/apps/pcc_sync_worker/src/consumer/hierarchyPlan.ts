@@ -55,6 +55,7 @@ export type HierarchyStep =
   | 'later-run'
   | 'wait-for-project-move'
   | 'hold-slug-taken'
+  | 'hold-name-taken'
   | 'hold-groups-disagree'
   | 'hold-project-move-held'
 
@@ -223,14 +224,21 @@ function planSubprojectMoves(
   return moves
 }
 
+function nameKey(name: string | null): string {
+  return (name ?? '').trim().toLowerCase()
+}
+
 function planProjectCreations(
   hierarchy: CdpHierarchy,
   placements: HierarchyPlacement[],
 ): PlannedCreation[] {
   const creations = new Map<string, PlannedCreation>()
   const projectSlugsTaken = new Set<string>()
+  const projectNamesTaken = new Set<string>()
   for (const segment of hierarchy.byId.values()) {
-    if (segment.type === SegmentType.PROJECT) projectSlugsTaken.add(slugKey(segment.slug))
+    if (segment.type !== SegmentType.PROJECT) continue
+    projectSlugsTaken.add(slugKey(segment.slug))
+    projectNamesTaken.add(nameKey(segment.name))
   }
   for (const { action, project, group, pccProjectId } of placements) {
     if (action !== 'create-parent' || project?.verdict !== 'other-missing' || !group) continue
@@ -245,14 +253,19 @@ function planProjectCreations(
       continue
     }
     const slugTaken = projectSlugsTaken.has(slugKey(slug))
+    const nameTaken = projectNamesTaken.has(nameKey(project.target.name))
     projectSlugsTaken.add(slugKey(slug))
+    projectNamesTaken.add(nameKey(project.target.name))
+    let step: HierarchyStep = 'this-run'
+    if (slugTaken) step = 'hold-slug-taken'
+    else if (nameTaken) step = 'hold-name-taken'
     creations.set(project.target.pccProjectId, {
       kind: 'create-project',
       pccProjectId: project.target.pccProjectId,
       projectName: project.target.name,
       projectSlug: slug,
       group: refOf(toGroup),
-      step: slugTaken ? 'hold-slug-taken' : 'this-run',
+      step,
       pccProjectIds: [pccProjectId],
     })
   }

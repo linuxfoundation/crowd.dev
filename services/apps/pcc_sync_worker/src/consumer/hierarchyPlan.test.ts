@@ -563,6 +563,35 @@ describe('planHierarchyChanges', () => {
     expect(result.changes).toMatchObject([{ kind: 'create-project', step: 'hold-slug-taken' }])
   })
 
+  test('holds the creation when another project already has that name', () => {
+    const sameName = segment(SegmentType.PROJECT, node('slsa-old', 'slsa '), tlfGroup)
+
+    const result = plan(
+      [tlfGroup, openssfGroup, supplyChainProject, slsaUnderSupplyChain, sameName],
+      [{ ...synced(SLSA, OPENSSF, SLSA), segmentId: slsaUnderSupplyChain.id }],
+    )
+
+    expect(result.changes).toMatchObject([{ kind: 'create-project', step: 'hold-name-taken' }])
+  })
+
+  test('holds the second of two creations with the same name', () => {
+    const twin = node('slsa-twin', 'SLSA')
+    const twinSubproject = segment(SegmentType.SUB_PROJECT, twin, supplyChainProject)
+
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsaUnderSupplyChain, twinSubproject],
+      [
+        { ...synced(SLSA, OPENSSF, SLSA), segmentId: slsaUnderSupplyChain.id },
+        synced(twin, OPENSSF, twin),
+      ],
+    )
+
+    expect(result.changes).toMatchObject([
+      { kind: 'create-project', pccProjectId: 'pcc-slsa', step: 'this-run' },
+      { kind: 'create-project', pccProjectId: 'pcc-slsa-twin', step: 'hold-name-taken' },
+    ])
+  })
+
   test('does not plan a creation when PCC gives no slug for the project', () => {
     const withoutSlug = synced(SLSA, OPENSSF, SLSA)
     if (withoutSlug.placementTarget) withoutSlug.placementTarget.project.slug = null

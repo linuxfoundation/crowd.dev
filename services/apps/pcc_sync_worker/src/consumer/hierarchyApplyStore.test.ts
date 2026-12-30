@@ -670,6 +670,17 @@ describe('createMissingProject', () => {
     ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
   })
 
+  test('refuses a group that is not LF', async ({ qx }) => {
+    const { projectGroups } = await createSegments(qx, [
+      { name: 'Community', slug: 'nonlf_community', isLF: false },
+    ])
+
+    await expect(createMissingProject(qx, creationOf(projectGroups[0].row))).rejects.toBeInstanceOf(
+      HierarchyChangeNoLongerApplies,
+    )
+    expect(await projectsOfPccProject(qx, 'pcc-scorecard')).toEqual([])
+  })
+
   test('refuses a destination that is not a group', async ({ qx }) => {
     const { slsaProject } = await createOpenssf(qx)
 

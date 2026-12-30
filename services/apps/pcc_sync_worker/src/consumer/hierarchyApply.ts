@@ -71,14 +71,14 @@ export async function createMissingProject(
   creation: ProjectCreation,
 ): Promise<void> {
   await qx.tx(async (tx) => {
-    const group: { id: string; name: string; slug: string; isLF: boolean } | null =
-      await tx.selectOneOrNone(
-        `
-        SELECT g.id, g.name, g.slug, g."isLF"
+    const group: { id: string; name: string; slug: string } | null = await tx.selectOneOrNone(
+      `
+        SELECT g.id, g.name, g.slug
         FROM segments g
         WHERE g.id = $(groupId)
           AND g."tenantId" = $(tenantId)
           AND g.type = 'projectGroup'
+          AND g."isLF"
           AND NOT EXISTS (
             SELECT 1
             FROM segments p
@@ -92,14 +92,14 @@ export async function createMissingProject(
               )
           )
         `,
-        {
-          groupId: creation.group.segmentId,
-          pccProjectId: creation.pccProjectId,
-          name: creation.projectName,
-          slug: creation.projectSlug,
-          tenantId: DEFAULT_TENANT_ID,
-        },
-      )
+      {
+        groupId: creation.group.segmentId,
+        pccProjectId: creation.pccProjectId,
+        name: creation.projectName,
+        slug: creation.projectSlug,
+        tenantId: DEFAULT_TENANT_ID,
+      },
+    )
     if (!group) throw new HierarchyChangeNoLongerApplies(creation)
 
     const [project] = await insertSegments(
@@ -112,18 +112,16 @@ export async function createMissingProject(
           parentId: group.id,
           parentName: group.name,
           parentSlug: group.slug,
-          isLF: group.isLF,
+          isLF: true,
         },
       ],
       true,
       true,
     )
-    if (group.isLF) {
-      await recordOrganizationProjectMatchesForSegment(tx, {
-        id: project.id,
-        name: creation.projectName,
-      })
-    }
+    await recordOrganizationProjectMatchesForSegment(tx, {
+      id: project.id,
+      name: creation.projectName,
+    })
   })
 }
 
