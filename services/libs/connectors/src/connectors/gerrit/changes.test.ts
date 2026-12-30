@@ -5,7 +5,7 @@ import type { Logger } from '@crowd/logging'
 
 import type { ConnectorHttp } from '../../http/client'
 import { ProviderContractError, ProviderUnavailableError } from '../../http/errors'
-import { GERRIT_CHANGE_OPTIONS, listChangesUpdatedAfter } from './changes'
+import { GERRIT_CHANGE_OPTIONS, listChangesInWindow } from './changes'
 import type { GerritDeps } from './deps'
 import type { GerritMemberResolver } from './members'
 import type { GerritChangeInfo } from './types'
@@ -37,7 +37,7 @@ function change(number: number, extra: Partial<GerritChangeInfo> = {}): GerritCh
   }
 }
 
-function fakeHttp(pages: (GerritChangeInfo[] | Error)[]): ConnectorHttp & {
+function fakeHttp(pages: (unknown[] | Record<string, unknown> | Error)[]): ConnectorHttp & {
   configs: AxiosRequestConfig[]
 } {
   const configs: AxiosRequestConfig[] = []
@@ -74,14 +74,16 @@ async function collect(gen: AsyncGenerator<GerritChangeInfo[]>): Promise<GerritC
   return pages
 }
 
-describe('listChangesUpdatedAfter', () => {
+describe('listChangesInWindow', () => {
   it('pages through the changes of the project updated after the date', async () => {
     const firstPage = Array.from({ length: 100 }, (_, i) =>
       change(i + 1, i === 99 ? { _more_changes: true } : {}),
     )
     const http = fakeHttp([firstPage, [change(101)]])
 
-    const pages = await collect(listChangesUpdatedAfter(deps(http), UPDATED_AFTER, log))
+    const pages = await collect(
+      listChangesInWindow(deps(http), { updatedAfter: UPDATED_AFTER }, log),
+    )
 
     expect(pages.map((page) => page.length)).toEqual([100, 1])
     expect(http.configs.map((config) => config.url)).toEqual([
@@ -98,11 +100,38 @@ describe('listChangesUpdatedAfter', () => {
     )
   })
 
+  it.each([
+    ['inside a second', '2026-12-02T08:00:00.250Z'],
+    ['on a whole second', '2026-12-02T08:00:00.000Z'],
+  ])('bounds the window past the second of an upper date %s', async (_label, updatedBefore) => {
+    const http = fakeHttp([[change(1)]])
+
+    await collect(
+      listChangesInWindow(
+        deps(http),
+        { updatedAfter: UPDATED_AFTER, updatedBefore: new Date(updatedBefore) },
+        log,
+      ),
+    )
+
+    expect(http.configs[0].params.q).toBe(
+      'project:releng/builder after:"2026-12-01 10:00:00 +0000" before:"2026-12-02 08:00:01 +0000"',
+    )
+  })
+
+  it('refuses an answer that is not a list', async () => {
+    const http = fakeHttp([{ message: 'not a list' }])
+
+    await expect(
+      collect(listChangesInWindow(deps(http), { updatedAfter: UPDATED_AFTER }, log)),
+    ).rejects.toBeInstanceOf(ProviderContractError)
+  })
+
   it('refuses a change of another project', async () => {
     const http = fakeHttp([[change(1), change(2, { project: 'other' })]])
 
     await expect(
-      collect(listChangesUpdatedAfter(deps(http), UPDATED_AFTER, log)),
+      collect(listChangesInWindow(deps(http), { updatedAfter: UPDATED_AFTER }, log)),
     ).rejects.toBeInstanceOf(ProviderContractError)
   })
 
@@ -110,7 +139,7 @@ describe('listChangesUpdatedAfter', () => {
     const http = fakeHttp([new ProviderUnavailableError()])
 
     await expect(
-      collect(listChangesUpdatedAfter(deps(http), UPDATED_AFTER, log)),
+      collect(listChangesInWindow(deps(http), { updatedAfter: UPDATED_AFTER }, log)),
     ).rejects.toBeInstanceOf(ProviderUnavailableError)
   })
 })

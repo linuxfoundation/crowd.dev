@@ -1,6 +1,7 @@
 import { ConnectorCodeError } from '../../../http/errors'
 import type { SyncContext, SyncOutcome } from '../../../types'
-import { listChangesUpdatedAfter } from '../changes'
+import { listChangesInWindow } from '../changes'
+import { parseGerritTimestamp } from '../channel'
 import type { GerritDeps } from '../deps'
 import type { GerritActivity } from '../mapper'
 import type { GerritChangeInfo } from '../types'
@@ -12,13 +13,21 @@ export type GerritChangeMapper = (
   deps: GerritDeps,
 ) => Promise<GerritActivity[]>
 
+export type GerritChangeWatermark = {
+  updatedAfter: string
+  startedAt?: string
+  updatedBefore?: string
+}
+
 export async function runChangeWindowSync(
   ctx: SyncContext<GerritDeps>,
   mapChange: GerritChangeMapper,
 ): Promise<SyncOutcome> {
-  const updatedAfter = readUpdatedAfter(ctx.watermark)
-  const startedAt = new Date()
-  for await (const page of listChangesUpdatedAfter(ctx.deps, updatedAfter, ctx.log)) {
+  const { updatedAfter, startedAt, updatedBefore } = readWatermark(ctx.watermark)
+  const walkStartedAt = startedAt ?? new Date()
+  let oldestRead = updatedBefore
+  const pages = listChangesInWindow(ctx.deps, { updatedAfter, updatedBefore }, ctx.log)
+  for await (const page of pages) {
     if (!ctx.hasRunBudget()) {
       return { complete: false }
     }
@@ -27,18 +36,57 @@ export async function runChangeWindowSync(
       records.push(...(await mapChange(change, ctx.deps)))
     }
     await ctx.emit(records)
+    oldestRead = oldestUpdated(page, oldestRead)
+    await ctx.commitWatermark({
+      updatedAfter: updatedAfter.toISOString(),
+      startedAt: walkStartedAt.toISOString(),
+      updatedBefore: oldestRead.toISOString(),
+    } satisfies GerritChangeWatermark)
   }
   await ctx.commitWatermark({
-    updatedAfter: new Date(startedAt.getTime() - GERRIT_WATERMARK_OVERLAP_MS).toISOString(),
-  })
+    updatedAfter: new Date(walkStartedAt.getTime() - GERRIT_WATERMARK_OVERLAP_MS).toISOString(),
+  } satisfies GerritChangeWatermark)
   return { complete: true }
 }
 
-function readUpdatedAfter(watermark: Record<string, unknown> | null): Date {
-  const raw = watermark?.updatedAfter
-  const updatedAfter = typeof raw === 'string' ? new Date(raw) : null
-  if (!updatedAfter || Number.isNaN(updatedAfter.getTime())) {
-    throw new ConnectorCodeError(`gerrit unit has no valid updatedAfter watermark: ${raw}`)
+function oldestUpdated(page: GerritChangeInfo[], oldestSoFar: Date | undefined): Date {
+  let oldest = oldestSoFar
+  for (const change of page) {
+    const updated = new Date(parseGerritTimestamp(change.updated))
+    if (!oldest || updated.getTime() < oldest.getTime()) {
+      oldest = updated
+    }
   }
-  return updatedAfter
+  if (!oldest) {
+    throw new ConnectorCodeError('gerrit change page is empty')
+  }
+  return oldest
+}
+
+function readWatermark(watermark: Record<string, unknown> | null): {
+  updatedAfter: Date
+  startedAt?: Date
+  updatedBefore?: Date
+} {
+  const updatedAfter = readDate(watermark, 'updatedAfter')
+  if (!updatedAfter) {
+    throw new ConnectorCodeError(`gerrit unit has no updatedAfter watermark`)
+  }
+  return {
+    updatedAfter,
+    startedAt: readDate(watermark, 'startedAt'),
+    updatedBefore: readDate(watermark, 'updatedBefore'),
+  }
+}
+
+function readDate(watermark: Record<string, unknown> | null, key: string): Date | undefined {
+  const raw = watermark?.[key]
+  if (raw === undefined || raw === null) {
+    return undefined
+  }
+  const date = typeof raw === 'string' ? new Date(raw) : null
+  if (!date || Number.isNaN(date.getTime())) {
+    throw new ConnectorCodeError(`gerrit unit watermark has an invalid ${key}: ${String(raw)}`)
+  }
+  return date
 }

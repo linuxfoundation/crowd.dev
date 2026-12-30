@@ -14,13 +14,19 @@ export const GERRIT_CHANGE_OPTIONS = [
 ] as const
 
 const PAGE_SIZE = 100
+const SECOND_MS = 1000
 
-export async function* listChangesUpdatedAfter(
+export interface GerritChangeWindow {
+  updatedAfter: Date
+  updatedBefore?: Date
+}
+
+export async function* listChangesInWindow(
   deps: GerritDeps,
-  updatedAfter: Date,
+  window: GerritChangeWindow,
   log: Logger,
 ): AsyncGenerator<GerritChangeInfo[]> {
-  const q = `project:${deps.project} after:"${formatGerritQueryDate(updatedAfter)}"`
+  const q = changeQuery(deps.project, window)
   let start = 0
   for (;;) {
     const page = await gerritGet<GerritChangeInfo[]>(
@@ -39,6 +45,19 @@ export async function* listChangesUpdatedAfter(
     }
     start += page.length
   }
+}
+
+function changeQuery(project: string, { updatedAfter, updatedBefore }: GerritChangeWindow): string {
+  const after = `project:${project} after:"${formatGerritQueryDate(updatedAfter)}"`
+  return updatedBefore
+    ? `${after} before:"${formatGerritQueryDate(nextWholeSecond(updatedBefore))}"`
+    : after
+}
+
+// Gerrit compares before: at second precision, so the bound sits past the whole second of the
+// oldest change already read: changes of that same second are read again, never skipped.
+function nextWholeSecond(date: Date): Date {
+  return new Date(Math.floor(date.getTime() / SECOND_MS) * SECOND_MS + SECOND_MS)
 }
 
 function assertChangesOfProject(

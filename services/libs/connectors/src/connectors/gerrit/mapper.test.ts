@@ -39,6 +39,7 @@ const ANSWERS: Readonly<Record<string, unknown>> = {
   '/accounts/43/groups': [],
   '/accounts/44': { _account_id: 44, username: 'nameless' },
   '/accounts/44/groups': [],
+  '/changes/1234/revisions/eee555/related': {},
   '/changes/1234/revisions/bbb222/related': {
     changes: [
       {
@@ -222,6 +223,12 @@ describe('toChangesetActivities', () => {
 
     expect(created.attributes.dependsOn).toEqual([])
     expect(deps.paths.filter((path) => path.startsWith('/changes/'))).toEqual([])
+  })
+
+  it('refuses a related changes answer without a list', async () => {
+    await expect(
+      toChangesetActivities(change({ current_revision: 'eee555' }), fakeDeps()),
+    ).rejects.toBeInstanceOf(ProviderContractError)
   })
 
   it.each([

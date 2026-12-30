@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Logger } from '@crowd/logging'
@@ -5,19 +6,11 @@ import type { Logger } from '@crowd/logging'
 import type { ConnectorHttp } from '../../../http/client'
 import { ConnectorCodeError, ProviderUnavailableError } from '../../../http/errors'
 import type { SyncContext } from '../../../types'
-import { listChangesUpdatedAfter } from '../changes'
 import type { GerritDeps } from '../deps'
 import type { GerritActivity } from '../mapper'
 import type { GerritMemberResolver } from '../members'
 import type { GerritChangeInfo } from '../types'
 import { runChangeWindowSync } from './changeWindow'
-
-vi.mock('../changes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../changes')>()),
-  listChangesUpdatedAfter: vi.fn(),
-}))
-
-const mockedList = vi.mocked(listChangesUpdatedAfter)
 
 const log = {
   debug: vi.fn(),
@@ -26,31 +19,50 @@ const log = {
   error: vi.fn(),
 } as unknown as Logger
 
+const PROJECT = 'releng/builder'
 const RUN_START = '2026-12-05T12:00:00.000Z'
 const RUN_START_MINUS_OVERLAP = '2026-12-05T11:50:00.000Z'
+const EARLIER_RUN_START = '2026-12-04T12:00:00.000Z'
+const EARLIER_RUN_START_MINUS_OVERLAP = '2026-12-04T11:50:00.000Z'
 const UPDATED_AFTER = '2026-12-03T12:00:00.000Z'
 
-const deps: GerritDeps = {
-  host: 'gerrit.example.org/r',
-  project: 'releng/builder',
-  http: {} as ConnectorHttp,
-  members: {} as GerritMemberResolver,
-  log,
+function change(number: number, updated: string, more = false): GerritChangeInfo {
+  return {
+    project: PROJECT,
+    _number: number,
+    updated,
+    ...(more && { _more_changes: true }),
+  } as GerritChangeInfo
 }
 
-function change(number: number): GerritChangeInfo {
-  return { _number: number } as GerritChangeInfo
-}
+const PAGE_1 = [
+  change(3, '2026-12-04 10:00:00.000000000'),
+  change(2, '2026-12-04 09:30:15.400000000', true),
+]
+const PAGE_2 = [change(1, '2026-12-04 08:00:00.000000000')]
 
-function pages(...items: (GerritChangeInfo[] | Error)[]): AsyncGenerator<GerritChangeInfo[]> {
-  return (async function* () {
-    for (const item of items) {
-      if (item instanceof Error) {
-        throw item
+function fakeDeps(answers: (GerritChangeInfo[] | Error)[]): GerritDeps & { queries: string[] } {
+  const queries: string[] = []
+  const http = {
+    request: vi.fn(async (config: AxiosRequestConfig) => {
+      const answer = answers[queries.length]
+      queries.push(config.params.q)
+      if (answer instanceof Error) {
+        throw answer
       }
-      yield item
-    }
-  })()
+      return `)]}'\n${JSON.stringify(answer)}`
+    }),
+    requestCount: () => queries.length,
+    tokenGroupRefusal: () => null,
+  } as unknown as ConnectorHttp
+  return {
+    queries,
+    host: 'gerrit.example.org/r',
+    project: PROJECT,
+    http,
+    members: {} as GerritMemberResolver,
+    log,
+  }
 }
 
 async function mapChange(source: GerritChangeInfo): Promise<GerritActivity[]> {
@@ -58,6 +70,7 @@ async function mapChange(source: GerritChangeInfo): Promise<GerritActivity[]> {
 }
 
 function context(
+  deps: GerritDeps,
   watermark: Record<string, unknown> | null,
   hasRunBudget: () => boolean = () => true,
 ): SyncContext<GerritDeps> {
@@ -77,7 +90,6 @@ function context(
 }
 
 beforeEach(() => {
-  mockedList.mockReset()
   vi.useFakeTimers()
   vi.setSystemTime(new Date(RUN_START))
 })
@@ -87,49 +99,111 @@ afterEach(() => {
 })
 
 describe('runChangeWindowSync', () => {
-  it('emits every page and moves the watermark to ten minutes before the run start', async () => {
-    mockedList.mockReturnValue(pages([change(1), change(2)], [change(3)]))
-    const ctx = context({ updatedAfter: UPDATED_AFTER })
+  it('emits every page and ends the walk ten minutes before its start', async () => {
+    const deps = fakeDeps([PAGE_1, PAGE_2])
+    const ctx = context(deps, { updatedAfter: UPDATED_AFTER })
 
     expect(await runChangeWindowSync(ctx, mapChange)).toEqual({ complete: true })
 
-    expect(mockedList).toHaveBeenCalledWith(deps, new Date(UPDATED_AFTER), log)
-    expect(vi.mocked(ctx.emit).mock.calls).toEqual([
-      [[{ sourceId: '1' }, { sourceId: '2' }]],
-      [[{ sourceId: '3' }]],
+    expect(deps.queries).toEqual([
+      'project:releng/builder after:"2026-12-03 12:00:00 +0000"',
+      'project:releng/builder after:"2026-12-03 12:00:00 +0000"',
     ])
-    expect(ctx.commitWatermark).toHaveBeenCalledWith({ updatedAfter: RUN_START_MINUS_OVERLAP })
+    expect(vi.mocked(ctx.emit).mock.calls).toEqual([
+      [[{ sourceId: '3' }, { sourceId: '2' }]],
+      [[{ sourceId: '1' }]],
+    ])
+    expect(vi.mocked(ctx.commitWatermark).mock.calls).toEqual([
+      [
+        {
+          updatedAfter: UPDATED_AFTER,
+          startedAt: RUN_START,
+          updatedBefore: '2026-12-04T09:30:15.400Z',
+        },
+      ],
+      [
+        {
+          updatedAfter: UPDATED_AFTER,
+          startedAt: RUN_START,
+          updatedBefore: '2026-12-04T08:00:00.000Z',
+        },
+      ],
+      [{ updatedAfter: RUN_START_MINUS_OVERLAP }],
+    ])
   })
 
-  it('stops without moving the watermark when the run budget is spent', async () => {
-    mockedList.mockReturnValue(pages([change(1)], [change(2)]))
+  it('keeps the cursor of the pages it emitted when the run budget is spent', async () => {
+    const deps = fakeDeps([PAGE_1, PAGE_2])
     let budgetChecks = 0
-    const ctx = context({ updatedAfter: UPDATED_AFTER }, () => budgetChecks++ === 0)
+    const ctx = context(deps, { updatedAfter: UPDATED_AFTER }, () => budgetChecks++ === 0)
 
     expect(await runChangeWindowSync(ctx, mapChange)).toEqual({ complete: false })
 
-    expect(vi.mocked(ctx.emit).mock.calls).toEqual([[[{ sourceId: '1' }]]])
-    expect(ctx.commitWatermark).not.toHaveBeenCalled()
+    expect(vi.mocked(ctx.emit).mock.calls).toEqual([[[{ sourceId: '3' }, { sourceId: '2' }]]])
+    expect(vi.mocked(ctx.commitWatermark).mock.calls).toEqual([
+      [
+        {
+          updatedAfter: UPDATED_AFTER,
+          startedAt: RUN_START,
+          updatedBefore: '2026-12-04T09:30:15.400Z',
+        },
+      ],
+    ])
   })
 
-  it('fails without moving the watermark when listing fails', async () => {
-    mockedList.mockReturnValue(pages([change(1)], new ProviderUnavailableError()))
-    const ctx = context({ updatedAfter: UPDATED_AFTER })
+  it('resumes a walk below its cursor and ends it ten minutes before the walk start', async () => {
+    const deps = fakeDeps([PAGE_2])
+    const ctx = context(deps, {
+      updatedAfter: UPDATED_AFTER,
+      startedAt: EARLIER_RUN_START,
+      updatedBefore: '2026-12-04T09:30:15.400Z',
+    })
+
+    expect(await runChangeWindowSync(ctx, mapChange)).toEqual({ complete: true })
+
+    expect(deps.queries).toEqual([
+      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:16 +0000"',
+    ])
+    expect(vi.mocked(ctx.commitWatermark).mock.calls).toEqual([
+      [
+        {
+          updatedAfter: UPDATED_AFTER,
+          startedAt: EARLIER_RUN_START,
+          updatedBefore: '2026-12-04T08:00:00.000Z',
+        },
+      ],
+      [{ updatedAfter: EARLIER_RUN_START_MINUS_OVERLAP }],
+    ])
+  })
+
+  it('fails without ending the walk when listing fails', async () => {
+    const deps = fakeDeps([PAGE_1, new ProviderUnavailableError()])
+    const ctx = context(deps, { updatedAfter: UPDATED_AFTER })
 
     await expect(runChangeWindowSync(ctx, mapChange)).rejects.toBeInstanceOf(
       ProviderUnavailableError,
     )
-    expect(ctx.commitWatermark).not.toHaveBeenCalled()
+    expect(vi.mocked(ctx.commitWatermark).mock.calls).toEqual([
+      [
+        {
+          updatedAfter: UPDATED_AFTER,
+          startedAt: RUN_START,
+          updatedBefore: '2026-12-04T09:30:15.400Z',
+        },
+      ],
+    ])
   })
 
   it.each([
     ['no watermark', null],
     ['no updatedAfter', { since: UPDATED_AFTER }],
     ['an updatedAfter that is not a date', { updatedAfter: 'soon' }],
+    ['a cursor that is not a date', { updatedAfter: UPDATED_AFTER, updatedBefore: 'soon' }],
   ])('refuses a unit with %s', async (_label, watermark) => {
-    const ctx = context(watermark)
+    const deps = fakeDeps([])
+    const ctx = context(deps, watermark)
 
     await expect(runChangeWindowSync(ctx, mapChange)).rejects.toBeInstanceOf(ConnectorCodeError)
-    expect(mockedList).not.toHaveBeenCalled()
+    expect(deps.queries).toEqual([])
   })
 })
