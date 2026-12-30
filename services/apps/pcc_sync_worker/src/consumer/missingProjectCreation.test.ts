@@ -41,6 +41,7 @@ function zephyrInPcc(overrides: Partial<ParsedPccProject> = {}): ParsedPccProjec
     creationTarget: { group: ZEPHYR, project: ZEPHYR, subprojects: [ZEPHYR] },
     placementTarget: null,
     parents: [],
+    ancestorPccProjectIds: [],
     ...overrides,
   }
 }

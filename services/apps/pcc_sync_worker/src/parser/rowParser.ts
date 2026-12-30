@@ -198,8 +198,20 @@ export function parsePccRow(rawRows: Record<string, unknown>[]): ParseResult {
       creationTarget: buildCreationTarget(groupLevel, projectLevel, levelRows),
       placementTarget: buildPlacementTarget(groupLevel, projectLevel, levelRows),
       parents,
+      ancestorPccProjectIds: ancestorPccProjectIdsOf(rawRows),
     },
   }
+}
+
+// Reads the raw rows: a level the parser drops for an unreadable HIERARCHY_LEVEL still names a parent.
+function ancestorPccProjectIdsOf(rawRows: Record<string, unknown>[]): string[] {
+  const ids = new Set<string>()
+  for (const raw of rawRows) {
+    const row = raw as Partial<PccParquetRow>
+    const id = trimOrNull(row.MAPPED_PROJECT_ID)
+    if (id && parseParquetInt(row.HIERARCHY_LEVEL) !== 1) ids.add(id)
+  }
+  return [...ids]
 }
 
 function mapStatus(value: unknown): SegmentStatus | null {
