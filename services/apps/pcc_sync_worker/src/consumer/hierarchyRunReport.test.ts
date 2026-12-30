@@ -8,6 +8,7 @@ import type {
   ParentRename,
   ProjectCreation,
   ProjectMove,
+  ProjectRetirement,
   SubprojectMove,
 } from './hierarchyApply'
 import type { HierarchyPlan, PlannedHierarchyChange } from './hierarchyPlan'
@@ -58,6 +59,16 @@ const SUBPROJECT_MOVE: SubprojectMove = {
   pccProjectIds: ['pcc-slsa'],
 }
 
+const RETIREMENT: ProjectRetirement = {
+  kind: 'retire-project',
+  segmentId: 'project-slsa',
+  segmentName: 'SLSA',
+  segmentSlug: 'slsa',
+  pccProjectId: 'pcc-slsa',
+  step: 'this-run',
+  pccProjectIds: ['pcc-slsa'],
+}
+
 function none<Change>(): AppliedHierarchyMoves<Change> {
   return { moved: [], failed: [] }
 }
@@ -68,6 +79,7 @@ function applied(overrides: Partial<AppliedHierarchyChanges> = {}): AppliedHiera
     creations: none(),
     projectMoves: none(),
     subprojectMoves: none(),
+    retirements: none(),
     ...overrides,
   }
 }
@@ -104,6 +116,7 @@ describe('buildHierarchyRunReport', () => {
           ],
           failed: [],
         },
+        retirements: { moved: [RETIREMENT], failed: [] },
       }),
       planOf([]),
     )
@@ -112,7 +125,7 @@ describe('buildHierarchyRunReport', () => {
       persona: SlackPersona.SUMMARY_REPORTER,
       title: 'PCC sync: hierarchy aligned',
       text: [
-        '*Renamed:* 1 | *Projects created:* 1 | *Projects moved:* 1 | *Sub-projects moved:* 2 | *Failed:* 0',
+        '*Renamed:* 1 | *Projects created:* 1 | *Projects moved:* 1 | *Sub-projects moved:* 2 | *Emptied projects retired:* 1 | *Failed:* 0',
         'Left for the next runs: 0. Held, need a look: 0.',
         '',
         '*Renamed as in PCC*',
@@ -127,6 +140,9 @@ describe('buildHierarchyRunReport', () => {
         '*Sub-projects moved to their PCC project*',
         '• `SLSA`: `SLSA` → `Supply Chain Integrity WG`',
         '• `RIC`: `SLSA` → `Supply Chain Integrity WG` in `The Linux Foundation`',
+        '',
+        '*Emptied projects retired*',
+        '• `SLSA` → `SLSA_delete`',
       ].join('\n'),
     })
   })

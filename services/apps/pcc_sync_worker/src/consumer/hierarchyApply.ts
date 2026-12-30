@@ -50,11 +50,24 @@ export function projectCreationsOfThisRun(changes: PlannedHierarchyChange[]): Pr
   )
 }
 
+export type ProjectRetirement = Extract<PlannedHierarchyChange, { kind: 'retire-project' }>
+
+export function projectRetirementsOfThisRun(
+  changes: PlannedHierarchyChange[],
+): ProjectRetirement[] {
+  return changes.filter(
+    (change): change is ProjectRetirement =>
+      change.kind === 'retire-project' && change.step === 'this-run',
+  )
+}
+
 function describeChange(change: PlannedHierarchyChange): string {
   if (change.kind === 'create-project') {
     return `Group ${change.group.segmentId} or the projects around PCC project ${change.pccProjectId}`
   }
-  if (change.kind === 'rename') return `Segment ${change.segmentId}`
+  if (change.kind === 'rename' || change.kind === 'retire-project') {
+    return `Segment ${change.segmentId}`
+  }
   const destination = change.kind === 'move-project' ? change.toGroup : change.toProject
   return `Segment ${change.segmentId} or its destination ${destination.segmentId}`
 }
@@ -334,6 +347,63 @@ export async function moveProjectToGroup(qx: QueryExecutor, move: ProjectMove): 
       params,
     )
   })
+}
+
+export const RETIRED_SUFFIX = '_delete'
+
+// Segments have no soft delete: an emptied project keeps its row, renamed, and frees its PCC id.
+export async function retireEmptiedProject(
+  qx: QueryExecutor,
+  retirement: ProjectRetirement,
+): Promise<void> {
+  const retired = await qx.result(
+    `
+    UPDATE segments s
+    SET name = s.name || $(suffix),
+        slug = s.slug || $(suffix),
+        "sourceId" = NULL,
+        "updatedAt" = NOW()
+    WHERE s.id = $(segmentId)
+      AND s."tenantId" = $(tenantId)
+      AND s.type = 'project'
+      AND s."sourceId" = $(pccProjectId)
+      AND EXISTS (
+        SELECT 1
+        FROM segments placed
+        WHERE placed."tenantId" = $(tenantId)
+          AND placed.type = 'subproject'
+          AND placed."sourceId" = $(pccProjectId)
+      )
+      AND NOT EXISTS (SELECT 1 FROM segments child WHERE child."parentId" = s.id)
+      AND NOT EXISTS (
+        SELECT 1
+        FROM segments namesake
+        WHERE namesake."tenantId" = $(tenantId)
+          AND namesake.type = 'project'
+          AND namesake."parentSlug" IS NOT DISTINCT FROM s."parentSlug"
+          AND namesake.slug = s.slug || $(suffix)
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "insightsProjects" ip
+        WHERE ip."segmentId" = s.id
+          AND ip."deletedAt" IS NULL
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM integrations i
+        WHERE i."segmentId" = s.id
+          AND i."deletedAt" IS NULL
+      )
+    `,
+    {
+      segmentId: retirement.segmentId,
+      pccProjectId: retirement.pccProjectId,
+      suffix: RETIRED_SUFFIX,
+      tenantId: DEFAULT_TENANT_ID,
+    },
+  )
+  if (retired !== 1) throw new HierarchyChangeNoLongerApplies(retirement)
 }
 
 export interface AppliedHierarchyMoves<Move> {

@@ -692,6 +692,66 @@ describe('planHierarchyChanges', () => {
   })
 })
 
+describe('planHierarchyChanges, emptied projects', () => {
+  const slsaInPlace = { ...synced(SLSA, OPENSSF, SUPPLY_CHAIN), segmentId: slsaUnderSupplyChain.id }
+
+  test('retires a project without sub-projects whose PCC project is a sub-project elsewhere', () => {
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsa.project, slsaUnderSupplyChain],
+      [slsaInPlace],
+    )
+
+    expect(result.changes).toEqual([
+      {
+        kind: 'retire-project',
+        segmentId: slsa.project.id,
+        segmentName: 'SLSA',
+        segmentSlug: 'slsa',
+        pccProjectId: 'pcc-slsa',
+        step: 'this-run',
+        pccProjectIds: ['pcc-slsa'],
+      },
+    ])
+  })
+
+  test('keeps the project on the run that plans the move of its last sub-project', () => {
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsa.project, slsa.subproject],
+      [synced(SLSA, OPENSSF, SUPPLY_CHAIN)],
+    )
+
+    expect(result.changes.map(({ kind }) => kind)).toEqual(['move-subproject'])
+  })
+
+  test('keeps a project without sub-projects that PCC names as a parent', () => {
+    const slsaProjectInTlf = segment(SegmentType.PROJECT, SLSA, tlfGroup)
+    const result = plan(
+      [tlfGroup, openssfGroup, supplyChainProject, slsaUnderSupplyChain, slsaProjectInTlf],
+      [{ ...synced(SLSA, TLF, SLSA), segmentId: slsaUnderSupplyChain.id }],
+    )
+
+    expect(result.changes.map(({ kind }) => kind)).toEqual(['move-subproject'])
+  })
+
+  test('keeps a project while PCC does not say where its sub-project goes', () => {
+    const segments = [openssfGroup, supplyChainProject, slsa.project, slsaUnderSupplyChain]
+
+    expect(plan(segments, []).changes).toEqual([])
+    expect(plan(segments, [{ ...slsaInPlace, placementTarget: null }]).changes).toEqual([])
+  })
+
+  test('keeps a project without sub-projects whose PCC project is nowhere else', () => {
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsa.project, slsaUnderSupplyChain, s2c2f.project],
+      [slsaInPlace],
+    )
+
+    expect(result.changes.map((change) => 'segmentId' in change && change.segmentId)).toEqual([
+      slsa.project.id,
+    ])
+  })
+})
+
 describe('countByKindAndStep', () => {
   test('counts the changes of each kind and step', () => {
     const result = plan(

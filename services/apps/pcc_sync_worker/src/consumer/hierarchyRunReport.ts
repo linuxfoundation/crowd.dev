@@ -1,10 +1,12 @@
 import { SlackPersona, escapeSlackText } from '@crowd/slack'
 
+import { RETIRED_SUFFIX } from './hierarchyApply'
 import type {
   AppliedHierarchyMoves,
   ParentRename,
   ProjectCreation,
   ProjectMove,
+  ProjectRetirement,
   SubprojectMove,
 } from './hierarchyApply'
 import type { HierarchyPlan, PlannedHierarchyChange } from './hierarchyPlan'
@@ -23,6 +25,7 @@ export interface AppliedHierarchyChanges {
   creations: AppliedHierarchyMoves<ProjectCreation>
   projectMoves: AppliedHierarchyMoves<ProjectMove>
   subprojectMoves: AppliedHierarchyMoves<SubprojectMove>
+  retirements: AppliedHierarchyMoves<ProjectRetirement>
 }
 
 function code(text: string | null | undefined): string {
@@ -55,6 +58,8 @@ function describe(change: PlannedHierarchyChange): string {
       return `${code(change.segmentName)}: ${code(change.fromGroup?.name)} → ${code(change.toGroup.name)} (${plural(change.subprojects, 'sub-project', 'sub-projects')})`
     case 'move-subproject':
       return `${code(change.segmentName)}: ${code(change.fromProject.name)} → ${code(change.toProject.name)}${change.changesGroup ? ` in ${code(change.toGroup.name)}` : ''}`
+    case 'retire-project':
+      return `${code(change.segmentName)} → ${code(`${change.segmentName}${RETIRED_SUFFIX}`)}`
   }
 }
 
@@ -83,18 +88,20 @@ export function buildHierarchyRunReport(
   applied: AppliedHierarchyChanges,
   { changes: planned, notPlanned }: HierarchyPlan,
 ): HierarchyRunReport | null {
-  const { renames, creations, projectMoves, subprojectMoves } = applied
+  const { renames, creations, projectMoves, subprojectMoves, retirements } = applied
   const failed = [
     ...failedLines(renames),
     ...failedLines(creations),
     ...failedLines(projectMoves),
     ...failedLines(subprojectMoves),
+    ...failedLines(retirements),
   ]
   const done =
     renames.moved.length +
     creations.moved.length +
     projectMoves.moved.length +
-    subprojectMoves.moved.length
+    subprojectMoves.moved.length +
+    retirements.moved.length
   if (done + failed.length === 0) return null
 
   const later = countBySteps(
@@ -108,6 +115,7 @@ export function buildHierarchyRunReport(
     `*Projects created:* ${creations.moved.length}`,
     `*Projects moved:* ${projectMoves.moved.length}`,
     `*Sub-projects moved:* ${subprojectMoves.moved.length}`,
+    `*Emptied projects retired:* ${retirements.moved.length}`,
     `*Failed:* ${failed.length}`,
   ]
   const lines = [
@@ -122,6 +130,7 @@ export function buildHierarchyRunReport(
     ...listed('*Projects created*', doneLines(creations)),
     ...listed('*Projects moved to their PCC group*', doneLines(projectMoves)),
     ...listed('*Sub-projects moved to their PCC project*', doneLines(subprojectMoves)),
+    ...listed('*Emptied projects retired*', doneLines(retirements)),
     ...listed('*Failed, tried again on the next run*', failed),
   ]
 

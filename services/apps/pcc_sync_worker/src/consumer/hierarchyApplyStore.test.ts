@@ -12,8 +12,15 @@ import {
   moveSubprojectInGroup,
   moveSubprojectToOtherGroup,
   renameParent,
+  retireEmptiedProject,
 } from './hierarchyApply'
-import type { ParentRename, ProjectCreation, ProjectMove, SubprojectMove } from './hierarchyApply'
+import type {
+  ParentRename,
+  ProjectCreation,
+  ProjectMove,
+  ProjectRetirement,
+  SubprojectMove,
+} from './hierarchyApply'
 
 const test = withQx(base)
 
@@ -685,6 +692,96 @@ describe('createMissingProject', () => {
     const { slsaProject } = await createOpenssf(qx)
 
     await expect(createMissingProject(qx, creationOf(slsaProject))).rejects.toBeInstanceOf(
+      HierarchyChangeNoLongerApplies,
+    )
+  })
+})
+
+function retirementOf(
+  project: { id: string; name: string; slug: string },
+  pccProjectId: string,
+): ProjectRetirement {
+  return {
+    kind: 'retire-project',
+    segmentId: project.id,
+    segmentName: project.name,
+    segmentSlug: project.slug,
+    pccProjectId,
+    step: 'this-run',
+    pccProjectIds: [pccProjectId],
+  }
+}
+
+async function identityOf(qx: QueryExecutor, segmentId: string) {
+  return qx.selectOne(`SELECT name, slug, "sourceId" FROM segments WHERE id = $(segmentId)`, {
+    segmentId,
+  })
+}
+
+async function createEmptiedSlsaProject(qx: QueryExecutor) {
+  const segments = await createOpenssf(qx)
+  const { group, workingGroup, slsaProject, slsa } = segments
+  await moveSubprojectInGroup(qx, moveOf(slsa, slsaProject, workingGroup, group))
+  return segments
+}
+
+describe('retireEmptiedProject', () => {
+  test('renames the emptied project and frees its PCC id', async ({ qx }) => {
+    const { slsaProject, slsa } = await createEmptiedSlsaProject(qx)
+
+    await retireEmptiedProject(qx, retirementOf(slsaProject, 'pcc-slsa'))
+
+    expect(await identityOf(qx, slsaProject.id)).toEqual({
+      name: 'SLSA_delete',
+      slug: 'slsa_delete',
+      sourceId: null,
+    })
+    expect(await identityOf(qx, slsa.id)).toEqual({
+      name: 'SLSA',
+      slug: 'slsa',
+      sourceId: 'pcc-slsa',
+    })
+  })
+
+  test('refuses a project that still has a sub-project', async ({ qx }) => {
+    const { slsaProject } = await createOpenssf(qx)
+
+    await expect(
+      retireEmptiedProject(qx, retirementOf(slsaProject, 'pcc-slsa')),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+    expect(await identityOf(qx, slsaProject.id)).toMatchObject({ name: 'SLSA', slug: 'slsa' })
+  })
+
+  test('refuses a project whose PCC project is not a sub-project anywhere', async ({ qx }) => {
+    const { projectInOtherGroup } = await createOpenssf(qx)
+
+    await expect(
+      retireEmptiedProject(qx, retirementOf(projectInOtherGroup, 'pcc-valkey')),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+
+  test('refuses a project that has an Insights project', async ({ qx }) => {
+    const { slsaProject } = await createEmptiedSlsaProject(qx)
+    await createInsightsProject(qx, slsaProject.id, 'SLSA', 'slsa')
+
+    await expect(
+      retireEmptiedProject(qx, retirementOf(slsaProject, 'pcc-slsa')),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+    expect(await identityOf(qx, slsaProject.id)).toMatchObject({ sourceId: 'pcc-slsa' })
+  })
+
+  test('refuses when the project no longer carries the PCC id of the plan', async ({ qx }) => {
+    const { slsaProject } = await createEmptiedSlsaProject(qx)
+
+    await expect(
+      retireEmptiedProject(qx, retirementOf(slsaProject, 'pcc-supply-chain')),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+
+  test('refuses a segment that is not a project', async ({ qx }) => {
+    const { slsa } = await createOpenssf(qx)
+
+    await expect(retireEmptiedProject(qx, retirementOf(slsa, 'pcc-slsa'))).rejects.toBeInstanceOf(
       HierarchyChangeNoLongerApplies,
     )
   })

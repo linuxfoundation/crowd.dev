@@ -53,6 +53,13 @@ export type HierarchyChange =
       projectSlug: string
       group: SegmentRef
     }
+  | {
+      kind: 'retire-project'
+      segmentId: string
+      segmentName: string
+      segmentSlug: string
+      pccProjectId: string
+    }
 
 export type HierarchyStep =
   | 'this-run'
@@ -72,6 +79,7 @@ export type PlannedHierarchyChange = HierarchyChange & {
 type PlannedMove = Extract<PlannedHierarchyChange, { kind: 'move-project' | 'move-subproject' }>
 type PlannedRename = Extract<PlannedHierarchyChange, { kind: 'rename' }>
 type PlannedCreation = Extract<PlannedHierarchyChange, { kind: 'create-project' }>
+type PlannedRetirement = Extract<PlannedHierarchyChange, { kind: 'retire-project' }>
 
 export interface HierarchyPlan {
   changes: PlannedHierarchyChange[]
@@ -296,7 +304,10 @@ function planProjectCreations(
   return [...creations.values()].sort((a, b) => a.pccProjectId.localeCompare(b.pccProjectId))
 }
 
-function byName(a: PlannedMove, b: PlannedMove): number {
+function byName(
+  a: Pick<PlannedMove, 'segmentName' | 'segmentId'>,
+  b: Pick<PlannedMove, 'segmentName' | 'segmentId'>,
+): number {
   return (
     (a.segmentName ?? '').localeCompare(b.segmentName ?? '') ||
     a.segmentId.localeCompare(b.segmentId)
@@ -329,6 +340,40 @@ function markProjectsLeftEmpty(hierarchy: CdpHierarchy, moves: PlannedMove[]): v
       subprojects.length === leaving.get(move.fromProject.segmentId) &&
       !receiving.has(move.fromProject.segmentId)
   }
+}
+
+function planProjectRetirements(
+  hierarchy: CdpHierarchy,
+  placements: HierarchyPlacement[],
+): PlannedRetirement[] {
+  const parentsInPcc = new Set(
+    placements.flatMap(({ project, group }) =>
+      [project?.target.pccProjectId, group?.target.pccProjectId].filter(Boolean),
+    ),
+  )
+  const segmentsWithKnownPccParent = new Set(
+    placements.filter(({ project }) => project).map(({ segmentId }) => segmentId),
+  )
+  const retirements: PlannedRetirement[] = []
+  for (const segment of hierarchy.byId.values()) {
+    if (segment.type !== SegmentType.PROJECT || !segment.sourceId) continue
+    if (parentsInPcc.has(segment.sourceId)) continue
+    if (hierarchy.childrenByParentId.has(segment.id)) continue
+    const subprojects =
+      hierarchy.byTypeAndPccProjectId.get(`${SegmentType.SUB_PROJECT}:${segment.sourceId}`) ?? []
+    const livesAsSubproject = subprojects.some(({ id }) => segmentsWithKnownPccParent.has(id))
+    if (!livesAsSubproject) continue
+    retirements.push({
+      kind: 'retire-project',
+      segmentId: segment.id,
+      segmentName: segment.name,
+      segmentSlug: segment.slug,
+      pccProjectId: segment.sourceId,
+      step: 'this-run',
+      pccProjectIds: [segment.sourceId],
+    })
+  }
+  return retirements.sort(byName)
 }
 
 function applyCap(moves: PlannedMove[], maxMovesPerRun: number): void {
@@ -370,7 +415,9 @@ export function planHierarchyChanges(
     }
   }
 
-  return { changes: [...renames, ...creations, ...moves], notPlanned }
+  const retirements = planProjectRetirements(hierarchy, placements)
+
+  return { changes: [...renames, ...creations, ...moves, ...retirements], notPlanned }
 }
 
 export function countByKindAndStep(changes: PlannedHierarchyChange[]): Record<string, number> {

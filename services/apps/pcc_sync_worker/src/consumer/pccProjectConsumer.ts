@@ -47,7 +47,9 @@ import {
   moveSubprojectToOtherGroup,
   projectCreationsOfThisRun,
   projectMovesOfThisRun,
+  projectRetirementsOfThisRun,
   renameParent,
+  retireEmptiedProject,
   renamesOfThisRun,
   subprojectMovesInGroupOfThisRun,
   subprojectMovesToOtherGroupOfThisRun,
@@ -808,6 +810,17 @@ export class PccProjectConsumer {
         log.error({ jobId: job.id, error, ...move }, 'PCC sub-project not moved')
       }
 
+      const retirements = await applyHierarchyMoves(
+        projectRetirementsOfThisRun(plan.changes),
+        (retirement) => retireEmptiedProject(qx, retirement),
+      )
+      for (const retirement of retirements.moved) {
+        log.info({ jobId: job.id, ...retirement }, 'PCC emptied project retired')
+      }
+      for (const { move: retirement, error } of retirements.failed) {
+        log.error({ jobId: job.id, error, ...retirement }, 'PCC emptied project not retired')
+      }
+
       log.info(
         {
           jobId: job.id,
@@ -819,6 +832,8 @@ export class PccProjectConsumer {
           failed: subprojectsFailed.length,
           projectsMoved: projects.moved.length,
           projectsFailed: projects.failed.length,
+          projectsRetired: retirements.moved.length,
+          projectRetirementsFailed: retirements.failed.length,
         },
         'PCC hierarchy changes applied',
       )
@@ -829,6 +844,7 @@ export class PccProjectConsumer {
           creations,
           projectMoves: projects,
           subprojectMoves: { moved: subprojectsMoved, failed: subprojectsFailed },
+          retirements,
         },
         plan,
       )
