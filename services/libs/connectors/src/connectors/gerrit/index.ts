@@ -7,6 +7,7 @@ import { runChangesetsSync } from './syncs/changesets'
 
 export const gerritConnector: Manifest<GerritDeps> = {
   platform: 'gerrit',
+  maxConcurrentRuns: 6,
   syncs: [
     {
       name: 'changesets',

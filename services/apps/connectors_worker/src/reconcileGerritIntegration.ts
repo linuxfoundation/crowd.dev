@@ -86,7 +86,7 @@ export async function reconcileGerritIntegration(
       kept: wanted.filter((channelId) => !changesByChannel.has(channelId)).length,
       skipped: [],
     }
-    for (const [channelId, changes] of changesByChannel) {
+    for (const [channelId, changes] of [...changesByChannel].sort(byChannelId)) {
       const outcome = await applyChannelChanges(
         txQx,
         integrationId,
@@ -178,4 +178,8 @@ async function applyChannelChanges(
     revived += await reviveDecommissionedSyncUnit(qx, unitId)
   }
   return { kind: 'applied', created, revived }
+}
+
+function byChannelId([a]: [string, unknown], [b]: [string, unknown]): number {
+  return a < b ? -1 : a > b ? 1 : 0
 }

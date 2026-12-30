@@ -100,9 +100,9 @@ describe('reconcileGerritIntegration', () => {
       channel('gone'),
     ])
     expect(mocks.lockSyncUnitChannel.mock.calls).toEqual([
+      [txQx, channel('back')],
       [txQx, channel('fresh')],
       [txQx, channel('owned')],
-      [txQx, channel('back')],
     ])
     const staleLockBefore: Date = mocks.hasActiveSyncUnitsForChannelElsewhere.mock.calls[0][3]
     expect(Date.now() - staleLockBefore.getTime()).toBeGreaterThanOrEqual(LIFECYCLE_STALE_LOCK_MS)
