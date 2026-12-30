@@ -65,6 +65,23 @@ describe('diffShadowAgainstNango', () => {
     ])
   })
 
+  it('reports a channel that differs from nango', () => {
+    const shadow: IDiffableRecord[] = [
+      { sourceId: 'c-1', type: 'changeset-created', data: { channel: 'https://h/q/project:A' } },
+    ]
+    const nango: IDiffableRecord[] = [
+      { sourceId: 'c-1', type: 'changeset-created', data: { channel: 'https://h/q/project:a' } },
+    ]
+
+    expect(diffShadowAgainstNango(shadow, nango)[0].fields).toEqual([
+      {
+        field: 'channel',
+        shadowValue: 'https://h/q/project:A',
+        nangoValue: 'https://h/q/project:a',
+      },
+    ])
+  })
+
   it('truncates large field values so a single mismatch cannot blow up the activity payload', () => {
     const hugeShadowBody = 'a'.repeat(1000)
     const hugeNangoBody = 'b'.repeat(1000)

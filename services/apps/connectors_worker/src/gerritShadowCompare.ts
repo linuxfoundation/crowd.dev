@@ -1,0 +1,234 @@
+import type { ISyncUnitKey } from '@crowd/data-access-layer/src/connectors'
+import { GerritActivityType } from '@crowd/integrations/src/integrations/gerrit/types'
+import { type INangoRecord, NangoIntegration, getNangoCloudRecords } from '@crowd/nango'
+
+import { gerritInitialWatermark } from './gerritLifecycle'
+import { type IDiffableRecord, type IShadowDiffMismatch, diffKey } from './shadowDiff'
+
+export type GerritNangoModel = 'Changeset' | 'ChangeComment'
+
+export const GERRIT_SNAPSHOT_FIELDS = [
+  'title',
+  'attributes.open',
+  'attributes.status',
+  'attributes.updatedOn',
+  'attributes.patchsetsCount',
+  'attributes.submitRecords',
+  'attributes.allReviewers',
+  'attributes.hashtags',
+  'attributes.topic',
+  'attributes.dependsOn',
+] as const
+
+const ATTRIBUTE_PREFIX = 'attributes.'
+const MAX_SAMPLES = 5
+
+const CHANGESET_TYPES = new Set<string>([
+  GerritActivityType.CHANGESET_CREATED,
+  GerritActivityType.CHANGESET_MERGED,
+  GerritActivityType.CHANGESET_ABANDONED,
+])
+
+const SNAPSHOT_TOP_LEVEL_FIELDS: string[] = GERRIT_SNAPSHOT_FIELDS.filter(
+  (field) => !field.startsWith(ATTRIBUTE_PREFIX),
+)
+const SNAPSHOT_ATTRIBUTE_FIELDS: string[] = GERRIT_SNAPSHOT_FIELDS.filter((field) =>
+  field.startsWith(ATTRIBUTE_PREFIX),
+).map((field) => field.slice(ATTRIBUTE_PREFIX.length))
+
+export interface GerritComparisonSamples {
+  missingInShadow: string[]
+  missingInNango: string[]
+  channelMismatch: string[]
+  timestampMismatch: string[]
+  abandonedFallbackTimestampMismatch: string[]
+  otherFieldMismatch: Record<string, string[]>
+}
+
+export interface GerritComparisonSummary {
+  missingInShadow: number
+  missingInNango: number
+  channelMismatch: number
+  timestampMismatch: number
+  abandonedFallbackTimestampMismatch: number
+  otherFieldMismatch: Record<string, number>
+  samples: GerritComparisonSamples
+  pass: boolean
+}
+
+type CountedKind = Exclude<keyof GerritComparisonSamples, 'otherFieldMismatch'>
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function withoutKeys(source: Record<string, unknown>, keys: string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !keys.includes(key)))
+}
+
+export function stripGerritSnapshotFields(record: IDiffableRecord): IDiffableRecord {
+  if (!CHANGESET_TYPES.has(record.type)) {
+    return record
+  }
+  const data = withoutKeys(record.data, SNAPSHOT_TOP_LEVEL_FIELDS)
+  if (isPlainObject(data.attributes)) {
+    data.attributes = withoutKeys(data.attributes, SNAPSHOT_ATTRIBUTE_FIELDS)
+  }
+  return { ...record, data }
+}
+
+function toDiffableNangoRecord(record: INangoRecord): IDiffableRecord {
+  const activity: unknown = record.activity
+  if (
+    !isPlainObject(activity) ||
+    typeof activity.type !== 'string' ||
+    typeof activity.sourceId !== 'string'
+  ) {
+    throw new Error(`nango record ${record.id} has an activity without type or sourceId`)
+  }
+  return { sourceId: activity.sourceId, type: activity.type, data: activity }
+}
+
+function activityTimeMs(record: IDiffableRecord): number {
+  const timeMs = Date.parse(String(record.data.timestamp))
+  if (Number.isNaN(timeMs)) {
+    throw new Error(`nango record ${diffKey(record)} has no valid timestamp`)
+  }
+  return timeMs
+}
+
+export async function fetchNangoGerritRecords(
+  connectionId: string,
+  model: GerritNangoModel,
+  windowStart: Date,
+  windowEnd: Date,
+): Promise<IDiffableRecord[]> {
+  const modifiedAfter = windowStart.toISOString()
+  const records: IDiffableRecord[] = []
+  let cursor: string | undefined
+  do {
+    const page = await getNangoCloudRecords(
+      NangoIntegration.GERRIT,
+      connectionId,
+      model,
+      cursor,
+      undefined,
+      modifiedAfter,
+    )
+    for (const nangoRecord of page.records) {
+      if (nangoRecord.metadata.deletedAt) {
+        continue
+      }
+      const record = toDiffableNangoRecord(nangoRecord)
+      const timeMs = activityTimeMs(record)
+      if (timeMs >= windowStart.getTime() && timeMs < windowEnd.getTime()) {
+        records.push(record)
+      }
+    }
+    cursor = page.nextCursor
+  } while (cursor)
+  return records
+}
+
+function isAbandonedUpdatedTimeFallback(nangoRecord: IDiffableRecord | undefined): boolean {
+  if (nangoRecord?.type !== GerritActivityType.CHANGESET_ABANDONED) {
+    return false
+  }
+  const { attributes, timestamp } = nangoRecord.data
+  return isPlainObject(attributes) && Date.parse(String(timestamp)) === attributes.updatedOn
+}
+
+function emptySummary(): GerritComparisonSummary {
+  return {
+    missingInShadow: 0,
+    missingInNango: 0,
+    channelMismatch: 0,
+    timestampMismatch: 0,
+    abandonedFallbackTimestampMismatch: 0,
+    otherFieldMismatch: {},
+    samples: {
+      missingInShadow: [],
+      missingInNango: [],
+      channelMismatch: [],
+      timestampMismatch: [],
+      abandonedFallbackTimestampMismatch: [],
+      otherFieldMismatch: {},
+    },
+    pass: false,
+  }
+}
+
+function addSample(samples: string[], key: string): void {
+  if (samples.length < MAX_SAMPLES) {
+    samples.push(key)
+  }
+}
+
+function count(summary: GerritComparisonSummary, kind: CountedKind, key: string): void {
+  summary[kind] += 1
+  addSample(summary.samples[kind], key)
+}
+
+function countOtherField(summary: GerritComparisonSummary, field: string, key: string): void {
+  summary.otherFieldMismatch[field] = (summary.otherFieldMismatch[field] ?? 0) + 1
+  summary.samples.otherFieldMismatch[field] ??= []
+  addSample(summary.samples.otherFieldMismatch[field], key)
+}
+
+function countFieldMismatch(
+  summary: GerritComparisonSummary,
+  mismatch: IShadowDiffMismatch,
+  nangoRecord: IDiffableRecord | undefined,
+): void {
+  const key = diffKey(mismatch)
+  for (const { field } of mismatch.fields ?? []) {
+    if (field === 'channel') {
+      count(summary, 'channelMismatch', key)
+    } else if (field === 'timestamp') {
+      const kind = isAbandonedUpdatedTimeFallback(nangoRecord)
+        ? 'abandonedFallbackTimestampMismatch'
+        : 'timestampMismatch'
+      count(summary, kind, key)
+    } else {
+      countOtherField(summary, field, key)
+    }
+  }
+}
+
+export function summarizeGerritComparison(
+  mismatches: IShadowDiffMismatch[],
+  nangoRecords: IDiffableRecord[],
+): GerritComparisonSummary {
+  const nangoByKey = new Map(nangoRecords.map((record) => [diffKey(record), record]))
+  const summary = emptySummary()
+  for (const mismatch of mismatches) {
+    switch (mismatch.kind) {
+      case 'missing_in_shadow':
+        count(summary, 'missingInShadow', diffKey(mismatch))
+        break
+      case 'missing_in_nango':
+        count(summary, 'missingInNango', diffKey(mismatch))
+        break
+      case 'field_mismatch':
+        countFieldMismatch(summary, mismatch, nangoByKey.get(diffKey(mismatch)))
+        break
+      default:
+        throw new Error(`unexpected shadow diff mismatch kind: ${mismatch.kind}`)
+    }
+  }
+  summary.pass =
+    summary.missingInShadow === 0 &&
+    summary.channelMismatch === 0 &&
+    summary.timestampMismatch === 0
+  return summary
+}
+
+export function earliestComparableWindowStart(units: Pick<ISyncUnitKey, 'createdAt'>[]): Date {
+  if (units.length === 0) {
+    throw new Error('no sync units to compare')
+  }
+  const initialUpdatedAfterMs = units.map((unit) =>
+    Date.parse(gerritInitialWatermark(new Date(unit.createdAt)).updatedAfter),
+  )
+  return new Date(Math.max(...initialUpdatedAfterMs))
+}

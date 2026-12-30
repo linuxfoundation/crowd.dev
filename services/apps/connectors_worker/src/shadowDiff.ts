@@ -8,6 +8,7 @@ export const PASS_THROUGH_FIELDS = [
   'title',
   'body',
   'url',
+  'channel',
   'attributes',
   'timestamp',
 ] as const
@@ -69,7 +70,7 @@ function comparePassThroughFields(
   return mismatches
 }
 
-function diffKey(record: IDiffableRecord): string {
+export function diffKey(record: { type: string; sourceId: string }): string {
   return `${record.type}::${record.sourceId}`
 }
 
