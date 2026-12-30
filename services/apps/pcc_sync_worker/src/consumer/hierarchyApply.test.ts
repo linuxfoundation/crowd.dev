@@ -7,6 +7,7 @@ import {
   projectMovesOfThisRun,
   renamesOfThisRun,
   subprojectMovesInGroupOfThisRun,
+  subprojectMovesToOtherGroupOfThisRun,
 } from './hierarchyApply'
 import type { ParentRename, ProjectMove, SubprojectMove } from './hierarchyApply'
 import type { PlannedHierarchyChange } from './hierarchyPlan'
@@ -60,6 +61,22 @@ describe('renamesOfThisRun', () => {
     const project = rename({ segmentId: 'project-slsa', segmentType: SegmentType.PROJECT })
 
     expect(renamesOfThisRun([move(), group, projectMove(), project])).toEqual([group, project])
+  })
+})
+
+describe('subprojectMovesToOtherGroupOfThisRun', () => {
+  test('keeps the sub-project moves of this run that change group', () => {
+    const toOtherGroup = move({ segmentId: 'other-group', changesGroup: true })
+    const changes: PlannedHierarchyChange[] = [
+      move(),
+      toOtherGroup,
+      move({ segmentId: 'later', changesGroup: true, step: 'later-run' }),
+      move({ segmentId: 'waiting', changesGroup: true, step: 'wait-for-project-move' }),
+      move({ segmentId: 'held', changesGroup: true, step: 'hold-slug-taken' }),
+      projectMove(),
+    ]
+
+    expect(subprojectMovesToOtherGroupOfThisRun(changes)).toEqual([toOtherGroup])
   })
 })
 

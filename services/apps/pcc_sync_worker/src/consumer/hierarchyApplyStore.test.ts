@@ -9,6 +9,7 @@ import {
   HierarchyChangeNoLongerApplies,
   moveProjectToGroup,
   moveSubprojectInGroup,
+  moveSubprojectToOtherGroup,
   renameParent,
 } from './hierarchyApply'
 import type { ParentRename, ProjectMove, SubprojectMove } from './hierarchyApply'
@@ -167,6 +168,101 @@ describe('moveSubprojectInGroup', () => {
 
     await expect(
       moveSubprojectInGroup(qx, moveOf(slsaProject, group, workingGroup, group)),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+})
+
+describe('moveSubprojectToOtherGroup', () => {
+  async function createOpenssfAndOther(qx: QueryExecutor, tlfIsLF = true) {
+    const openssf = await createOpenssf(qx)
+    const { projectGroups } = await createSegments(qx, [
+      {
+        name: 'Other Foundation',
+        slug: 'other',
+        sourceId: 'pcc-other',
+        isLF: tlfIsLF,
+        projects: [
+          {
+            name: 'Zephyr',
+            slug: 'zephyr',
+            sourceId: 'pcc-zephyr',
+            isLF: tlfIsLF,
+            subprojects: [
+              { name: 'Zephyr', slug: 'zephyr', sourceId: 'pcc-zephyr', isLF: tlfIsLF },
+            ],
+          },
+        ],
+      },
+    ])
+    const [other] = projectGroups
+    return {
+      ...openssf,
+      otherGroup: other.row,
+      zephyrProject: other.projects[0].row,
+      zephyr: other.projects[0].subprojects[0],
+    }
+  }
+
+  test('puts the sub-project under the project of the other group', async ({ qx }) => {
+    const { slsaProject, slsa, otherGroup, zephyrProject } = await createOpenssfAndOther(qx)
+
+    await moveSubprojectToOtherGroup(qx, moveOf(slsa, slsaProject, zephyrProject, otherGroup))
+
+    expect(await placementOf(qx, slsa.id)).toEqual({
+      parentId: zephyrProject.id,
+      parentName: 'Zephyr',
+      parentSlug: 'zephyr',
+      grandparentId: otherGroup.id,
+      grandparentName: 'Other Foundation',
+      grandparentSlug: 'other',
+      slug: 'slsa',
+      type: 'subproject',
+    })
+  })
+
+  test('leaves the sub-projects already under that project as they are', async ({ qx }) => {
+    const { slsaProject, slsa, otherGroup, zephyrProject, zephyr } = await createOpenssfAndOther(qx)
+    const before = await placementOf(qx, zephyr.id)
+
+    await moveSubprojectToOtherGroup(qx, moveOf(slsa, slsaProject, zephyrProject, otherGroup))
+
+    expect(await placementOf(qx, zephyr.id)).toEqual(before)
+  })
+
+  test('refuses when the sub-project is no longer under the project of the plan', async ({
+    qx,
+  }) => {
+    const { workingGroup, slsa, otherGroup, zephyrProject } = await createOpenssfAndOther(qx)
+    const before = await placementOf(qx, slsa.id)
+
+    await expect(
+      moveSubprojectToOtherGroup(qx, moveOf(slsa, workingGroup, zephyrProject, otherGroup)),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+    expect(await placementOf(qx, slsa.id)).toEqual(before)
+  })
+
+  test('refuses when the project is not in the group of the plan', async ({ qx }) => {
+    const { group, slsaProject, slsa, zephyrProject } = await createOpenssfAndOther(qx)
+
+    await expect(
+      moveSubprojectToOtherGroup(qx, moveOf(slsa, slsaProject, zephyrProject, group)),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+
+  test('refuses a group whose LF flag differs from the sub-project', async ({ qx }) => {
+    const { slsaProject, slsa, otherGroup, zephyrProject } = await createOpenssfAndOther(qx, false)
+
+    await expect(
+      moveSubprojectToOtherGroup(qx, moveOf(slsa, slsaProject, zephyrProject, otherGroup)),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+
+  test('refuses when the project already has a sub-project with that slug', async ({ qx }) => {
+    const { slsaProject, slsa, otherGroup, zephyrProject } = await createOpenssfAndOther(qx)
+    await qx.result(`UPDATE segments SET slug = 'zephyr' WHERE id = $(id)`, { id: slsa.id })
+
+    await expect(
+      moveSubprojectToOtherGroup(qx, moveOf(slsa, slsaProject, zephyrProject, otherGroup)),
     ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
   })
 })

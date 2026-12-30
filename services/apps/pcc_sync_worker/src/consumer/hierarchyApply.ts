@@ -14,6 +14,15 @@ export function subprojectMovesInGroupOfThisRun(
   )
 }
 
+export function subprojectMovesToOtherGroupOfThisRun(
+  changes: PlannedHierarchyChange[],
+): SubprojectMove[] {
+  return changes.filter(
+    (change): change is SubprojectMove =>
+      change.kind === 'move-subproject' && change.step === 'this-run' && change.changesGroup,
+  )
+}
+
 export type ProjectMove = Extract<PlannedHierarchyChange, { kind: 'move-project' }>
 
 export function projectMovesOfThisRun(changes: PlannedHierarchyChange[]): ProjectMove[] {
@@ -152,6 +161,49 @@ export async function moveSubprojectInGroup(
       segmentId: move.segmentId,
       fromProjectId: move.fromProject.segmentId,
       toProjectId: move.toProject.segmentId,
+      tenantId: DEFAULT_TENANT_ID,
+    },
+  )
+  if (moved !== 1) throw new HierarchyChangeNoLongerApplies(move)
+}
+
+export async function moveSubprojectToOtherGroup(
+  qx: QueryExecutor,
+  move: SubprojectMove,
+): Promise<void> {
+  const moved = await qx.result(
+    `
+    UPDATE segments s
+    SET "parentId"        = p.id,
+        "parentName"      = p.name,
+        "parentSlug"      = p.slug,
+        "grandparentId"   = g.id,
+        "grandparentName" = g.name,
+        "grandparentSlug" = g.slug,
+        "updatedAt"       = NOW()
+    FROM segments p
+    JOIN segments g ON g.id = p."parentId"
+    WHERE s.id = $(segmentId)
+      AND s."tenantId" = $(tenantId)
+      AND s.type = 'subproject'
+      AND s."parentId" = $(fromProjectId)
+      AND p.id = $(toProjectId)
+      AND p.type = 'project'
+      AND g.id = $(toGroupId)
+      AND g.type = 'projectGroup'
+      AND g."isLF" = s."isLF"
+      AND NOT EXISTS (
+        SELECT 1
+        FROM segments sibling
+        WHERE sibling."parentId" = p.id
+          AND sibling.slug = s.slug
+      )
+    `,
+    {
+      segmentId: move.segmentId,
+      fromProjectId: move.fromProject.segmentId,
+      toProjectId: move.toProject.segmentId,
+      toGroupId: move.toGroup.segmentId,
       tenantId: DEFAULT_TENANT_ID,
     },
   )
