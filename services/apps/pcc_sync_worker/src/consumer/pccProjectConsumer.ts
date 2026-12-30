@@ -10,6 +10,7 @@
 import { DEFAULT_TENANT_ID } from '@crowd/common'
 import { DbConnOrTx, DbConnection, WRITE_DB_CONFIG, getDbConnection, pgpQx } from '@crowd/database'
 import { getServiceChildLogger } from '@crowd/logging'
+import { connectReposToSegment } from '@crowd/project-onboarding'
 import { SlackChannel, SlackPersona, sendSlackNotificationAsync } from '@crowd/slack'
 import { MetadataStore, S3Service, SnowflakeExportJob } from '@crowd/snowflake'
 
@@ -27,6 +28,7 @@ import {
   creationSummaryCounts,
   emptyCreationSummary,
   loadCdpSegmentIndex,
+  loadCdpSegments,
   planCreation,
 } from './creationPlan'
 import type { CdpSegmentIndex, CreationPlan } from './creationPlan'
@@ -35,8 +37,31 @@ import { findExistingProjectCandidates, loadCdpSubprojectIndex } from './existin
 import type { CdpSubprojectIndex, ExistingProjectCandidate } from './existingProjects'
 import { findSegmentOfExport } from './exportedSegment'
 import type { SegmentRow } from './exportedSegment'
+import { fetchGithubAccount, fetchGithubOrgRepos } from './githubOrgLookup'
 import { GITHUB_ORGS_PLATFORM } from './githubOrgs'
 import { processGithubOrgsJob } from './githubOrgsJob'
+import {
+  applyHierarchyMoves,
+  moveProjectToGroup,
+  moveSubprojectInGroup,
+  projectMovesOfThisRun,
+  renameParent,
+  renamesOfThisRun,
+  subprojectMovesInGroupOfThisRun,
+} from './hierarchyApply'
+import {
+  buildCdpHierarchy,
+  checkHierarchyPlacements,
+  countByAction,
+  readHierarchySyncMode,
+} from './hierarchyPlacement'
+import type { SyncedPccProject } from './hierarchyPlacement'
+import {
+  DEFAULT_MAX_MOVES_PER_RUN,
+  countByKindAndStep,
+  planHierarchyChanges,
+  readHierarchyMaxMovesPerRun,
+} from './hierarchyPlan'
 import {
   loadFormationProjectsShownAsLf,
   markAsNotLfOnInsights,
@@ -82,6 +107,11 @@ import {
   planParentMetadata,
   readParentMetadataMode,
 } from './parentMetadata'
+import {
+  loadStaleParentNameCopies,
+  readParentNameCopiesMode,
+  realignParentNameCopies,
+} from './parentNameCopies'
 import {
   PROJECT_NOT_IN_PCC,
   addPccProjectIdsOfRow,
@@ -132,6 +162,9 @@ export class PccProjectConsumer {
     private readonly insightsLfFlagMode: SyncStepMode = 'off',
     private readonly lfCollectionId: string | null = null,
     private readonly nonLfAdoption: NonLfAdoptionSettings = { mode: 'off', maxPerRun: 0 },
+    private readonly parentNameCopiesMode: SyncStepMode = 'off',
+    private readonly hierarchyMode: SyncStepMode = 'off',
+    private readonly hierarchyMaxMovesPerRun: number = DEFAULT_MAX_MOVES_PER_RUN,
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -189,6 +222,12 @@ export class PccProjectConsumer {
         s3Service: this.s3Service,
         metadataStore: this.metadataStore,
         qx: pgpQx(this.db),
+        fetchGithubAccount,
+        fetchGithubOrgRepos,
+        connectRepos: connectReposToSegment,
+        sendReport: ({ persona, title, text }) =>
+          sendSlackNotificationAsync(SlackChannel.CDP_INTEGRATIONS_ALERTS, persona, title, text),
+        now: () => new Date(),
         dryRun: this.dryRun,
       })
       return
@@ -214,6 +253,7 @@ export class PccProjectConsumer {
     const projectsWithNonLfCandidates: PccProjectWithNonLfCandidates[] = []
     const parentsByPccProjectId = new Map<string, PccParentMetadata>()
     const syncedPccProjectIds: string[] = []
+    const syncedProjects: SyncedPccProject[] = []
 
     try {
       // Stream all rows and group by PROJECT_ID before processing.
@@ -311,6 +351,11 @@ export class PccProjectConsumer {
             case 'UPSERTED':
               upsertedCount++
               syncedPccProjectIds.push(project.pccProjectId)
+              syncedProjects.push({
+                pccProjectId: project.pccProjectId,
+                segmentId: result.segmentId,
+                placementTarget: project.placementTarget,
+              })
               if (result.hierarchyMismatch) mismatchCount++
               break
             case 'SKIPPED':
@@ -391,6 +436,8 @@ export class PccProjectConsumer {
         // it up later. Otherwise dry-run jobs are permanently stuck.
         await this.releaseClaimBestEffort(job.id)
         await this.syncParentMetadata(job, parentsByPccProjectId)
+        await this.realignParentNameCopies(job)
+        await this.checkHierarchyPlacements(job, syncedProjects)
         await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
         await this.syncInsightsLfFlag(job)
@@ -406,6 +453,8 @@ export class PccProjectConsumer {
         })
         const createdPccProjectIds = await this.createMissingProjects(job, projectsToCreate)
         await this.syncParentMetadata(job, parentsByPccProjectId)
+        await this.realignParentNameCopies(job)
+        await this.checkHierarchyPlacements(job, syncedProjects)
         await this.syncContributionVisibility(job)
         await this.syncInsightsLfFlag(job)
         await this.adoptNonLfProjects(job, projectsWithNonLfCandidates)
@@ -660,6 +709,128 @@ export class PccProjectConsumer {
     }
   }
 
+  // Runs after the job is closed and never throws: a failed check must not fail the sync.
+  private async checkHierarchyPlacements(
+    job: SnowflakeExportJob,
+    syncedProjects: SyncedPccProject[],
+  ): Promise<void> {
+    const mode = effectiveSyncStepMode(this.hierarchyMode, this.dryRun)
+    if (mode === 'off') return
+
+    try {
+      const qx = pgpQx(this.db)
+      const hierarchy = buildCdpHierarchy(await loadCdpSegments(qx))
+      const placements = checkHierarchyPlacements(hierarchy, syncedProjects)
+
+      for (const placement of placements) {
+        if (placement.action !== 'in-place') {
+          log.info(placement, 'PCC project is not placed as in PCC')
+        }
+      }
+
+      log.info(
+        { jobId: job.id, mode, projects: placements.length, ...countByAction(placements) },
+        'PCC hierarchy check completed',
+      )
+
+      const plan = planHierarchyChanges(hierarchy, placements, this.hierarchyMaxMovesPerRun)
+      for (const change of plan.changes) {
+        log.info({ jobId: job.id, mode, ...change }, 'PCC hierarchy change planned')
+      }
+      log.info(
+        {
+          jobId: job.id,
+          mode,
+          maxMovesPerRun: this.hierarchyMaxMovesPerRun,
+          changes: plan.changes.length,
+          ...countByKindAndStep(plan.changes),
+          notPlanned: plan.notPlanned,
+        },
+        'PCC hierarchy plan completed',
+      )
+
+      if (mode !== 'on') return
+      if (!(await isSingleFileExport(qx, PLATFORM, job.exportStartedAt))) {
+        log.warn({ jobId: job.id }, 'PCC hierarchy changes not applied: export has several files')
+        return
+      }
+      const renames = await applyHierarchyMoves(renamesOfThisRun(plan.changes), (rename) =>
+        renameParent(qx, rename),
+      )
+      for (const rename of renames.moved) {
+        log.info({ jobId: job.id, ...rename }, 'PCC parent renamed as in PCC')
+      }
+      for (const { move: rename, error } of renames.failed) {
+        log.error({ jobId: job.id, error, ...rename }, 'PCC parent not renamed')
+      }
+
+      const subprojects = await applyHierarchyMoves(
+        subprojectMovesInGroupOfThisRun(plan.changes),
+        (move) => moveSubprojectInGroup(qx, move),
+      )
+      for (const move of subprojects.moved) {
+        log.info({ jobId: job.id, ...move }, 'PCC sub-project moved under its PCC project')
+      }
+      for (const { move, error } of subprojects.failed) {
+        log.error({ jobId: job.id, error, ...move }, 'PCC sub-project not moved')
+      }
+
+      const projects = await applyHierarchyMoves(projectMovesOfThisRun(plan.changes), (move) =>
+        moveProjectToGroup(qx, move),
+      )
+      for (const move of projects.moved) {
+        log.info({ jobId: job.id, ...move }, 'PCC project moved under its PCC group')
+      }
+      for (const { move, error } of projects.failed) {
+        log.error({ jobId: job.id, error, ...move }, 'PCC project not moved')
+      }
+
+      log.info(
+        {
+          jobId: job.id,
+          renamed: renames.moved.length,
+          renamesFailed: renames.failed.length,
+          moved: subprojects.moved.length,
+          failed: subprojects.failed.length,
+          projectsMoved: projects.moved.length,
+          projectsFailed: projects.failed.length,
+        },
+        'PCC hierarchy changes applied',
+      )
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC hierarchy check failed')
+    }
+  }
+
+  // Runs after the job is closed and never throws: a failed update must not fail the sync.
+  private async realignParentNameCopies(job: SnowflakeExportJob): Promise<void> {
+    const mode = effectiveSyncStepMode(this.parentNameCopiesMode, this.dryRun)
+    if (mode === 'off') return
+
+    try {
+      const qx = pgpQx(this.db)
+      const stale = await loadStaleParentNameCopies(qx)
+
+      if (mode === 'dry-run') {
+        for (const copy of stale) {
+          log.info(copy, '[dry-run] Would realign parent names copied on PCC sub-project')
+        }
+      } else {
+        await realignParentNameCopies(
+          qx,
+          stale.map((copy) => copy.segmentId),
+        )
+      }
+
+      log.info(
+        { jobId: job.id, mode, subprojects: stale.length },
+        'PCC parent name copies realigned',
+      )
+    } catch (err) {
+      log.error({ jobId: job.id, err }, 'PCC parent name copies not realigned')
+    }
+  }
+
   // Runs after the job is closed and never throws: a failed creation must not fail the sync.
   private async createMissingProjects(
     job: SnowflakeExportJob,
@@ -790,7 +961,7 @@ export class PccProjectConsumer {
     cdpSubprojects: CdpSubprojectIndex,
     cdpSegments: CdpSegmentIndex,
   ): Promise<
-    | { action: 'UPSERTED'; hierarchyMismatch: boolean }
+    | { action: 'UPSERTED'; segmentId: string; hierarchyMismatch: boolean }
     | {
         action: 'SKIPPED'
         possibleExisting: boolean
@@ -972,7 +1143,7 @@ export class PccProjectConsumer {
       )
     }
 
-    return { action: 'UPSERTED', hierarchyMismatch: hasHierarchyMismatch }
+    return { action: 'UPSERTED', segmentId: segment.id, hierarchyMismatch: hasHierarchyMismatch }
   }
 
   private sleep(ms: number): Promise<void> {
@@ -1288,6 +1459,13 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
   const nonLfAdoption = readNonLfAdoptionSettings()
   log.info({ nonLfAdoption }, 'PCC non-LF adoption settings')
 
+  const parentNameCopiesMode = readParentNameCopiesMode()
+  log.info({ parentNameCopiesMode }, 'PCC parent name copies sync settings')
+
+  const hierarchyMode = readHierarchySyncMode()
+  const hierarchyMaxMovesPerRun = readHierarchyMaxMovesPerRun()
+  log.info({ hierarchyMode, hierarchyMaxMovesPerRun }, 'PCC hierarchy sync settings')
+
   return new PccProjectConsumer(
     metadataStore,
     s3Service,
@@ -1301,5 +1479,8 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     insightsLfFlagMode,
     lfCollectionId,
     nonLfAdoption,
+    parentNameCopiesMode,
+    hierarchyMode,
+    hierarchyMaxMovesPerRun,
   )
 }

@@ -127,6 +127,7 @@ describe('loadGithubOrgTargets', () => {
         pccProjectId: 'pcc-fidopower',
         status: SegmentStatus.ARCHIVED,
         isLF: false,
+        hasInsightsProject: true,
         repos: 0,
         githubOrgsWithRepos: [],
       },
@@ -136,10 +137,22 @@ describe('loadGithubOrgTargets', () => {
         pccProjectId: SPDX,
         status: SegmentStatus.ACTIVE,
         isLF: true,
+        hasInsightsProject: true,
         repos: 0,
         githubOrgsWithRepos: [],
       },
     ])
+  })
+
+  test('tells when the sub-project has no Insights project, or only a deleted one', async ({
+    qx,
+  }) => {
+    const spdx = await createProject(qx, 'spdx', { pccProjectId: SPDX })
+    await qx.result(`UPDATE "insightsProjects" SET "deletedAt" = NOW() WHERE id = $(id)`, {
+      id: spdx.insightsProjectId,
+    })
+
+    expect(await loadGithubOrgTargets(qx, [SPDX])).toMatchObject([{ hasInsightsProject: false }])
   })
 
   test('counts the live repositories of the sub-project and names their GitHub orgs', async ({

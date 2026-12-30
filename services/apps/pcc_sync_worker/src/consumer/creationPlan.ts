@@ -199,8 +199,8 @@ export function planCreation(
   return { action: 'CREATE', segments }
 }
 
-export async function loadCdpSegmentIndex(qx: QueryExecutor): Promise<CdpSegmentIndex> {
-  const segments: CdpSegment[] = await qx.select(
+export async function loadCdpSegments(qx: QueryExecutor): Promise<CdpSegment[]> {
+  return qx.select(
     `
     SELECT id, type, slug, name, "sourceId", "parentId"
     FROM segments
@@ -208,7 +208,10 @@ export async function loadCdpSegmentIndex(qx: QueryExecutor): Promise<CdpSegment
     `,
     { tenantId: DEFAULT_TENANT_ID },
   )
-  return buildCdpSegmentIndex(segments)
+}
+
+export async function loadCdpSegmentIndex(qx: QueryExecutor): Promise<CdpSegmentIndex> {
+  return buildCdpSegmentIndex(await loadCdpSegments(qx))
 }
 
 export interface CreationSummary {

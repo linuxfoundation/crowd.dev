@@ -6,5 +6,7 @@ export type {
   ParsedPccProject,
   PccHierarchyNode,
   PccParentMetadata,
+  PccParentRef,
   PccParquetRow,
+  PccPlacementTarget,
 } from './types'

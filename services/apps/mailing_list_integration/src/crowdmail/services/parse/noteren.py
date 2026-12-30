@@ -15,7 +15,6 @@ import email.policy
 import email.utils
 import json
 import logging
-import re
 import subprocess
 import sys
 import urllib.parse
@@ -144,16 +143,41 @@ def get_body_raw(msg: bytes) -> str:
     # means that the header is done, so then the rest is the "body" which is
     # all we will need.
     header_over = False
-    mbody = ""
+    body_lines = []
     for line in iter(msg.decode("utf-8", errors="replace").splitlines()):
         if header_over:
-            mbody = mbody + line + "\n"
+            body_lines.append(line + "\n")
             continue
 
         if len(line) == 0:
             header_over = True
 
-    return mbody
+    return "".join(body_lines)
+
+
+def _address_before_last_closing_bracket(line: str) -> str | None:
+    closing_bracket = line.rfind(">")
+    if closing_bracket == -1:
+        return None
+    return line[:closing_bracket]
+
+
+def _split_name_and_address(author: str) -> tuple[str, str] | None:
+    text = author.lstrip()
+    first_line, newline, continuation = text.partition("\n")
+
+    if newline:
+        folded = continuation.lstrip()
+        if folded.startswith("<"):
+            address = _address_before_last_closing_bracket(folded[1:].partition("\n")[0])
+            if address is not None:
+                return first_line, address
+
+    closing_bracket = first_line.rfind(">")
+    opening_bracket = first_line.rfind("<", 0, max(closing_bracket, 0))
+    if opening_bracket == -1:
+        return None
+    return first_line[:opening_bracket], first_line[opening_bracket + 1 : closing_bracket]
 
 
 # Parse out a name/email from an email "From:" line or string
@@ -168,10 +192,9 @@ def parse_author(author: str) -> tuple[str, str]:
     if author.startswith("From: "):
         author = author[6:]
 
-    author_pattern = re.compile(r"\s*(.*)\s*<(.*)>")
-    match = author_pattern.match(author)
-    if match:
-        author_name, author_email = match.groups()
+    name_and_address = _split_name_and_address(author)
+    if name_and_address:
+        author_name, author_email = name_and_address
         author_name = author_name.rstrip().replace('"', "")
 
     # Sometimes there is no "<...>" in a From line (these are mailing lists...)
@@ -245,6 +268,8 @@ def parse_email(
 
     # Grab the subject
     subject = e.get("Subject", None)
+    if subject is not None:
+        subject = str(subject)
 
     # Grab the date and convert it to ISO format
     date = ""

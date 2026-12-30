@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from loguru import logger
 
+from crowdmail.services.parse.parse_process import stop_parse_process
 from crowdmail.settings import WORKER_SHUTDOWN_TIMEOUT_SEC
 from crowdmail.worker.list_worker import run_worker, shutdown_worker
 
@@ -36,6 +37,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     await worker_task
                 except asyncio.CancelledError:
                     pass
+        stop_parse_process()
 
 
 app = FastAPI(lifespan=lifespan)

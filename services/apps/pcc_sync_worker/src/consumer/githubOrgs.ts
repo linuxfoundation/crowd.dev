@@ -5,8 +5,38 @@ import type { SyncStepMode } from './syncStepMode'
 export const GITHUB_ORGS_PLATFORM = 'pcc-github'
 export const GITHUB_ORGS_SOURCE_NAME = 'itx-github-orgs'
 
+export const GITHUB_ORG_REPO_LIMIT = 100
+
+const DEFAULT_MAX_ORGS_CONNECTED_PER_RUN = 10
+const DEFAULT_MAX_REPOS_CONNECTED_PER_RUN = 200
+
 export function readGithubOrgSyncMode(): SyncStepMode {
   return readSyncStepMode(process.env.PCC_GITHUB_ORG_SYNC)
+}
+
+export interface GithubOrgConnectionLimits {
+  maxOrgsPerRun: number
+  maxReposPerRun: number
+}
+
+function positiveInteger(value: string | undefined, fallback: number): number {
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+export function readGithubOrgConnectionLimits(
+  env: NodeJS.ProcessEnv = process.env,
+): GithubOrgConnectionLimits {
+  return {
+    maxOrgsPerRun: positiveInteger(
+      env.PCC_GITHUB_ORG_SYNC_MAX_PER_RUN,
+      DEFAULT_MAX_ORGS_CONNECTED_PER_RUN,
+    ),
+    maxReposPerRun: positiveInteger(
+      env.PCC_GITHUB_ORG_SYNC_MAX_REPOS_PER_RUN,
+      DEFAULT_MAX_REPOS_CONNECTED_PER_RUN,
+    ),
+  }
 }
 
 export interface PccGithubOrg {

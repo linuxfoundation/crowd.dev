@@ -49,7 +49,9 @@ import {
 import { IDbMember } from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/member.data'
 import MemberRepository from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/member.repo'
 import RequestedForErasureMemberIdentitiesRepository from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/requestedForErasureMemberIdentities.repo'
-import SettingsRepository from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/settings.repo'
+import SettingsRepository, {
+  isInvalidActivityTypeKey,
+} from '@crowd/data-access-layer/src/old/apps/data_sink_worker/repo/settings.repo'
 import { QueryExecutor, dbStoreQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { DEFAULT_ACTIVITY_TYPE_SETTINGS, GithubActivityType } from '@crowd/integrations'
 import { Logger, LoggerBase, logExecutionTimeV2 } from '@crowd/logging'
@@ -606,6 +608,18 @@ export default class ActivityService extends LoggerBase {
       if (!activity) {
         this.log.warn({ platform }, 'Activity data is missing, skipping and marking as processed.')
         results.set(resultId, { success: true })
+        continue
+      }
+
+      if (isInvalidActivityTypeKey(platform) || isInvalidActivityTypeKey(activity.type)) {
+        this.log.error(
+          { platform, type: activity.type },
+          'Activity has an invalid platform or type.',
+        )
+        results.set(resultId, {
+          success: false,
+          err: new UnrepeatableError('Activity has an invalid platform or type.'),
+        })
         continue
       }
 
