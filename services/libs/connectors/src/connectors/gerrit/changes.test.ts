@@ -79,7 +79,8 @@ async function collect(gen: AsyncGenerator<GerritWalkedChange[]>): Promise<Gerri
   return pages
 }
 
-const QUERY_TERM = /(after|before):"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) \+0000"|-change:(\d+)/g
+const QUERY_TERM =
+  /(after|before):"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d{3})?) \+0000"|-change:(\d+)/g
 
 function fakeGerritServer(changes: Map<number, string>, afterRequest: () => void) {
   const configs: AxiosRequestConfig[] = []
@@ -89,7 +90,7 @@ function fakeGerritServer(changes: Map<number, string>, afterRequest: () => void
       configs.push(config)
       const { q, n, start } = config.params
       let after = -Infinity
-      let beforeSecond = Infinity
+      let before = Infinity
       const excluded = new Set<number>()
       for (const [, name, day, time, number] of q.matchAll(QUERY_TERM)) {
         if (number) {
@@ -97,13 +98,13 @@ function fakeGerritServer(changes: Map<number, string>, afterRequest: () => void
         } else if (name === 'after') {
           after = Date.parse(`${day}T${time}Z`)
         } else {
-          beforeSecond = Date.parse(`${day}T${time}Z`)
+          before = Date.parse(`${day}T${time}Z`)
         }
       }
       const result = [...changes]
         .map(([number, updated]) => ({ number, updated, at: Date.parse(`${updated}Z`) }))
         .filter(({ number, at }) => !excluded.has(number) && at > after)
-        .filter(({ at }) => Math.floor(at / 1000) * 1000 <= beforeSecond)
+        .filter(({ at }) => at <= before)
         .sort((a, b) => b.at - a.at || b.number - a.number)
       const page = result.slice(start, start + n)
       afterRequest()
