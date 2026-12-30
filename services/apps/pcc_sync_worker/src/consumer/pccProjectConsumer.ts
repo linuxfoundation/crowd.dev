@@ -42,9 +42,11 @@ import { GITHUB_ORGS_PLATFORM } from './githubOrgs'
 import { processGithubOrgsJob } from './githubOrgsJob'
 import {
   applyHierarchyMoves,
+  createMissingProject,
   moveProjectToGroup,
   moveSubprojectInGroup,
   moveSubprojectToOtherGroup,
+  projectCreationsOfThisRun,
   projectMovesOfThisRun,
   renameParent,
   renamesOfThisRun,
@@ -766,6 +768,17 @@ export class PccProjectConsumer {
         log.error({ jobId: job.id, error, ...rename }, 'PCC parent not renamed')
       }
 
+      const creations = await applyHierarchyMoves(
+        projectCreationsOfThisRun(plan.changes),
+        (creation) => createMissingProject(qx, creation),
+      )
+      for (const creation of creations.moved) {
+        log.info({ jobId: job.id, ...creation }, 'PCC project created for its sub-projects')
+      }
+      for (const { move: creation, error } of creations.failed) {
+        log.error({ jobId: job.id, error, ...creation }, 'PCC project not created')
+      }
+
       const subprojects = await applyHierarchyMoves(
         subprojectMovesInGroupOfThisRun(plan.changes),
         (move) => moveSubprojectInGroup(qx, move),
@@ -799,6 +812,8 @@ export class PccProjectConsumer {
           jobId: job.id,
           renamed: renames.moved.length,
           renamesFailed: renames.failed.length,
+          projectsCreated: creations.moved.length,
+          projectCreationsFailed: creations.failed.length,
           moved: subprojectsMoved.length,
           failed: subprojectsFailed.length,
           projectsMoved: projects.moved.length,

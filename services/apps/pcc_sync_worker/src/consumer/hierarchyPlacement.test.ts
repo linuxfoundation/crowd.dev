@@ -45,8 +45,8 @@ const supplyChainProject = segment(SegmentType.PROJECT, SUPPLY_CHAIN, { parentId
 const slsaProject = segment(SegmentType.PROJECT, SLSA, { parentId: openssfGroup.id })
 const slsaSubproject = segment(SegmentType.SUB_PROJECT, SLSA, { parentId: slsaProject.id })
 
-function ref({ pccProjectId, name }: PccHierarchyNode) {
-  return { pccProjectId, name }
+function ref({ pccProjectId, name, slug }: PccHierarchyNode) {
+  return { pccProjectId, name, slug }
 }
 
 function target(group: PccHierarchyNode, project: PccHierarchyNode): PccPlacementTarget {

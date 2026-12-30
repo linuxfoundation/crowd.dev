@@ -6,6 +6,7 @@ import type { PccHierarchyNode, PccPlacementTarget } from '../parser'
 import type { CdpSegment } from './creationPlan'
 import { buildCdpHierarchy, checkHierarchyPlacements } from './hierarchyPlacement'
 import type { SyncedPccProject } from './hierarchyPlacement'
+import type { PlannedHierarchyChange } from './hierarchyPlan'
 import {
   countByKindAndStep,
   planHierarchyChanges,
@@ -44,8 +45,8 @@ function synced(
   project: PccHierarchyNode,
 ): SyncedPccProject {
   const placementTarget: PccPlacementTarget = {
-    group: { pccProjectId: group.pccProjectId, name: group.name },
-    project: { pccProjectId: project.pccProjectId, name: project.name },
+    group: { pccProjectId: group.pccProjectId, name: group.name, slug: group.slug },
+    project: { pccProjectId: project.pccProjectId, name: project.name, slug: project.slug },
   }
   return {
     pccProjectId: leaf.pccProjectId,
@@ -63,6 +64,10 @@ function plan(segments: CdpSegment[], projects: SyncedPccProject[], maxMovesPerR
   )
 }
 
+function stepsBySegment(changes: PlannedHierarchyChange[]) {
+  return changes.map((change) => ['segmentId' in change ? change.segmentId : null, change.step])
+}
+
 const TLF = node('tlf', 'The Linux Foundation')
 const ORAN = node('oran', 'O-RAN Software Community')
 const RIC = node('ric', 'O-RAN RIC')
@@ -78,6 +83,7 @@ const openssfGroup = segment(SegmentType.PROJECT_GROUP, OPENSSF)
 const supplyChainProject = segment(SegmentType.PROJECT, SUPPLY_CHAIN, openssfGroup)
 const slsa = ownProject(SLSA, openssfGroup)
 const s2c2f = ownProject(S2C2F, openssfGroup)
+const slsaUnderSupplyChain = segment(SegmentType.SUB_PROJECT, SLSA, supplyChainProject)
 
 describe('readHierarchyMaxMovesPerRun', () => {
   test('reads a positive whole number', () => {
@@ -262,8 +268,8 @@ describe('planHierarchyChanges', () => {
           pccProjectId: 'pcc-valkey-search',
           segmentId: search.id,
           placementTarget: {
-            group: { pccProjectId: 'pcc-valkey-group', name: 'Valkey' },
-            project: { pccProjectId: VALKEY.pccProjectId, name: VALKEY.name },
+            group: { pccProjectId: 'pcc-valkey-group', name: 'Valkey', slug: 'valkey-group' },
+            project: { pccProjectId: VALKEY.pccProjectId, name: VALKEY.name, slug: VALKEY.slug },
           },
         },
       ],
@@ -297,7 +303,7 @@ describe('planHierarchyChanges', () => {
       ],
     )
 
-    expect(result.changes.map(({ segmentId, step }) => [segmentId, step])).toEqual([
+    expect(stepsBySegment(result.changes)).toEqual([
       [slsa.subproject.id, 'this-run'],
       [twin.id, 'hold-slug-taken'],
     ])
@@ -325,7 +331,7 @@ describe('planHierarchyChanges', () => {
       ],
     )
 
-    expect(result.changes.map(({ segmentId, step }) => [segmentId, step])).toEqual([
+    expect(stepsBySegment(result.changes)).toEqual([
       [slsa.subproject.id, 'this-run'],
       [twin.id, 'hold-slug-taken'],
     ])
@@ -396,7 +402,7 @@ describe('planHierarchyChanges', () => {
       [synced(SLSA, OPENSSF, SUPPLY_CHAIN), synced(S2C2F, OPENSSF, SUPPLY_CHAIN)],
     )
 
-    expect(result.changes.map(({ segmentId, step }) => [segmentId, step])).toEqual([
+    expect(stepsBySegment(result.changes)).toEqual([
       [unnamedSlsa.id, 'this-run'],
       [s2c2f.subproject.id, 'this-run'],
     ])
@@ -413,10 +419,13 @@ describe('planHierarchyChanges', () => {
       [synced(VALKEY, TLF, VALKEY), synced(search, OPENSSF, node('not-in-cdp'))],
     )
 
-    expect(result.changes).toMatchObject([{ kind: 'move-project', step: 'hold-groups-disagree' }])
+    expect(result.changes).toMatchObject([
+      { kind: 'create-project', pccProjectId: 'pcc-not-in-cdp' },
+      { kind: 'move-project', step: 'hold-groups-disagree' },
+    ])
   })
 
-  test('renames a parent that carries the PCC id even when the placement is not planned', () => {
+  test('renames a parent that carries the PCC id even when the project is still to create', () => {
     const renamedGroup = { ...openssfGroup, name: 'Open Source Security Foundation' }
 
     const result = plan(
@@ -425,8 +434,11 @@ describe('planHierarchyChanges', () => {
     )
 
     expect(result).toMatchObject({
-      changes: [{ kind: 'rename', segmentId: openssfGroup.id, to: 'OpenSSF' }],
-      notPlanned: { 'create-parent': 1 },
+      changes: [
+        { kind: 'rename', segmentId: openssfGroup.id, to: 'OpenSSF' },
+        { kind: 'create-project', pccProjectId: 'pcc-supply-chain' },
+      ],
+      notPlanned: {},
     })
   })
 
@@ -490,11 +502,93 @@ describe('planHierarchyChanges', () => {
     ])
   })
 
+  test('plans the project PCC has and CDP misses, under the group of PCC', () => {
+    const result = plan(
+      [tlfGroup, openssfGroup, supplyChainProject, slsaUnderSupplyChain],
+      [{ ...synced(SLSA, TLF, SLSA), segmentId: slsaUnderSupplyChain.id }],
+    )
+
+    expect(result).toEqual({
+      changes: [
+        {
+          kind: 'create-project',
+          pccProjectId: 'pcc-slsa',
+          projectName: 'SLSA',
+          projectSlug: 'slsa',
+          group: { segmentId: tlfGroup.id, name: 'The Linux Foundation' },
+          step: 'this-run',
+          pccProjectIds: ['pcc-slsa'],
+        },
+      ],
+      notPlanned: {},
+    })
+  })
+
+  test('plans one creation for the sub-projects that miss the same project', () => {
+    const tools = node('slsa-tools')
+    const toolsSubproject = segment(SegmentType.SUB_PROJECT, tools, supplyChainProject)
+
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsaUnderSupplyChain, toolsSubproject],
+      [
+        { ...synced(SLSA, OPENSSF, SLSA), segmentId: slsaUnderSupplyChain.id },
+        synced(tools, OPENSSF, SLSA),
+      ],
+    )
+
+    expect(result.changes).toMatchObject([
+      { kind: 'create-project', step: 'this-run', pccProjectIds: ['pcc-slsa', 'pcc-slsa-tools'] },
+    ])
+  })
+
+  test('holds the creation when the group already has a project with that slug', () => {
+    const sameSlug = segment(SegmentType.PROJECT, node('slsa-old'), openssfGroup, { slug: 'slsa' })
+
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsaUnderSupplyChain, sameSlug],
+      [{ ...synced(SLSA, OPENSSF, SLSA), segmentId: slsaUnderSupplyChain.id }],
+    )
+
+    expect(result.changes).toMatchObject([{ kind: 'create-project', step: 'hold-slug-taken' }])
+  })
+
+  test('holds the creation when a project of another group has that slug', () => {
+    const sameSlug = segment(SegmentType.PROJECT, node('slsa-old'), tlfGroup, { slug: 'slsa' })
+
+    const result = plan(
+      [tlfGroup, openssfGroup, supplyChainProject, slsaUnderSupplyChain, sameSlug],
+      [{ ...synced(SLSA, OPENSSF, SLSA), segmentId: slsaUnderSupplyChain.id }],
+    )
+
+    expect(result.changes).toMatchObject([{ kind: 'create-project', step: 'hold-slug-taken' }])
+  })
+
+  test('does not plan a creation when PCC gives no slug for the project', () => {
+    const withoutSlug = synced(SLSA, OPENSSF, SLSA)
+    if (withoutSlug.placementTarget) withoutSlug.placementTarget.project.slug = null
+
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsaUnderSupplyChain],
+      [{ ...withoutSlug, segmentId: slsaUnderSupplyChain.id }],
+    )
+
+    expect(result).toEqual({ changes: [], notPlanned: { 'create-parent': 1 } })
+  })
+
+  test('does not plan a creation when the group is missing too', () => {
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsaUnderSupplyChain],
+      [{ ...synced(SLSA, TLF, SLSA), segmentId: slsaUnderSupplyChain.id }],
+    )
+
+    expect(result).toEqual({ changes: [], notPlanned: { 'create-parent': 1 } })
+  })
+
   test('counts the projects it does not plan', () => {
     const result = plan(
       [openssfGroup, slsa.project, slsa.subproject, s2c2f.project, s2c2f.subproject],
       [
-        synced(SLSA, OPENSSF, SUPPLY_CHAIN),
+        synced(SLSA, TLF, SUPPLY_CHAIN),
         synced(S2C2F, TLF, S2C2F),
         { pccProjectId: 'pcc-x', segmentId: 'missing', placementTarget: null },
       ],

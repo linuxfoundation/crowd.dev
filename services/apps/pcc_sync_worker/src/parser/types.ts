@@ -66,6 +66,7 @@ export interface PccParentMetadata {
 export interface PccParentRef {
   pccProjectId: string
   name: string
+  slug: string | null
 }
 
 export interface PccPlacementTarget {
