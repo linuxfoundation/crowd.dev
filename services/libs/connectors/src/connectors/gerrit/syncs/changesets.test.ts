@@ -65,7 +65,8 @@ function fakeDeps(answers: (GerritChangeInfo[] | Error)[]): GerritDeps & { queri
   }
 }
 
-const QUERY_TERM = /(after|before):"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d{3})?) \+0000"|-change:(\d+)/g
+const QUERY_TERM =
+  /(after|before):"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d{3})?) \+0000"|-change:(\d+)/g
 
 function parseQuery(q: string): { after: number; before: number; excluded: Set<number> } {
   const query = { after: -Infinity, before: Infinity, excluded: new Set<number>() }
