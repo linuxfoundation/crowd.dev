@@ -44,10 +44,12 @@ import {
   applyHierarchyMoves,
   moveProjectToGroup,
   moveSubprojectInGroup,
+  moveSubprojectToOtherGroup,
   projectMovesOfThisRun,
   renameParent,
   renamesOfThisRun,
   subprojectMovesInGroupOfThisRun,
+  subprojectMovesToOtherGroupOfThisRun,
 } from './hierarchyApply'
 import {
   buildCdpHierarchy,
@@ -768,12 +770,6 @@ export class PccProjectConsumer {
         subprojectMovesInGroupOfThisRun(plan.changes),
         (move) => moveSubprojectInGroup(qx, move),
       )
-      for (const move of subprojects.moved) {
-        log.info({ jobId: job.id, ...move }, 'PCC sub-project moved under its PCC project')
-      }
-      for (const { move, error } of subprojects.failed) {
-        log.error({ jobId: job.id, error, ...move }, 'PCC sub-project not moved')
-      }
 
       const projects = await applyHierarchyMoves(projectMovesOfThisRun(plan.changes), (move) =>
         moveProjectToGroup(qx, move),
@@ -785,13 +781,26 @@ export class PccProjectConsumer {
         log.error({ jobId: job.id, error, ...move }, 'PCC project not moved')
       }
 
+      const subprojectsToOtherGroup = await applyHierarchyMoves(
+        subprojectMovesToOtherGroupOfThisRun(plan.changes),
+        (move) => moveSubprojectToOtherGroup(qx, move),
+      )
+      const subprojectsMoved = [...subprojects.moved, ...subprojectsToOtherGroup.moved]
+      const subprojectsFailed = [...subprojects.failed, ...subprojectsToOtherGroup.failed]
+      for (const move of subprojectsMoved) {
+        log.info({ jobId: job.id, ...move }, 'PCC sub-project moved under its PCC project')
+      }
+      for (const { move, error } of subprojectsFailed) {
+        log.error({ jobId: job.id, error, ...move }, 'PCC sub-project not moved')
+      }
+
       log.info(
         {
           jobId: job.id,
           renamed: renames.moved.length,
           renamesFailed: renames.failed.length,
-          moved: subprojects.moved.length,
-          failed: subprojects.failed.length,
+          moved: subprojectsMoved.length,
+          failed: subprojectsFailed.length,
           projectsMoved: projects.moved.length,
           projectsFailed: projects.failed.length,
         },
