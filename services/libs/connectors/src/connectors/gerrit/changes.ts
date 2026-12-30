@@ -1,7 +1,7 @@
 import type { Logger } from '@crowd/logging'
 
 import { ProviderContractError } from '../../http/errors'
-import { formatGerritQueryDate } from './channel'
+import { formatGerritQueryDate, parseGerritTimestamp } from './channel'
 import type { GerritDeps } from './deps'
 import { gerritGet } from './http'
 import type { GerritChangeInfo } from './types'
@@ -21,37 +21,55 @@ export interface GerritChangeWindow {
   updatedBefore?: Date
 }
 
+// Pages by the update time cursor, with an offset only while a whole page shares one second:
+// offset paging over a window that shrinks mid-walk would skip the row at a page boundary.
 export async function* listChangesInWindow(
   deps: GerritDeps,
   window: GerritChangeWindow,
   log: Logger,
 ): AsyncGenerator<GerritChangeInfo[]> {
-  const q = changeQuery(deps.project, window)
+  let before = window.updatedBefore && nextWholeSecond(window.updatedBefore)
   let start = 0
   for (;;) {
     const page = await gerritGet<GerritChangeInfo[]>(
       deps.http,
       deps.host,
       '/changes/',
-      { q, o: [...GERRIT_CHANGE_OPTIONS], n: PAGE_SIZE, start },
+      {
+        q: changeQuery(deps.project, window.updatedAfter, before),
+        o: [...GERRIT_CHANGE_OPTIONS],
+        n: PAGE_SIZE,
+        start,
+      },
       log,
     )
     assertChangesOfProject(page, deps.project)
-    if (page.length > 0) {
-      yield page
-    }
-    if (!page[page.length - 1]?._more_changes) {
+    if (page.length === 0) {
       return
     }
-    start += page.length
+    yield page
+    if (!page[page.length - 1]._more_changes) {
+      return
+    }
+    const nextBefore = nextWholeSecond(oldestUpdated(page))
+    if (before && nextBefore.getTime() >= before.getTime()) {
+      start += page.length
+    } else {
+      before = nextBefore
+      start = 0
+    }
   }
 }
 
-function changeQuery(project: string, { updatedAfter, updatedBefore }: GerritChangeWindow): string {
+function changeQuery(project: string, updatedAfter: Date, before: Date | undefined): string {
   const after = `project:${project} after:"${formatGerritQueryDate(updatedAfter)}"`
-  return updatedBefore
-    ? `${after} before:"${formatGerritQueryDate(nextWholeSecond(updatedBefore))}"`
-    : after
+  return before ? `${after} before:"${formatGerritQueryDate(before)}"` : after
+}
+
+function oldestUpdated(page: GerritChangeInfo[]): Date {
+  return new Date(
+    Math.min(...page.map((change) => Date.parse(parseGerritTimestamp(change.updated)))),
+  )
 }
 
 // Gerrit compares before: at second precision, so the bound sits past the whole second of the

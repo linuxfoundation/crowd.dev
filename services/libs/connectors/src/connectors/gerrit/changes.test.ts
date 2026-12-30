@@ -75,29 +75,63 @@ async function collect(gen: AsyncGenerator<GerritChangeInfo[]>): Promise<GerritC
 }
 
 describe('listChangesInWindow', () => {
-  it('pages through the changes of the project updated after the date', async () => {
-    const firstPage = Array.from({ length: 100 }, (_, i) =>
-      change(i + 1, i === 99 ? { _more_changes: true } : {}),
-    )
-    const http = fakeHttp([firstPage, [change(101)]])
+  it('pages by the oldest update time of each page, from the first page on', async () => {
+    const updatedAt = (time: string) => ({ updated: `2026-12-02 ${time}` })
+    const http = fakeHttp([
+      [
+        change(5, updatedAt('12:00:00.000000000')),
+        change(4, { ...updatedAt('11:30:00.700000000'), _more_changes: true }),
+      ],
+      [
+        change(4, updatedAt('11:30:00.700000000')),
+        change(3, { ...updatedAt('09:15:00.000000000'), _more_changes: true }),
+      ],
+      [change(2, updatedAt('08:00:00.000000000'))],
+    ])
 
     const pages = await collect(
       listChangesInWindow(deps(http), { updatedAfter: UPDATED_AFTER }, log),
     )
 
-    expect(pages.map((page) => page.length)).toEqual([100, 1])
-    expect(http.configs.map((config) => config.url)).toEqual([
-      `https://${HOST}/changes/`,
-      `https://${HOST}/changes/`,
-    ])
-    expect(http.configs.map((config) => config.params)).toEqual(
-      [0, 100].map((start) => ({
-        q: 'project:releng/builder after:"2026-12-01 10:00:00 +0000"',
-        o: [...GERRIT_CHANGE_OPTIONS],
-        n: 100,
-        start,
-      })),
+    expect(pages.map((page) => page.map(({ _number }) => _number))).toEqual([[5, 4], [4, 3], [2]])
+    expect(http.configs.map((config) => config.url)).toEqual(
+      Array(3).fill(`https://${HOST}/changes/`),
     )
+    const after = 'project:releng/builder after:"2026-12-01 10:00:00 +0000"'
+    expect(http.configs.map((config) => config.params)).toEqual(
+      [
+        after,
+        `${after} before:"2026-12-02 11:30:01 +0000"`,
+        `${after} before:"2026-12-02 09:15:01 +0000"`,
+      ].map((q) => ({ q, o: [...GERRIT_CHANGE_OPTIONS], n: 100, start: 0 })),
+    )
+  })
+
+  it('moves by offset while a whole page shares the boundary second', async () => {
+    const sameSecond = { updated: '2026-12-02 11:30:00.000000000' }
+    const http = fakeHttp([
+      [change(6, sameSecond), change(5, { ...sameSecond, _more_changes: true })],
+      [change(4, sameSecond), change(3, { ...sameSecond, _more_changes: true })],
+      [change(2, { updated: '2026-12-02 10:00:00.000000000', _more_changes: true })],
+      [change(1, { updated: '2026-12-02 09:00:00.000000000' })],
+    ])
+
+    await collect(
+      listChangesInWindow(
+        deps(http),
+        { updatedAfter: UPDATED_AFTER, updatedBefore: new Date('2026-12-02T11:30:00.000Z') },
+        log,
+      ),
+    )
+
+    expect(
+      http.configs.map(({ params }) => [params.q.replace(/^.* before:/, 'before:'), params.start]),
+    ).toEqual([
+      ['before:"2026-12-02 11:30:01 +0000"', 0],
+      ['before:"2026-12-02 11:30:01 +0000"', 2],
+      ['before:"2026-12-02 11:30:01 +0000"', 4],
+      ['before:"2026-12-02 10:00:01 +0000"', 0],
+    ])
   })
 
   it.each([

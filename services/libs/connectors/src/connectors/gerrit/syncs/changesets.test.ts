@@ -65,6 +65,54 @@ function fakeDeps(answers: (GerritChangeInfo[] | Error)[]): GerritDeps & { queri
   }
 }
 
+const QUERY_DATE = /(after|before):"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) \+0000"/g
+
+function queryBounds(q: string): { after: number; before: number } {
+  const bounds = { after: -Infinity, before: Infinity }
+  for (const [, name, day, time] of q.matchAll(QUERY_DATE)) {
+    bounds[name as 'after' | 'before'] = Date.parse(`${day}T${time}Z`)
+  }
+  return bounds
+}
+
+function fakeGerritServer(
+  changes: Map<number, string>,
+  pageSize: number,
+  afterRequest: (requestIndex: number) => void,
+): GerritDeps {
+  let requests = 0
+  const http = {
+    request: vi.fn(async ({ params }: AxiosRequestConfig) => {
+      const { after, before } = queryBounds(params.q)
+      const inWindow = [...changes]
+        .map(([number, updated]) => ({
+          number,
+          updated,
+          at: Date.parse(updated.replace(' ', 'T') + 'Z'),
+        }))
+        .filter(({ at }) => at > after && at < before)
+        .sort((a, b) => b.at - a.at)
+      const page = inWindow.slice(params.start, params.start + pageSize)
+      const more = params.start + pageSize < inWindow.length
+      afterRequest(requests++)
+      return `)]}'\n${JSON.stringify(
+        page.map(({ number, updated }, i) =>
+          change(number, updated, more && i === page.length - 1),
+        ),
+      )}`
+    }),
+    requestCount: () => requests,
+    tokenGroupRefusal: () => null,
+  } as unknown as ConnectorHttp
+  return {
+    host: 'gerrit.example.org/r',
+    project: PROJECT,
+    http,
+    members: {} as GerritMemberResolver,
+    log,
+  }
+}
+
 async function mapChange(source: GerritChangeInfo): Promise<GerritActivity[]> {
   return [{ sourceId: String(source._number) } as GerritActivity]
 }
@@ -107,7 +155,7 @@ describe('runChangeWindowSync', () => {
 
     expect(deps.queries).toEqual([
       'project:releng/builder after:"2026-12-03 12:00:00 +0000"',
-      'project:releng/builder after:"2026-12-03 12:00:00 +0000"',
+      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:16 +0000"',
     ])
     expect(vi.mocked(ctx.emit).mock.calls).toEqual([
       [[{ sourceId: '3' }, { sourceId: '2' }]],
@@ -174,6 +222,36 @@ describe('runChangeWindowSync', () => {
       ],
       [{ updatedAfter: EARLIER_RUN_START_MINUS_OVERLAP }],
     ])
+  })
+
+  it('reads every change of a resumed walk when one leaves the window while it pages', async () => {
+    const changes = new Map(
+      [1, 2, 3, 4, 5, 6].map((number) => [
+        number,
+        `2026-12-04 ${String(5 + number).padStart(2, '0')}:00:00.000000000`,
+      ]),
+    )
+    const deps = fakeGerritServer(changes, 2, (requestIndex) => {
+      if (requestIndex === 0) {
+        changes.set(6, '2026-12-05 11:59:00.000000000')
+      }
+    })
+    const ctx = context(deps, {
+      updatedAfter: UPDATED_AFTER,
+      startedAt: EARLIER_RUN_START,
+      updatedBefore: '2026-12-04T12:00:00.000Z',
+    })
+
+    expect(await runChangeWindowSync(ctx, mapChange)).toEqual({ complete: true })
+
+    const emitted = new Set(
+      vi
+        .mocked(ctx.emit)
+        .mock.calls.flatMap(([records]) =>
+          (records as GerritActivity[]).map(({ sourceId }) => sourceId),
+        ),
+    )
+    expect([...emitted].sort()).toEqual(['1', '2', '3', '4', '5', '6'])
   })
 
   it('fails without ending the walk when listing fails', async () => {
