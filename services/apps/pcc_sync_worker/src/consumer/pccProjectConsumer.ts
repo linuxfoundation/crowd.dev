@@ -45,6 +45,8 @@ import {
   moveProjectToGroup,
   moveSubprojectInGroup,
   projectMovesOfThisRun,
+  renameParent,
+  renamesOfThisRun,
   subprojectMovesInGroupOfThisRun,
 } from './hierarchyApply'
 import {
@@ -752,6 +754,16 @@ export class PccProjectConsumer {
         log.warn({ jobId: job.id }, 'PCC hierarchy changes not applied: export has several files')
         return
       }
+      const renames = await applyHierarchyMoves(renamesOfThisRun(plan.changes), (rename) =>
+        renameParent(qx, rename),
+      )
+      for (const rename of renames.moved) {
+        log.info({ jobId: job.id, ...rename }, 'PCC parent renamed as in PCC')
+      }
+      for (const { move: rename, error } of renames.failed) {
+        log.error({ jobId: job.id, error, ...rename }, 'PCC parent not renamed')
+      }
+
       const subprojects = await applyHierarchyMoves(
         subprojectMovesInGroupOfThisRun(plan.changes),
         (move) => moveSubprojectInGroup(qx, move),
@@ -776,6 +788,8 @@ export class PccProjectConsumer {
       log.info(
         {
           jobId: job.id,
+          renamed: renames.moved.length,
+          renamesFailed: renames.failed.length,
           moved: subprojects.moved.length,
           failed: subprojects.failed.length,
           projectsMoved: projects.moved.length,

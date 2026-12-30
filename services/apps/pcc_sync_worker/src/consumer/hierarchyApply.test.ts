@@ -5,9 +5,10 @@ import { SegmentType } from '@crowd/types'
 import {
   applyHierarchyMoves,
   projectMovesOfThisRun,
+  renamesOfThisRun,
   subprojectMovesInGroupOfThisRun,
 } from './hierarchyApply'
-import type { ProjectMove, SubprojectMove } from './hierarchyApply'
+import type { ParentRename, ProjectMove, SubprojectMove } from './hierarchyApply'
 import type { PlannedHierarchyChange } from './hierarchyPlan'
 
 function move(overrides: Partial<SubprojectMove> = {}): SubprojectMove {
@@ -39,6 +40,28 @@ function projectMove(overrides: Partial<ProjectMove> = {}): ProjectMove {
     ...overrides,
   }
 }
+
+function rename(overrides: Partial<ParentRename> = {}): ParentRename {
+  return {
+    kind: 'rename',
+    segmentId: 'group-openssf',
+    segmentType: SegmentType.PROJECT_GROUP,
+    from: 'Open Source Security Foundation',
+    to: 'OpenSSF',
+    step: 'this-run',
+    pccProjectIds: ['pcc-slsa'],
+    ...overrides,
+  }
+}
+
+describe('renamesOfThisRun', () => {
+  test('keeps the renames and leaves the moves', () => {
+    const group = rename()
+    const project = rename({ segmentId: 'project-slsa', segmentType: SegmentType.PROJECT })
+
+    expect(renamesOfThisRun([move(), group, projectMove(), project])).toEqual([group, project])
+  })
+})
 
 describe('projectMovesOfThisRun', () => {
   test('keeps the project moves of this run', () => {
