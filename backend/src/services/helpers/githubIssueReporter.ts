@@ -16,11 +16,14 @@ interface IProjectField {
   options?: { id: string; name: string }[]
 }
 
-const PROJECT_QUERY = `query($owner: String!, $number: Int!) {
+const PROJECT_QUERY = `query($owner: String!, $number: Int!, $after: String) {
   organization(login: $owner) {
     projectV2(number: $number) {
       id
-      fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } }
+      fields(first: 50, after: $after) {
+        nodes { ... on ProjectV2SingleSelectField { id name options { id name } } }
+        pageInfo { hasNextPage endCursor }
+      }
     }
   }
 }`
@@ -69,20 +72,40 @@ export async function createInternalIssue(
   // Resolve the project fields before creating the issue, so a misconfigured project fails
   // without leaving an issue outside the project.
   const [owner] = repo.split('/')
-  const { organization } = await gql<{
-    organization: { projectV2: { id: string; fields: { nodes: IProjectField[] } } | null }
-  }>(PROJECT_QUERY, { owner, number: Number(projectNumber) })
-  const project = organization.projectV2
-  if (!project) {
-    throw new Error(`Project ${owner}#${projectNumber} not found`)
-  }
+  const fields: IProjectField[] = []
+  let projectId = ''
+  let after: string | null = null
+  do {
+    const { organization } = await gql<{
+      organization: {
+        projectV2: {
+          id: string
+          fields: {
+            nodes: IProjectField[]
+            pageInfo: { hasNextPage: boolean; endCursor: string | null }
+          }
+        } | null
+      }
+    }>(PROJECT_QUERY, { owner, number: Number(projectNumber), after })
+    const project = organization.projectV2
+    if (!project) {
+      throw new Error(`Project ${owner}#${projectNumber} not found`)
+    }
+    projectId = project.id
+    fields.push(...project.fields.nodes)
+    const { hasNextPage, endCursor } = project.fields.pageInfo
+    if (hasNextPage && !endCursor) {
+      throw new Error(`Could not paginate fields of project ${owner}#${projectNumber}`)
+    }
+    after = hasNextPage ? endCursor : null
+  } while (after)
   const fieldValues = (
     [
       ['Team', projectTeam],
       ['Status', projectStatus],
     ] as const
   ).map(([fieldName, optionName]) => {
-    const field = project.fields.nodes.find((f) => f.name === fieldName)
+    const field = fields.find((f) => f.name === fieldName)
     const option = field?.options?.find((o) => o.name === optionName)
     if (!field?.id || !option) {
       throw new Error(`Project field "${fieldName}" has no option "${optionName}"`)
@@ -103,11 +126,11 @@ export async function createInternalIssue(
     await withRetry(async () => {
       const { addProjectV2ItemById } = await gql<{
         addProjectV2ItemById: { item: { id: string } }
-      }>(ADD_ITEM_MUTATION, { projectId: project.id, contentId: issue.node_id })
+      }>(ADD_ITEM_MUTATION, { projectId, contentId: issue.node_id })
 
       for (const { fieldId, optionId } of fieldValues) {
         await gql(SET_FIELD_MUTATION, {
-          projectId: project.id,
+          projectId,
           itemId: addProjectV2ItemById.item.id,
           fieldId,
           optionId,
