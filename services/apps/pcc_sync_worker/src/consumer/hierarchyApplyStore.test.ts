@@ -7,12 +7,13 @@ import { SegmentType } from '@crowd/types'
 
 import {
   HierarchyChangeNoLongerApplies,
+  createMissingProject,
   moveProjectToGroup,
   moveSubprojectInGroup,
   moveSubprojectToOtherGroup,
   renameParent,
 } from './hierarchyApply'
-import type { ParentRename, ProjectMove, SubprojectMove } from './hierarchyApply'
+import type { ParentRename, ProjectCreation, ProjectMove, SubprojectMove } from './hierarchyApply'
 
 const test = withQx(base)
 
@@ -586,5 +587,105 @@ describe('renameParent', () => {
     await expect(
       renameParent(qx, renameOf(slsaProject, SegmentType.PROJECT_GROUP, 'SLSA Framework')),
     ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+})
+
+function creationOf(
+  group: { id: string; name: string },
+  overrides: Partial<ProjectCreation> = {},
+): ProjectCreation {
+  return {
+    kind: 'create-project',
+    pccProjectId: 'pcc-scorecard',
+    projectName: 'Scorecard',
+    projectSlug: 'scorecard',
+    group: { segmentId: group.id, name: group.name },
+    step: 'this-run',
+    pccProjectIds: ['pcc-scorecard'],
+    ...overrides,
+  }
+}
+
+async function projectsOfPccProject(qx: QueryExecutor, pccProjectId: string) {
+  return qx.select(
+    `
+    SELECT name, slug, type, "isLF", "parentId", "parentName", "parentSlug", "grandparentId"
+    FROM segments
+    WHERE "sourceId" = $(pccProjectId)
+    `,
+    { pccProjectId },
+  )
+}
+
+describe('createMissingProject', () => {
+  test('creates the project under the group, linked to its PCC project', async ({ qx }) => {
+    const { group } = await createOpenssf(qx)
+
+    await createMissingProject(qx, creationOf(group))
+
+    expect(await projectsOfPccProject(qx, 'pcc-scorecard')).toEqual([
+      {
+        name: 'Scorecard',
+        slug: 'scorecard',
+        type: 'project',
+        isLF: true,
+        parentId: group.id,
+        parentName: 'OpenSSF',
+        parentSlug: 'openssf',
+        grandparentId: null,
+      },
+    ])
+  })
+
+  test('refuses when a project already carries that PCC id', async ({ qx }) => {
+    const { group } = await createOpenssf(qx)
+
+    await expect(
+      createMissingProject(qx, creationOf(group, { pccProjectId: 'pcc-valkey' })),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+
+  test('refuses when the group already has a project with that slug', async ({ qx }) => {
+    const { group } = await createOpenssf(qx)
+
+    await expect(
+      createMissingProject(qx, creationOf(group, { projectSlug: 'slsa' })),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+    expect(await projectsOfPccProject(qx, 'pcc-scorecard')).toEqual([])
+  })
+
+  test('refuses when a project of another group has that slug', async ({ qx }) => {
+    const { group } = await createOpenssf(qx)
+
+    await expect(
+      createMissingProject(qx, creationOf(group, { projectSlug: 'valkey' })),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+
+  test('refuses when another project already has that name in another case', async ({ qx }) => {
+    const { group } = await createOpenssf(qx)
+
+    await expect(
+      createMissingProject(qx, creationOf(group, { projectName: 'valkey' })),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+
+  test('refuses a group that is not LF', async ({ qx }) => {
+    const { projectGroups } = await createSegments(qx, [
+      { name: 'Community', slug: 'nonlf_community', isLF: false },
+    ])
+
+    await expect(createMissingProject(qx, creationOf(projectGroups[0].row))).rejects.toBeInstanceOf(
+      HierarchyChangeNoLongerApplies,
+    )
+    expect(await projectsOfPccProject(qx, 'pcc-scorecard')).toEqual([])
+  })
+
+  test('refuses a destination that is not a group', async ({ qx }) => {
+    const { slsaProject } = await createOpenssf(qx)
+
+    await expect(createMissingProject(qx, creationOf(slsaProject))).rejects.toBeInstanceOf(
+      HierarchyChangeNoLongerApplies,
+    )
   })
 })

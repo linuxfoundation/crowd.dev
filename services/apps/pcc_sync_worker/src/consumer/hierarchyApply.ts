@@ -1,4 +1,6 @@
 import { DEFAULT_TENANT_ID } from '@crowd/common'
+import { recordOrganizationProjectMatchesForSegment } from '@crowd/data-access-layer/src/organizations'
+import { insertSegments } from '@crowd/data-access-layer/src/segments'
 import type { QueryExecutor } from '@crowd/database'
 
 import type { PlannedHierarchyChange } from './hierarchyPlan'
@@ -39,17 +41,88 @@ export function renamesOfThisRun(changes: PlannedHierarchyChange[]): ParentRenam
   )
 }
 
-function destinationOf(change: PlannedHierarchyChange): string {
-  if (change.kind === 'rename') return ''
+export type ProjectCreation = Extract<PlannedHierarchyChange, { kind: 'create-project' }>
+
+export function projectCreationsOfThisRun(changes: PlannedHierarchyChange[]): ProjectCreation[] {
+  return changes.filter(
+    (change): change is ProjectCreation =>
+      change.kind === 'create-project' && change.step === 'this-run',
+  )
+}
+
+function describeChange(change: PlannedHierarchyChange): string {
+  if (change.kind === 'create-project') {
+    return `Group ${change.group.segmentId} or the projects around PCC project ${change.pccProjectId}`
+  }
+  if (change.kind === 'rename') return `Segment ${change.segmentId}`
   const destination = change.kind === 'move-project' ? change.toGroup : change.toProject
-  return ` or its destination ${destination.segmentId}`
+  return `Segment ${change.segmentId} or its destination ${destination.segmentId}`
 }
 
 export class HierarchyChangeNoLongerApplies extends Error {
   constructor(change: PlannedHierarchyChange) {
-    super(`Segment ${change.segmentId}${destinationOf(change)} changed since the plan was made`)
+    super(`${describeChange(change)} changed since the plan was made`)
     this.name = 'HierarchyChangeNoLongerApplies'
   }
+}
+
+export async function createMissingProject(
+  qx: QueryExecutor,
+  creation: ProjectCreation,
+): Promise<void> {
+  await qx.tx(async (tx) => {
+    const group: { id: string; name: string; slug: string } | null = await tx.selectOneOrNone(
+      `
+        SELECT g.id, g.name, g.slug
+        FROM segments g
+        WHERE g.id = $(groupId)
+          AND g."tenantId" = $(tenantId)
+          AND g.type = 'projectGroup'
+          AND g."isLF"
+          AND NOT EXISTS (
+            SELECT 1
+            FROM segments p
+            WHERE p."tenantId" = $(tenantId)
+              AND p.type = 'project'
+              AND (
+                p."sourceId" = $(pccProjectId)
+                OR LOWER(TRIM(p.name)) = LOWER(TRIM($(name)))
+                OR REGEXP_REPLACE(LOWER(p.slug), '^nonlf_', '') =
+                   REGEXP_REPLACE(LOWER($(slug)), '^nonlf_', '')
+              )
+          )
+        `,
+      {
+        groupId: creation.group.segmentId,
+        pccProjectId: creation.pccProjectId,
+        name: creation.projectName,
+        slug: creation.projectSlug,
+        tenantId: DEFAULT_TENANT_ID,
+      },
+    )
+    if (!group) throw new HierarchyChangeNoLongerApplies(creation)
+
+    const [project] = await insertSegments(
+      tx,
+      [
+        {
+          slug: creation.projectSlug,
+          name: creation.projectName,
+          sourceId: creation.pccProjectId,
+          parentId: group.id,
+          parentName: group.name,
+          parentSlug: group.slug,
+          isLF: true,
+        },
+      ],
+      true,
+      true,
+    )
+    await recordOrganizationProjectMatchesForSegment(tx, {
+      id: project.id,
+      name: creation.projectName,
+    })
+  })
 }
 
 export async function renameParent(qx: QueryExecutor, rename: ParentRename): Promise<void> {

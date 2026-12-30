@@ -523,7 +523,7 @@ describe('parsePccRow creation target', () => {
       project: {
         placementTarget: {
           group: { pccProjectId: 'pcc-0', name: 'LF Networking (LFN)' },
-          project: { pccProjectId: 'pcc-1', name: 'Anuket' },
+          project: { pccProjectId: 'pcc-1', name: 'Anuket', slug: 'anuket' },
         },
       },
     })
@@ -538,7 +538,7 @@ describe('parsePccRow creation target', () => {
       ok: true,
       project: {
         creationTarget: null,
-        placementTarget: { project: { pccProjectId: 'pcc-1', name: 'Anuket' } },
+        placementTarget: { project: { pccProjectId: 'pcc-1', name: 'Anuket', slug: null } },
       },
     })
   })

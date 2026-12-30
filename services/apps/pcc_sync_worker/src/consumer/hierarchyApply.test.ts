@@ -4,12 +4,13 @@ import { SegmentType } from '@crowd/types'
 
 import {
   applyHierarchyMoves,
+  projectCreationsOfThisRun,
   projectMovesOfThisRun,
   renamesOfThisRun,
   subprojectMovesInGroupOfThisRun,
   subprojectMovesToOtherGroupOfThisRun,
 } from './hierarchyApply'
-import type { ParentRename, ProjectMove, SubprojectMove } from './hierarchyApply'
+import type { ParentRename, ProjectCreation, ProjectMove, SubprojectMove } from './hierarchyApply'
 import type { PlannedHierarchyChange } from './hierarchyPlan'
 
 function move(overrides: Partial<SubprojectMove> = {}): SubprojectMove {
@@ -54,6 +55,33 @@ function rename(overrides: Partial<ParentRename> = {}): ParentRename {
     ...overrides,
   }
 }
+
+function creation(overrides: Partial<ProjectCreation> = {}): ProjectCreation {
+  return {
+    kind: 'create-project',
+    pccProjectId: 'pcc-slsa',
+    projectName: 'SLSA',
+    projectSlug: 'slsa',
+    group: { segmentId: 'group-openssf', name: 'OpenSSF' },
+    step: 'this-run',
+    pccProjectIds: ['pcc-slsa'],
+    ...overrides,
+  }
+}
+
+describe('projectCreationsOfThisRun', () => {
+  test('keeps the project creations of this run', () => {
+    const thisRun = creation()
+    const changes: PlannedHierarchyChange[] = [
+      move(),
+      thisRun,
+      creation({ pccProjectId: 'pcc-held', step: 'hold-slug-taken' }),
+      creation({ pccProjectId: 'pcc-disagree', step: 'hold-groups-disagree' }),
+    ]
+
+    expect(projectCreationsOfThisRun(changes)).toEqual([thisRun])
+  })
+})
 
 describe('renamesOfThisRun', () => {
   test('keeps the renames and leaves the moves', () => {

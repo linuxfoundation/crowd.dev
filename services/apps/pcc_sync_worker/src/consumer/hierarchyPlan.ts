@@ -1,6 +1,7 @@
 import { SegmentType } from '@crowd/types'
 
 import type { CdpSegment } from './creationPlan'
+import { slugKey } from './existingProjects'
 import type { CdpHierarchy, HierarchyPlacement, LevelCheck } from './hierarchyPlacement'
 
 export const DEFAULT_MAX_MOVES_PER_RUN = 10
@@ -41,12 +42,20 @@ export type HierarchyChange =
       changesGroup: boolean
       leavesProjectEmpty: boolean
     }
+  | {
+      kind: 'create-project'
+      pccProjectId: string
+      projectName: string
+      projectSlug: string
+      group: SegmentRef
+    }
 
 export type HierarchyStep =
   | 'this-run'
   | 'later-run'
   | 'wait-for-project-move'
   | 'hold-slug-taken'
+  | 'hold-name-taken'
   | 'hold-groups-disagree'
   | 'hold-project-move-held'
 
@@ -55,7 +64,9 @@ export type PlannedHierarchyChange = HierarchyChange & {
   pccProjectIds: string[]
 }
 
-type PlannedMove = Exclude<PlannedHierarchyChange, { kind: 'rename' }>
+type PlannedMove = Extract<PlannedHierarchyChange, { kind: 'move-project' | 'move-subproject' }>
+type PlannedRename = Extract<PlannedHierarchyChange, { kind: 'rename' }>
+type PlannedCreation = Extract<PlannedHierarchyChange, { kind: 'create-project' }>
 
 export interface HierarchyPlan {
   changes: PlannedHierarchyChange[]
@@ -80,8 +91,8 @@ function slugIsTaken(hierarchy: CdpHierarchy, moved: CdpSegment, newParentId: st
   return siblings.some((sibling) => sibling.id !== moved.id && sibling.slug === moved.slug)
 }
 
-function planRenames(placements: HierarchyPlacement[]): PlannedHierarchyChange[] {
-  const renames = new Map<string, PlannedHierarchyChange>()
+function planRenames(placements: HierarchyPlacement[]): PlannedRename[] {
+  const renames = new Map<string, PlannedRename>()
   const levels = [
     { level: 'project', segmentType: SegmentType.PROJECT },
     { level: 'group', segmentType: SegmentType.PROJECT_GROUP },
@@ -213,6 +224,54 @@ function planSubprojectMoves(
   return moves
 }
 
+function nameKey(name: string | null): string {
+  return (name ?? '').trim().toLowerCase()
+}
+
+function planProjectCreations(
+  hierarchy: CdpHierarchy,
+  placements: HierarchyPlacement[],
+): PlannedCreation[] {
+  const creations = new Map<string, PlannedCreation>()
+  const projectSlugsTaken = new Set<string>()
+  const projectNamesTaken = new Set<string>()
+  for (const segment of hierarchy.byId.values()) {
+    if (segment.type !== SegmentType.PROJECT) continue
+    projectSlugsTaken.add(slugKey(segment.slug))
+    projectNamesTaken.add(nameKey(segment.name))
+  }
+  for (const { action, project, group, pccProjectId } of placements) {
+    if (action !== 'create-parent' || project?.verdict !== 'other-missing' || !group) continue
+    const toGroup = hierarchy.byId.get(resolvedSegmentId(group) ?? '')
+    const { slug } = project.target
+    if (!toGroup || !slug) continue
+
+    const planned = creations.get(project.target.pccProjectId)
+    if (planned) {
+      planned.pccProjectIds.push(pccProjectId)
+      if (planned.group.segmentId !== toGroup.id) planned.step = 'hold-groups-disagree'
+      continue
+    }
+    const slugTaken = projectSlugsTaken.has(slugKey(slug))
+    const nameTaken = projectNamesTaken.has(nameKey(project.target.name))
+    projectSlugsTaken.add(slugKey(slug))
+    projectNamesTaken.add(nameKey(project.target.name))
+    let step: HierarchyStep = 'this-run'
+    if (slugTaken) step = 'hold-slug-taken'
+    else if (nameTaken) step = 'hold-name-taken'
+    creations.set(project.target.pccProjectId, {
+      kind: 'create-project',
+      pccProjectId: project.target.pccProjectId,
+      projectName: project.target.name,
+      projectSlug: slug,
+      group: refOf(toGroup),
+      step,
+      pccProjectIds: [pccProjectId],
+    })
+  }
+  return [...creations.values()].sort((a, b) => a.pccProjectId.localeCompare(b.pccProjectId))
+}
+
 function byName(a: PlannedMove, b: PlannedMove): number {
   return (
     (a.segmentName ?? '').localeCompare(b.segmentName ?? '') ||
@@ -276,14 +335,18 @@ export function planHierarchyChanges(
   const moves = [...movesInGroup, ...projectMoves, ...movesToOtherGroup]
   applyCap(moves, maxMovesPerRun)
 
+  const creations = planProjectCreations(hierarchy, placements)
+  const waitingForCreation = new Set(creations.flatMap((creation) => creation.pccProjectIds))
+
   const notPlanned: Record<string, number> = {}
-  for (const { action } of placements) {
+  for (const { action, pccProjectId } of placements) {
+    if (waitingForCreation.has(pccProjectId)) continue
     if (action === 'create-parent' || action.startsWith('hold-')) {
       notPlanned[action] = (notPlanned[action] ?? 0) + 1
     }
   }
 
-  return { changes: [...renames, ...moves], notPlanned }
+  return { changes: [...renames, ...creations, ...moves], notPlanned }
 }
 
 export function countByKindAndStep(changes: PlannedHierarchyChange[]): Record<string, number> {

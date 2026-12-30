@@ -261,11 +261,11 @@ function buildCreationTarget(
 function buildPlacementTarget(
   groupLevel: number,
   projectLevel: number,
-  levelRows: { level: number; id: string | null; name: string | null }[],
+  levelRows: { level: number; id: string | null; name: string | null; slug: string | null }[],
 ): PccPlacementTarget | null {
   const refAt = (level: number): PccParentRef | null => {
     const row = levelRows.find((r) => r.level === level)
-    return row?.id && row.name ? { pccProjectId: row.id, name: row.name } : null
+    return row?.id && row.name ? { pccProjectId: row.id, name: row.name, slug: row.slug } : null
   }
   const group = refAt(groupLevel)
   const project = refAt(projectLevel)
