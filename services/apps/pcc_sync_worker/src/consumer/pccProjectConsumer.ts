@@ -66,6 +66,7 @@ import {
   planHierarchyChanges,
   readHierarchyMaxMovesPerRun,
 } from './hierarchyPlan'
+import { buildHierarchyRunReport } from './hierarchyRunReport'
 import {
   loadFormationProjectsShownAsLf,
   markAsNotLfOnInsights,
@@ -821,6 +822,24 @@ export class PccProjectConsumer {
         },
         'PCC hierarchy changes applied',
       )
+
+      const report = buildHierarchyRunReport(
+        {
+          renames,
+          creations,
+          projectMoves: projects,
+          subprojectMoves: { moved: subprojectsMoved, failed: subprojectsFailed },
+        },
+        plan,
+      )
+      if (report) {
+        await sendSlackNotificationAsync(
+          SlackChannel.CDP_INTEGRATIONS_ALERTS,
+          report.persona,
+          report.title,
+          report.text,
+        )
+      }
     } catch (err) {
       log.error({ jobId: job.id, err }, 'PCC hierarchy check failed')
     }
