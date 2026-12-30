@@ -1,0 +1,87 @@
+version: "0.5"
+
+environment:
+  - STACK=scaffold
+
+log_location: "${CROWD_STACK_STATE}/log/process-compose.log"
+log_level: info
+
+processes:
+  db:
+    command: "scripts/stacks/common/bin/run-postgres.sh db 5432 -c wal_level=logical -c max_replication_slots=15"
+    readiness_probe: &pg_probe
+      exec: { command: "bash scripts/stacks/common/bin/probe-postgres.sh 5432" }
+      period_seconds: 1
+      failure_threshold: 60
+    shutdown: { signal: 2 }
+
+  product:
+    command: "scripts/stacks/common/bin/run-postgres.sh product 5433"
+    readiness_probe:
+      <<: *pg_probe
+      exec: { command: "bash scripts/stacks/common/bin/probe-postgres.sh 5433" }
+    shutdown: { signal: 2 }
+
+  packages:
+    command: "scripts/stacks/common/bin/run-postgres.sh packages 5434"
+    readiness_probe:
+      <<: *pg_probe
+      exec: { command: "bash scripts/stacks/common/bin/probe-postgres.sh 5434" }
+    shutdown: { signal: 2 }
+
+  migrate-db:
+    command: "scripts/stacks/common/bin/run-flyway.sh db 5432 crowd-web backend/src/database/migrations scripts/scaffold/sequin/postgres-docker-entrypoint-initdb.d/create-sequin-database.sql"
+    depends_on: { db: { condition: process_healthy } }
+    availability: { restart: "no" }
+
+  migrate-product:
+    command: "scripts/stacks/common/bin/run-flyway.sh product 5433 product-db backend/src/product/migrations"
+    depends_on: { product: { condition: process_healthy } }
+    availability: { restart: "no" }
+
+  migrate-packages:
+    command: "scripts/stacks/common/bin/run-flyway.sh packages 5434 packages-db backend/src/osspckgs/migrations"
+    depends_on: { packages: { condition: process_healthy } }
+    availability: { restart: "no" }
+
+  redis:
+    command: "scripts/stacks/common/bin/run-redis.sh"
+    readiness_probe:
+      exec: { command: "redis-cli -p 6379 -a crowdtest --no-auth-warning ping" }
+      period_seconds: 1
+      failure_threshold: 30
+
+  temporal:
+    command: "scripts/stacks/common/bin/run-temporal.sh"
+    readiness_probe:
+      exec: { command: "temporal operator cluster health --address 127.0.0.1:7233" }
+      timeout_seconds: 5
+      initial_delay_seconds: 2
+      period_seconds: 2
+      failure_threshold: 30
+
+  kafka:
+    command: "scripts/stacks/common/bin/run-kafka.sh"
+    readiness_probe:
+      exec: { command: "nc -z 127.0.0.1 9092" }
+      initial_delay_seconds: 3
+      period_seconds: 2
+      timeout_seconds: 3
+      failure_threshold: 60
+
+  tinybird:
+    command: "scripts/stacks/common/bin/run-tinybird.sh"
+    readiness_probe:
+      http_get: { host: 127.0.0.1, port: 7181, path: "/tokens" }
+      timeout_seconds: 3
+      initial_delay_seconds: 5
+      period_seconds: 5
+      failure_threshold: 60
+    shutdown:
+      command: "docker stop crowd-stack-scaffold-tinybird"
+      timeout_seconds: 20
+
+  migrate-tinybird:
+    command: "scripts/stacks/common/bin/run-tinybird-migrate.sh"
+    depends_on: { tinybird: { condition: process_healthy } }
+    availability: { restart: "no" }

@@ -1,0 +1,14 @@
+version: "0.5"
+
+log_location: "${CROWD_STACK_STATE}/log/process-compose.log"
+log_level: info
+
+processes:
+  frontend:
+    command: "bash scripts/stacks/insights/run-frontend.sh"
+    readiness_probe:
+      http_get: { host: 127.0.0.1, port: 3000, path: "/api/health/live" }
+      initial_delay_seconds: 3
+      period_seconds: 2
+      timeout_seconds: 5
+      failure_threshold: 60

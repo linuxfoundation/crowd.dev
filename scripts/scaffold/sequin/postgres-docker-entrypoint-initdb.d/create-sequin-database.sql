@@ -1,6 +1,8 @@
-CREATE DATABASE sequin;
+SELECT 'CREATE DATABASE sequin'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'sequin') \gexec
 
-CREATE ROLE sequin WITH LOGIN PASSWORD 'JustForLocalUse!' REPLICATION;
+SELECT $$CREATE ROLE sequin WITH LOGIN PASSWORD 'JustForLocalUse!' REPLICATION$$
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'sequin') \gexec
 
 -- Let the user connect to the DB and create schemas in it
 GRANT CONNECT, CREATE ON DATABASE sequin TO sequin;

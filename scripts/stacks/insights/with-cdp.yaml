@@ -1,0 +1,10 @@
+version: "0.5"
+
+processes:
+  frontend:
+    environment:
+      - INSIGHTS_USE_LOCAL_CDP=true
+    depends_on:
+      migrate-db: { condition: process_completed_successfully }
+      migrate-product: { condition: process_completed_successfully }
+      migrate-packages: { condition: process_completed_successfully }

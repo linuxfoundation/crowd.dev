@@ -1,0 +1,268 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/stacks/run <command> [args...]
+
+Start one mode at a time:
+  up [process...]       Start scaffold (CDP development infrastructure)
+  scaffold [process...] Same as up
+  insights [--with-cdp] Start Nuxt, optionally with all three native CDP databases
+  test                  Start and keep the test databases running
+  ci                    Start test databases, run server tests, and exit
+
+Manage the shared runtime:
+  status                 Show the active mode and its processes
+  down                   Stop whichever mode is running
+  reset <mode>           Delete that mode's state, including databases, while stopped
+  vitest [args...]       Run server tests against an already-running test mode
+
+Options:
+  -h, --help  Show this help
+EOF
+}
+
+usage_error() {
+  printf 'Error: %s\n\n' "$1" >&2
+  usage >&2
+  exit 2
+}
+
+if [[ $# -eq 0 ]]; then
+  usage >&2
+  exit 2
+fi
+if [[ "$1" == -h || "$1" == --help || ( "$1" != vitest && ( "${2:-}" == -h || "${2:-}" == --help ) ) ]]; then
+  usage
+  exit 0
+fi
+
+cmd="$1"
+shift
+stack=scaffold
+case "$cmd" in
+  up) ;;
+  scaffold|insights|test) stack="$cmd"; cmd=up ;;
+  ci|vitest) stack='test' ;;
+  down|status) ;;
+  reset)
+    stack="${1:-}"
+    case "$stack" in scaffold|insights|test) shift ;; *) usage_error 'Specify a mode to reset.' ;; esac ;;
+  *) usage_error "Unknown command '$cmd'." ;;
+esac
+[[ "$cmd" == up || "$cmd" == vitest || $# -eq 0 ]] || usage_error "'$cmd' does not take extra arguments."
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [[ "$cmd" == vitest && $# -eq 1 && ( "$1" == -h || "$1" == --help ) ]]; then
+  cd "$ROOT"
+  exec node_modules/.bin/vitest run --project server "$@"
+fi
+STATE_ROOT="${CROWD_STACKS_STATE:-$HOME/.local/state/crowd-stacks}"
+config="$ROOT/scripts/stacks/$stack/process-compose.yaml"
+configs=(--config "$config")
+profile="$stack"
+check_ports=false
+dry_run=false
+with_cdp=false
+if [[ "$stack" == test || ( "$stack" == insights && "$cmd" == up && "${INSIGHTS_USE_LOCAL_CDP:-}" == true ) ]]; then
+  profile=database
+fi
+if [[ "${1:-}" == --with-cdp ]]; then
+  [[ "$stack" == insights && "$cmd" == up ]] || usage_error "'--with-cdp' requires 'run insights'."
+  shift
+  configs=(--config "$ROOT/scripts/stacks/scaffold/process-compose.yaml" "${configs[@]}"
+    --config "$ROOT/scripts/stacks/insights/with-cdp.yaml")
+  set -- frontend "$@"
+  profile=database
+  check_ports=true
+  with_cdp=true
+fi
+for arg in "$@"; do
+  [[ "$cmd" == up ]] || break
+  case "$arg" in
+    --dry-run|--dry-run=true) check_ports=false; dry_run=true ;;
+    --with-cdp) usage_error "Put '--with-cdp' immediately after 'insights'." ;;
+    -D*|--detached*|--detach-on-success*|--no-server*|-u*|--unix-socket*|-U*|--use-uds*)
+      usage_error "'$arg' cannot be used with the shared runtime." ;;
+  esac
+done
+mkdir -p -- "$STATE_ROOT"
+STATE_ROOT="$(cd -- "$STATE_ROOT" && pwd -P)"
+state="$STATE_ROOT/$stack"
+runtime="$STATE_ROOT/run"
+pg_socket_dir="$state/run"
+use_short_socket_paths() {
+  local LC_ALL=C longest="$STATE_ROOT/insights/run/.s.PGSQL.5432"
+  [[ ${#longest} -gt 103 ]]
+}
+if use_short_socket_paths; then
+  state_key=$(printf '%s' "$STATE_ROOT" | shasum -a 256 | cut -d' ' -f1)
+  runtime="/tmp/crowd-stacks-$UID-${state_key:0:32}"
+  pg_socket_dir="$runtime/$stack"
+fi
+(umask 077; mkdir -p "$runtime")
+if [[ -L "$runtime" || ! -d "$runtime" || ! -O "$runtime" ]]; then
+  printf 'Error: unsafe runtime directory: %s\n' "$runtime" >&2
+  exit 1
+fi
+chmod 700 "$runtime"
+socket="$runtime/process-compose.sock"
+
+try_runtime_lock() {
+  exec 9>>"$runtime/lock"
+  perl -MFcntl=:flock -e 'exit(flock(STDIN, LOCK_EX | LOCK_NB) ? 0 : 1)' <&9
+}
+
+lock_runtime() {
+  if ! try_runtime_lock; then
+    echo 'Error: a mode is already running or starting. Use scripts/stacks/run down before switching modes.' >&2
+    exit 1
+  fi
+}
+
+check_stopped_mode() {
+  local mode="$1" port pid_file pid
+  local -a ports
+  case "$mode" in
+    insights) ports=(3000) ;;
+    insights-with-cdp) mode=insights; ports=(3000 5432 5433 5434) ;;
+    scaffold) ports=(5432 5433 5434 6379 7233 8233 9092 9093 9094 7181) ;;
+    test) ports=(5440 5441) ;;
+    *) return 0 ;;
+  esac
+  for pid_file in "$STATE_ROOT/$mode"/pg-*/postmaster.pid; do
+    [[ -f "$pid_file" ]] || continue
+    pid=$(head -n 1 "$pid_file")
+    if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null; then
+      printf 'Error: PostgreSQL PID %s is still running for %s. Stop it before continuing.\n' "$pid" "$mode" >&2
+      return 1
+    fi
+  done
+  for port in "${ports[@]}"; do
+    if perl -MIO::Socket::INET -e 'exit(IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $ARGV[0]) ? 0 : 1)' "$port"; then
+      printf 'Error: nothing is supervising %s, but localhost port %s is still in use. Identify and stop the listener before continuing.\n' "$mode" "$port" >&2
+      return 1
+    fi
+  done
+}
+
+if [[ "$cmd" == up || "$cmd" == ci || "$cmd" == reset ]]; then
+  lock_runtime
+fi
+if [[ ( "$cmd" == up || "$cmd" == ci ) && "$dry_run" == false && -S "$socket" ]]; then
+  previous_mode=$(command cat "$runtime/mode" 2>/dev/null || true)
+  check_stopped_mode "$previous_mode"
+fi
+env_link="$STATE_ROOT/nix-env-$profile"
+if [[ "$cmd" == up || "$cmd" == ci ]]; then
+  (umask 077; mkdir -p "$state/run")
+  chmod 700 "$state/run"
+  mkdir -p "$state/log"
+  nix_hash="$(cat "$ROOT"/nix/*.nix | shasum | cut -d' ' -f1)"
+  if [[ "$(cat "$env_link.hash" 2>/dev/null)" != "$nix_hash" || ! -x "$env_link/bin/process-compose" ]]; then
+    printf 'Preparing the %s Nix tool environment (first run or pin changed).\n' "$profile" >&2
+    if ! command -v nix-build >/dev/null; then
+      echo 'Error: nix-build is not on PATH. Install Nix before starting a stack.' >&2
+      exit 1
+    fi
+    nix-build "$ROOT/nix/stacks.nix" --argstr profile "$profile" \
+      --max-jobs "${CROWD_NIX_MAX_JOBS:-auto}" -o "$env_link" >/dev/null
+    echo "$nix_hash" >"$env_link.hash"
+  fi
+  export PATH="$env_link/bin:$PATH"
+elif [[ "$cmd" != reset && -S "$socket" ]]; then
+  for cached_env in "$env_link" "$STATE_ROOT"/nix-env-* "$STATE_ROOT/nix-env"; do
+    if [[ -x "$cached_env/bin/process-compose" ]]; then
+      export PATH="$cached_env/bin:$PATH"
+      break
+    fi
+  done
+  if ! command -v process-compose >/dev/null; then
+    echo "Error: process-compose is unavailable. Restore the tool environment before managing $stack." >&2
+    exit 1
+  fi
+fi
+export CROWD_STACKS_STATE="$STATE_ROOT" CROWD_STACK_STATE="$state"
+export CROWD_STACK_PG_SOCKET_DIR="$pg_socket_dir"
+
+if [[ "$check_ports" == true ]]; then
+  for port in 3000 5432 5433 5434; do
+    if nc -z -w 1 127.0.0.1 "$port" 2>/dev/null; then
+      printf 'Error: localhost port %s is already in use. Stop the conflicting service before starting Insights with CDP.\n' "$port" >&2
+      exit 1
+    fi
+  done
+fi
+
+cd "$ROOT"
+pc=(process-compose -U --unix-socket "$socket")
+
+case "$cmd" in
+  up|ci)
+    if [[ "$dry_run" == false ]]; then
+      active_mode="$stack"
+      [[ "$with_cdp" != true ]] || active_mode=insights-with-cdp
+      printf '%s\n' "$active_mode" >"$runtime/mode"
+    fi
+    unset PC_NO_SERVER ;;
+esac
+
+case "$cmd" in
+  up)     exec "${pc[@]}" up "${configs[@]}" "$@" ;;
+  ci)
+    code=0
+    rm -f "$state/log/tests.log"
+    TESTS_DISABLED=false "${pc[@]}" up --config "$config" --tui=false >"$state/log/process-compose.stdout.log" 2>&1 || code=$?
+    if [[ -f "$state/log/tests.log" ]]; then
+      cat "$state/log/tests.log"
+    elif [[ "$code" != 0 ]]; then
+      tail -n 40 "$state/log/process-compose.stdout.log"
+    fi
+    echo "process-compose exited $code; logs in $state/log"
+    exit "$code" ;;
+  vitest)
+    if [[ ! -S "$socket" ]] || [[ "$(cat "$runtime/mode")" != test ]] ||
+      ! "${pc[@]}" process list -o json | perl -MJSON::PP -e '
+        local $/; my $processes = decode_json(<STDIN>);
+        my %done = map { $_->{name} => 1 } grep {
+          $_->{status} eq "Completed" && defined $_->{exit_code} && $_->{exit_code} == 0
+        } @$processes;
+        exit($done{"migrate-template"} && $done{"migrate-packages"} ? 0 : 1);
+      '; then
+      echo 'Error: start test mode and wait for both migrations to complete successfully.' >&2
+      exit 1
+    fi
+    exec env STACK=test scripts/stacks/test/bin/run-tests.sh "$@" ;;
+  down|status)
+    if [[ ! -S "$socket" ]]; then
+      echo 'No supervisor is listening. If a mode is starting, retry once it is ready.'
+    else
+      active_mode=$(command cat "$runtime/mode" 2>/dev/null || true)
+      if [[ "$cmd" == down ]]; then
+        action=(down)
+      else
+        action=(process list -o wide)
+      fi
+      if result=$(LC_ALL=C "${pc[@]}" "${action[@]}" 2>&1); then
+        [[ "$cmd" != status ]] || printf 'Mode: %s\n' "$active_mode"
+        [[ -z "$result" ]] || printf '%s\n' "$result"
+      elif [[ "$result" == *"dial unix $socket: connect: connection refused"* ]]; then
+        lock_runtime
+        active_mode=$(command cat "$runtime/mode" 2>/dev/null || true)
+        check_stopped_mode "$active_mode"
+        rm -f -- "$socket" "$runtime/mode"
+        echo 'No mode is running (removed stale supervisor socket).'
+      else
+        printf '%s\n' "$result" >&2
+        exit 1
+      fi
+    fi ;;
+  reset)
+    active_mode="$stack"
+    if [[ "$stack" == insights && -S "$socket" && "$(command cat "$runtime/mode" 2>/dev/null || true)" == insights-with-cdp ]]; then
+      active_mode=insights-with-cdp
+    fi
+    check_stopped_mode "$active_mode"
+    rm -rf -- "$state" ;;
+esac
