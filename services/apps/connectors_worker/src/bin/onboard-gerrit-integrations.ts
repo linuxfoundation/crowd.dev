@@ -2,7 +2,6 @@ import {
   gerritChannel,
   gerritHostFromOrgUrl,
 } from '@crowd/connectors/src/connectors/gerrit/channel'
-import { listSyncUnitKeysForIntegration } from '@crowd/data-access-layer/src/connectors'
 import { WRITE_DB_CONFIG, getDbConnection } from '@crowd/data-access-layer/src/database'
 import { fetchIntegrationById } from '@crowd/data-access-layer/src/integrations'
 import { type QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
@@ -15,15 +14,11 @@ import {
 } from '@crowd/nango'
 import { PlatformType } from '@crowd/types'
 
-import {
-  type GerritSettings,
-  diffGerritRepoNames,
-  gerritWantedChannels,
-  planGerritUnits,
-} from '../gerritLifecycle'
+import { type GerritSettings, diffGerritRepoNames, gerritWantedChannels } from '../gerritLifecycle'
 import {
   type GerritExpectedSettings,
   GerritSettingsChangedError,
+  previewGerritReconcile,
   reconcileGerritIntegration,
 } from '../reconcileGerritIntegration'
 
@@ -124,15 +119,12 @@ async function onboardIntegration(
     return { integrationId, outcome: 'refused', reason: check.reason, ...check.details }
   }
   if (dryRun) {
-    const existing = await listSyncUnitKeysForIntegration(qx, integrationId, PlatformType.GERRIT)
-    const plan = planGerritUnits(check.wanted, existing)
+    const preview = await previewGerritReconcile(qx, integrationId, check.wanted)
     return {
       integrationId,
       outcome: 'planned',
       wantedChannels: check.wanted.length,
-      create: plan.create.length,
-      revive: plan.revive.length,
-      decommissionChannels: plan.decommission.length,
+      ...preview,
     }
   }
   try {

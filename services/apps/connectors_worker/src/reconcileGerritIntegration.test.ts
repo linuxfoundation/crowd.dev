@@ -5,6 +5,7 @@ import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import { LIFECYCLE_STALE_LOCK_MS } from './githubLifecycle'
 import {
   GerritSettingsChangedError,
+  previewGerritReconcile,
   reconcileGerritIntegration,
 } from './reconcileGerritIntegration'
 
@@ -130,6 +131,23 @@ describe('reconcileGerritIntegration', () => {
       [txQx, 'u4'],
     ])
     expect(mocks.decommissionAllSyncUnits).not.toHaveBeenCalled()
+  })
+
+  it('previews the same plan without locking or writing, skipping owned channels', async () => {
+    const wanted = ['kept', 'fresh', 'owned', 'back'].map(channel)
+
+    await expect(previewGerritReconcile(qx, 'int-gerrit', wanted)).resolves.toEqual({
+      create: 2,
+      revive: 2,
+      decommissionChannels: 1,
+      skipped: [{ channelId: channel('owned'), reason: 'owned_by_other_integration' }],
+    })
+
+    expect(tx).not.toHaveBeenCalled()
+    expect(mocks.lockSyncUnitChannel).not.toHaveBeenCalled()
+    expect(mocks.upsertSyncUnits).not.toHaveBeenCalled()
+    expect(mocks.reviveDecommissionedSyncUnit).not.toHaveBeenCalled()
+    expect(mocks.decommissionSyncUnitsForChannelIds).not.toHaveBeenCalled()
   })
 
   it('decommissions every unit of a soft-deleted integration and plans nothing else', async () => {

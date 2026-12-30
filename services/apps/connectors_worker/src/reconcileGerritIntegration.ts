@@ -37,6 +37,13 @@ interface ChannelChanges {
   revive: string[]
 }
 
+export interface GerritReconcilePreview {
+  create: number
+  revive: number
+  decommissionChannels: number
+  skipped: GerritReconcileResult['skipped']
+}
+
 type ChannelOutcome = { kind: 'applied'; created: number; revived: number } | { kind: 'owned' }
 
 export type GerritExpectedSettings = Required<NonNullable<GerritSettings['remote']>>
@@ -106,6 +113,44 @@ export async function reconcileGerritIntegration(
   })
 }
 
+export async function previewGerritReconcile(
+  qx: QueryExecutor,
+  integrationId: string,
+  wanted: string[],
+): Promise<GerritReconcilePreview> {
+  const existing = await listSyncUnitKeysForIntegration(qx, integrationId, PlatformType.GERRIT)
+  const plan = planGerritUnits(wanted, existing)
+  const preview: GerritReconcilePreview = {
+    create: 0,
+    revive: 0,
+    decommissionChannels: plan.decommission.length,
+    skipped: [],
+  }
+  for (const [channelId, changes] of [...groupChangesByChannel(plan, existing)].sort(byChannelId)) {
+    if (await isChannelOwnedElsewhere(qx, integrationId, channelId)) {
+      preview.skipped.push({ channelId, reason: 'owned_by_other_integration' })
+    } else {
+      preview.create += changes.create.length
+      preview.revive += changes.revive.length
+    }
+  }
+  return preview
+}
+
+function isChannelOwnedElsewhere(
+  qx: QueryExecutor,
+  integrationId: string,
+  channelId: string,
+): Promise<boolean> {
+  return hasActiveSyncUnitsForChannelElsewhere(
+    qx,
+    integrationId,
+    channelId,
+    new Date(Date.now() - LIFECYCLE_STALE_LOCK_MS),
+    PlatformType.GERRIT,
+  )
+}
+
 function matchesExpected(settings: GerritSettings | undefined, expected: GerritExpectedSettings) {
   const remote = settings?.remote
   return (
@@ -143,16 +188,7 @@ async function applyChannelChanges(
   random: () => number,
 ): Promise<ChannelOutcome> {
   await lockSyncUnitChannel(qx, channelId)
-  const staleLockBefore = new Date(Date.now() - LIFECYCLE_STALE_LOCK_MS)
-  if (
-    await hasActiveSyncUnitsForChannelElsewhere(
-      qx,
-      integrationId,
-      channelId,
-      staleLockBefore,
-      PlatformType.GERRIT,
-    )
-  ) {
+  if (await isChannelOwnedElsewhere(qx, integrationId, channelId)) {
     return { kind: 'owned' }
   }
 
