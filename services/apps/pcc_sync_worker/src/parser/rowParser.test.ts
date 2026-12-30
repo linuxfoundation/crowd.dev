@@ -640,6 +640,20 @@ describe('parsePccRow parents', () => {
     expect(result.project.ancestorPccProjectIds).toEqual(['pcc-cncf'])
   })
 
+  it('gives the PCC id of a level above the leaf whose hierarchy level cannot be read', () => {
+    const [leafRow, cncfRow] = kubectlUnderCncf({})
+    const unreadable = {
+      ...cncfRow,
+      MAPPED_PROJECT_ID: 'pcc-sig-cli',
+      MAPPED_PROJECT_NAME: 'SIG CLI',
+      HIERARCHY_LEVEL: null,
+    }
+    const result = parsePccRow([leafRow, unreadable, cncfRow])
+    if (!result.ok) throw new Error('expected a parsed project')
+
+    expect(result.project.ancestorPccProjectIds).toEqual(['pcc-sig-cli', 'pcc-cncf'])
+  })
+
   it('returns no parents for a project with no level above it', () => {
     const [leafRow] = kubectlUnderCncf({})
 
