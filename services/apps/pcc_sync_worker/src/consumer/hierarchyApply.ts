@@ -3,6 +3,8 @@ import { recordOrganizationProjectMatchesForSegment } from '@crowd/data-access-l
 import { insertSegments } from '@crowd/data-access-layer/src/segments'
 import type { QueryExecutor } from '@crowd/database'
 
+import { followGroupCollections } from './hierarchyCollections'
+import type { GroupCollectionsSettings } from './hierarchyCollections'
 import { RETIRED_SUFFIX } from './hierarchyPlan'
 import type { PlannedHierarchyChange } from './hierarchyPlan'
 
@@ -257,9 +259,15 @@ export async function moveSubprojectInGroup(
 export async function moveSubprojectToOtherGroup(
   qx: QueryExecutor,
   move: SubprojectMove,
+  collections: GroupCollectionsSettings | null = null,
 ): Promise<void> {
-  const moved = await qx.result(
-    `
+  await qx.tx(async (tx) => {
+    const fromProject: { groupId: string | null } | null = await tx.selectOneOrNone(
+      `SELECT "parentId" AS "groupId" FROM segments WHERE id = $(fromProjectId)`,
+      { fromProjectId: move.fromProject.segmentId },
+    )
+    const moved = await tx.result(
+      `
     UPDATE segments s
     SET "parentId"        = p.id,
         "parentName"      = p.name,
@@ -286,18 +294,35 @@ export async function moveSubprojectToOtherGroup(
           AND sibling.slug = s.slug
       )
     `,
-    {
-      segmentId: move.segmentId,
-      fromProjectId: move.fromProject.segmentId,
-      toProjectId: move.toProject.segmentId,
-      toGroupId: move.toGroup.segmentId,
-      tenantId: DEFAULT_TENANT_ID,
-    },
-  )
-  if (moved !== 1) throw new HierarchyChangeNoLongerApplies(move)
+      {
+        segmentId: move.segmentId,
+        fromProjectId: move.fromProject.segmentId,
+        toProjectId: move.toProject.segmentId,
+        toGroupId: move.toGroup.segmentId,
+        tenantId: DEFAULT_TENANT_ID,
+      },
+    )
+    if (moved !== 1) throw new HierarchyChangeNoLongerApplies(move)
+
+    if (collections) {
+      await followGroupCollections(
+        tx,
+        {
+          segmentId: move.segmentId,
+          fromGroupId: fromProject?.groupId ?? null,
+          toGroupId: move.toGroup.segmentId,
+        },
+        collections,
+      )
+    }
+  })
 }
 
-export async function moveProjectToGroup(qx: QueryExecutor, move: ProjectMove): Promise<void> {
+export async function moveProjectToGroup(
+  qx: QueryExecutor,
+  move: ProjectMove,
+  collections: GroupCollectionsSettings | null = null,
+): Promise<void> {
   const params = {
     segmentId: move.segmentId,
     fromGroupId: move.fromGroup?.segmentId ?? null,
@@ -347,6 +372,8 @@ export async function moveProjectToGroup(qx: QueryExecutor, move: ProjectMove): 
       `,
       params,
     )
+
+    if (collections) await followGroupCollections(tx, params, collections)
   })
 }
 

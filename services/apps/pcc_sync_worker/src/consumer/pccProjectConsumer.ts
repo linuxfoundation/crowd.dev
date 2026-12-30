@@ -54,6 +54,8 @@ import {
   subprojectMovesInGroupOfThisRun,
   subprojectMovesToOtherGroupOfThisRun,
 } from './hierarchyApply'
+import { readHierarchyCollectionsEnabled } from './hierarchyCollections'
+import type { GroupCollectionsSettings } from './hierarchyCollections'
 import {
   buildCdpHierarchy,
   checkHierarchyPlacements,
@@ -173,6 +175,7 @@ export class PccProjectConsumer {
     private readonly parentNameCopiesMode: SyncStepMode = 'off',
     private readonly hierarchyMode: SyncStepMode = 'off',
     private readonly hierarchyMaxMovesPerRun: number = DEFAULT_MAX_MOVES_PER_RUN,
+    private readonly hierarchyCollections: GroupCollectionsSettings | null = null,
   ) {
     this.currentPollingIntervalMs = pollingIntervalMs
   }
@@ -808,7 +811,7 @@ export class PccProjectConsumer {
       )
 
       const projects = await applyHierarchyMoves(projectMovesOfThisRun(plan.changes), (move) =>
-        moveProjectToGroup(qx, move),
+        moveProjectToGroup(qx, move, this.hierarchyCollections),
       )
       for (const move of projects.moved) {
         log.info({ jobId: job.id, ...move }, 'PCC project moved under its PCC group')
@@ -819,7 +822,7 @@ export class PccProjectConsumer {
 
       const subprojectsToOtherGroup = await applyHierarchyMoves(
         subprojectMovesToOtherGroupOfThisRun(plan.changes),
-        (move) => moveSubprojectToOtherGroup(qx, move),
+        (move) => moveSubprojectToOtherGroup(qx, move, this.hierarchyCollections),
       )
       const subprojectsMoved = [...subprojects.moved, ...subprojectsToOtherGroup.moved]
       const subprojectsFailed = [...subprojects.failed, ...subprojectsToOtherGroup.failed]
@@ -1543,7 +1546,17 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
 
   const hierarchyMode = readHierarchySyncMode()
   const hierarchyMaxMovesPerRun = readHierarchyMaxMovesPerRun()
-  log.info({ hierarchyMode, hierarchyMaxMovesPerRun }, 'PCC hierarchy sync settings')
+  const collectionsFollowGroup = readHierarchyCollectionsEnabled()
+  if (collectionsFollowGroup && !lfCollectionId) {
+    log.error(
+      'PCC_HIERARCHY_COLLECTIONS_SYNC needs PCC_LF_COLLECTION_ID: collections are left as they are',
+    )
+  }
+  const hierarchyCollections = collectionsFollowGroup && lfCollectionId ? { lfCollectionId } : null
+  log.info(
+    { hierarchyMode, hierarchyMaxMovesPerRun, collectionsFollowGroup: !!hierarchyCollections },
+    'PCC hierarchy sync settings',
+  )
 
   return new PccProjectConsumer(
     metadataStore,
@@ -1561,5 +1574,6 @@ export async function createPccProjectConsumer(dryRun = false): Promise<PccProje
     parentNameCopiesMode,
     hierarchyMode,
     hierarchyMaxMovesPerRun,
+    hierarchyCollections,
   )
 }
