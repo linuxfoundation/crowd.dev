@@ -60,13 +60,17 @@ function plan(
   projects: SyncedPccProject[],
   maxMovesPerRun = 10,
   parentsOfSkippedRows: string[] | null = [],
+  projectsInUse: string[] = [],
 ) {
   const hierarchy = buildCdpHierarchy(segments)
   return planHierarchyChanges(
     hierarchy,
     checkHierarchyPlacements(hierarchy, projects),
     maxMovesPerRun,
-    parentsOfSkippedRows && new Set(parentsOfSkippedRows),
+    parentsOfSkippedRows && {
+      parentsOfEveryPccRow: new Set(parentsOfSkippedRows),
+      projectsInUse: new Set(projectsInUse),
+    },
   )
 }
 
@@ -790,6 +794,46 @@ describe('planHierarchyChanges, emptied projects', () => {
       [s2c2f.project.id, 'this-run'],
       [slsa.project.id, 'later-run'],
     ])
+  })
+
+  test('holds a project still in use and gives its place in the cap to the next one', () => {
+    const s2c2fUnderSupplyChain = segment(SegmentType.SUB_PROJECT, S2C2F, supplyChainProject)
+    const result = plan(
+      [
+        openssfGroup,
+        supplyChainProject,
+        slsa.project,
+        slsaUnderSupplyChain,
+        s2c2f.project,
+        s2c2fUnderSupplyChain,
+      ],
+      [
+        slsaInPlace,
+        { ...synced(S2C2F, OPENSSF, SUPPLY_CHAIN), segmentId: s2c2fUnderSupplyChain.id },
+      ],
+      1,
+      [],
+      [s2c2f.project.id],
+    )
+
+    expect(stepsBySegment(result.changes)).toEqual([
+      [s2c2f.project.id, 'hold-project-in-use'],
+      [slsa.project.id, 'this-run'],
+    ])
+  })
+
+  test('holds a project whose retired slug is already taken in its group', () => {
+    const retiredBefore = segment(SegmentType.PROJECT, SLSA, openssfGroup, {
+      id: 'project-slsa-retired',
+      slug: 'slsa_delete',
+      sourceId: null,
+    })
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsa.project, slsaUnderSupplyChain, retiredBefore],
+      [slsaInPlace],
+    )
+
+    expect(stepsBySegment(result.changes)).toEqual([[slsa.project.id, 'hold-slug-taken']])
   })
 
   test('keeps a project without sub-projects whose PCC project is nowhere else', () => {

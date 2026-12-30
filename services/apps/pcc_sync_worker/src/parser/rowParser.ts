@@ -198,6 +198,9 @@ export function parsePccRow(rawRows: Record<string, unknown>[]): ParseResult {
       creationTarget: buildCreationTarget(groupLevel, projectLevel, levelRows),
       placementTarget: buildPlacementTarget(groupLevel, projectLevel, levelRows),
       parents,
+      ancestorPccProjectIds: [
+        ...new Set(levelRows.flatMap((row) => (row.level > 1 && row.id ? [row.id] : []))),
+      ],
     },
   }
 }

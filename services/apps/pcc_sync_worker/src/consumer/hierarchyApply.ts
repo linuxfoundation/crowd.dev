@@ -3,6 +3,7 @@ import { recordOrganizationProjectMatchesForSegment } from '@crowd/data-access-l
 import { insertSegments } from '@crowd/data-access-layer/src/segments'
 import type { QueryExecutor } from '@crowd/database'
 
+import { RETIRED_SUFFIX } from './hierarchyPlan'
 import type { PlannedHierarchyChange } from './hierarchyPlan'
 
 export type SubprojectMove = Extract<PlannedHierarchyChange, { kind: 'move-subproject' }>
@@ -348,8 +349,6 @@ export async function moveProjectToGroup(qx: QueryExecutor, move: ProjectMove): 
     )
   })
 }
-
-export const RETIRED_SUFFIX = '_delete'
 
 // Segments have no soft delete: an emptied project keeps its row, renamed, and frees its PCC id.
 export async function retireEmptiedProject(

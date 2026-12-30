@@ -59,6 +59,7 @@ import {
   checkHierarchyPlacements,
   countByAction,
   loadHierarchySegments,
+  loadProjectsInUse,
   readHierarchySyncMode,
 } from './hierarchyPlacement'
 import type { SyncedPccProject } from './hierarchyPlacement'
@@ -259,6 +260,7 @@ export class PccProjectConsumer {
     const projectsToCreate: ProjectToCreate[] = []
     const projectsWithNonLfCandidates: PccProjectWithNonLfCandidates[] = []
     const parentsByPccProjectId = new Map<string, PccParentMetadata>()
+    const ancestorPccProjectIds = new Set<string>()
     const syncedPccProjectIds: string[] = []
     const syncedProjects: SyncedPccProject[] = []
 
@@ -352,6 +354,7 @@ export class PccProjectConsumer {
 
           const { project } = parsed
           addParents(parentsByPccProjectId, project.parents)
+          for (const id of project.ancestorPccProjectIds) ancestorPccProjectIds.add(id)
           const result = await this.processRow(tx, project, cdpSubprojects, cdpSegments)
 
           switch (result.action) {
@@ -447,9 +450,7 @@ export class PccProjectConsumer {
         await this.checkHierarchyPlacements(
           job,
           syncedProjects,
-          schemaMismatchCount + missingProjectIdCount === 0
-            ? new Set(parentsByPccProjectId.keys())
-            : null,
+          schemaMismatchCount + missingProjectIdCount === 0 ? ancestorPccProjectIds : null,
         )
         await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
@@ -470,9 +471,7 @@ export class PccProjectConsumer {
         await this.checkHierarchyPlacements(
           job,
           syncedProjects,
-          schemaMismatchCount + missingProjectIdCount === 0
-            ? new Set(parentsByPccProjectId.keys())
-            : null,
+          schemaMismatchCount + missingProjectIdCount === 0 ? ancestorPccProjectIds : null,
         )
         await this.syncContributionVisibility(job)
         await this.syncInsightsLfFlag(job)
@@ -757,7 +756,10 @@ export class PccProjectConsumer {
         hierarchy,
         placements,
         this.hierarchyMaxMovesPerRun,
-        parentsOfEveryPccRow,
+        parentsOfEveryPccRow && {
+          parentsOfEveryPccRow,
+          projectsInUse: await loadProjectsInUse(qx),
+        },
       )
       for (const change of plan.changes) {
         log.info({ jobId: job.id, mode, ...change }, 'PCC hierarchy change planned')

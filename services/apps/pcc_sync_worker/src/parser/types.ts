@@ -101,6 +101,8 @@ export interface ParsedPccProject {
   placementTarget: PccPlacementTarget | null
   /** Levels above the leaf, nearest first, each with its own PCC metadata. Empty for an export without it. */
   parents: PccParentMetadata[]
+  /** PCC id of every level above the leaf, also of those `parents` leaves out. */
+  ancestorPccProjectIds: string[]
 }
 
 export type ParseResult =

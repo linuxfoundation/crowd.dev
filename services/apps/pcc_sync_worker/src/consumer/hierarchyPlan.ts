@@ -70,6 +70,7 @@ export type HierarchyStep =
   | 'hold-lf-flag-differs'
   | 'hold-groups-disagree'
   | 'hold-project-move-held'
+  | 'hold-project-in-use'
 
 export type PlannedHierarchyChange = HierarchyChange & {
   step: HierarchyStep
@@ -342,13 +343,26 @@ function markProjectsLeftEmpty(hierarchy: CdpHierarchy, moves: PlannedMove[]): v
   }
 }
 
+export const RETIRED_SUFFIX = '_delete'
+
+function retiredSlugIsTaken(hierarchy: CdpHierarchy, project: HierarchySegment): boolean {
+  if (!project.parentId) return false
+  const siblings = hierarchy.childrenByParentId.get(project.parentId) ?? []
+  return siblings.some((sibling) => sibling.slug === `${project.slug}${RETIRED_SUFFIX}`)
+}
+
+export interface RetirementFacts {
+  parentsOfEveryPccRow: ReadonlySet<string>
+  projectsInUse: ReadonlySet<string>
+}
+
 function planProjectRetirements(
   hierarchy: CdpHierarchy,
   placements: HierarchyPlacement[],
-  parentsOfExportedRows: ReadonlySet<string>,
+  { parentsOfEveryPccRow, projectsInUse }: RetirementFacts,
   maxPerRun: number,
 ): PlannedRetirement[] {
-  const parentsInPcc = new Set(parentsOfExportedRows)
+  const parentsInPcc = new Set(parentsOfEveryPccRow)
   for (const { project, group } of placements) {
     if (project) parentsInPcc.add(project.target.pccProjectId)
     if (group) parentsInPcc.add(group.target.pccProjectId)
@@ -365,20 +379,26 @@ function planProjectRetirements(
       hierarchy.byTypeAndPccProjectId.get(`${SegmentType.SUB_PROJECT}:${segment.sourceId}`) ?? []
     const livesAsSubproject = subprojects.some(({ id }) => segmentsWithKnownPccParent.has(id))
     if (!livesAsSubproject) continue
+    let step: HierarchyStep = 'this-run'
+    if (projectsInUse.has(segment.id)) step = 'hold-project-in-use'
+    else if (retiredSlugIsTaken(hierarchy, segment)) step = 'hold-slug-taken'
     retirements.push({
       kind: 'retire-project',
       segmentId: segment.id,
       segmentName: segment.name,
       segmentSlug: segment.slug,
       pccProjectId: segment.sourceId,
-      step: 'this-run',
+      step,
       pccProjectIds: [segment.sourceId],
     })
   }
   retirements.sort(byName)
-  retirements.slice(maxPerRun).forEach((retirement) => {
-    retirement.step = 'later-run'
-  })
+  retirements
+    .filter(({ step }) => step === 'this-run')
+    .slice(maxPerRun)
+    .forEach((retirement) => {
+      retirement.step = 'later-run'
+    })
   return retirements
 }
 
@@ -395,7 +415,7 @@ export function planHierarchyChanges(
   hierarchy: CdpHierarchy,
   placements: HierarchyPlacement[],
   maxMovesPerRun: number,
-  parentsOfEveryPccRow: ReadonlySet<string> | null,
+  retirementFacts: RetirementFacts | null,
 ): HierarchyPlan {
   const renames = planRenames(placements).sort((a, b) => a.segmentId.localeCompare(b.segmentId))
   const projectMoves = planProjectMoves(hierarchy, placements).sort(byName)
@@ -422,8 +442,8 @@ export function planHierarchyChanges(
     }
   }
 
-  const retirements = parentsOfEveryPccRow
-    ? planProjectRetirements(hierarchy, placements, parentsOfEveryPccRow, maxMovesPerRun)
+  const retirements = retirementFacts
+    ? planProjectRetirements(hierarchy, placements, retirementFacts, maxMovesPerRun)
     : []
 
   return { changes: [...renames, ...creations, ...moves, ...retirements], notPlanned }

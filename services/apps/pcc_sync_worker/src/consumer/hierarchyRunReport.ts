@@ -1,6 +1,5 @@
 import { SlackPersona, escapeSlackText } from '@crowd/slack'
 
-import { RETIRED_SUFFIX } from './hierarchyApply'
 import type {
   AppliedHierarchyMoves,
   ParentRename,
@@ -9,6 +8,7 @@ import type {
   ProjectRetirement,
   SubprojectMove,
 } from './hierarchyApply'
+import { RETIRED_SUFFIX } from './hierarchyPlan'
 import type { HierarchyPlan, PlannedHierarchyChange } from './hierarchyPlan'
 
 const MAX_LINES_PER_LIST = 20
