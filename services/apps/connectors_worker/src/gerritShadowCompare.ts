@@ -42,7 +42,6 @@ export interface GerritComparisonSamples {
   missingInNango: string[]
   channelMismatch: string[]
   timestampMismatch: string[]
-  abandonedFallbackTimestampMismatch: string[]
   otherFieldMismatch: Record<string, string[]>
 }
 
@@ -51,7 +50,6 @@ export interface GerritComparisonSummary {
   missingInNango: number
   channelMismatch: number
   timestampMismatch: number
-  abandonedFallbackTimestampMismatch: number
   otherFieldMismatch: Record<string, number>
   samples: GerritComparisonSamples
   nothingToCompare: boolean
@@ -148,37 +146,18 @@ export async function fetchNangoGerritRecords(
   return records
 }
 
-function isOnUpdatedTime(record: IDiffableRecord | undefined): boolean {
-  if (record?.type !== GerritActivityType.CHANGESET_ABANDONED) {
-    return false
-  }
-  const { attributes, timestamp } = record.data
-  return isPlainObject(attributes) && Date.parse(String(timestamp)) === attributes.updatedOn
-}
-
-interface RecordPair {
-  shadow: IDiffableRecord | undefined
-  nango: IDiffableRecord | undefined
-}
-
-function bothTookAbandonedFallback({ shadow, nango }: RecordPair): boolean {
-  return isOnUpdatedTime(shadow) && isOnUpdatedTime(nango)
-}
-
 function emptySummary(): GerritComparisonSummary {
   return {
     missingInShadow: 0,
     missingInNango: 0,
     channelMismatch: 0,
     timestampMismatch: 0,
-    abandonedFallbackTimestampMismatch: 0,
     otherFieldMismatch: {},
     samples: {
       missingInShadow: [],
       missingInNango: [],
       channelMismatch: [],
       timestampMismatch: [],
-      abandonedFallbackTimestampMismatch: [],
       otherFieldMismatch: {},
     },
     nothingToCompare: false,
@@ -203,28 +182,17 @@ function countOtherField(summary: GerritComparisonSummary, field: string, key: s
   addSample(summary.samples.otherFieldMismatch[field], key)
 }
 
-function countFieldMismatch(
-  summary: GerritComparisonSummary,
-  mismatch: IShadowDiffMismatch,
-  pair: RecordPair,
-): void {
+function countFieldMismatch(summary: GerritComparisonSummary, mismatch: IShadowDiffMismatch): void {
   const key = diffKey(mismatch)
   for (const { field } of mismatch.fields ?? []) {
     if (field === 'channel') {
       count(summary, 'channelMismatch', key)
     } else if (field === 'timestamp') {
-      const kind = bothTookAbandonedFallback(pair)
-        ? 'abandonedFallbackTimestampMismatch'
-        : 'timestampMismatch'
-      count(summary, kind, key)
+      count(summary, 'timestampMismatch', key)
     } else {
       countOtherField(summary, field, key)
     }
   }
-}
-
-function byKey(records: IDiffableRecord[]): Map<string, IDiffableRecord> {
-  return new Map(records.map((record) => [diffKey(record), record]))
 }
 
 export function summarizeGerritComparison(
@@ -232,8 +200,6 @@ export function summarizeGerritComparison(
   shadowRecords: IDiffableRecord[],
   nangoRecords: IDiffableRecord[],
 ): GerritComparisonSummary {
-  const shadowByKey = byKey(shadowRecords)
-  const nangoByKey = byKey(nangoRecords)
   const summary = emptySummary()
   for (const mismatch of mismatches) {
     switch (mismatch.kind) {
@@ -244,10 +210,7 @@ export function summarizeGerritComparison(
         count(summary, 'missingInNango', diffKey(mismatch))
         break
       case 'field_mismatch':
-        countFieldMismatch(summary, mismatch, {
-          shadow: shadowByKey.get(diffKey(mismatch)),
-          nango: nangoByKey.get(diffKey(mismatch)),
-        })
+        countFieldMismatch(summary, mismatch)
         break
       default:
         throw new Error(`unexpected shadow diff mismatch kind: ${mismatch.kind}`)

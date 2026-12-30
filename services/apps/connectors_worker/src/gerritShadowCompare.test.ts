@@ -172,33 +172,23 @@ describe('summarizeGerritComparison', () => {
     const summary = compare([shadow], [nango])
 
     expect(summary.timestampMismatch).toBe(1)
-    expect(summary.abandonedFallbackTimestampMismatch).toBe(0)
     expect(summary.pass).toBe(false)
   })
 
-  it('excuses an abandoned timestamp only when both sides sit on their own updated time', () => {
-    const shadowFallback = changeset(
+  it('fails on an abandoned timestamp even when both sides sit on their own updated time', () => {
+    const shadow = changeset(
       'changeset-abandoned',
       { timestamp: '2027-01-06T09:00:00.000Z' },
       { updatedOn: Date.parse('2027-01-06T09:00:00.000Z') },
     )
-    const shadowFirstAbandon = changeset('changeset-abandoned', {
-      timestamp: '2027-01-06T09:00:00.000Z',
-    })
     const nango = changeset('changeset-abandoned', { timestamp: '2027-01-07T08:30:00.000Z' })
 
-    const excused = compare([shadowFallback], [nango])
-    const blocked = compare([shadowFirstAbandon], [nango])
-
-    expect(excused.abandonedFallbackTimestampMismatch).toBe(1)
-    expect(excused.samples.abandonedFallbackTimestampMismatch).toEqual([
-      'changeset-abandoned::4821',
-    ])
-    expect(excused.timestampMismatch).toBe(0)
-    expect(excused.pass).toBe(true)
-    expect(blocked.abandonedFallbackTimestampMismatch).toBe(0)
-    expect(blocked.timestampMismatch).toBe(1)
-    expect(blocked.pass).toBe(false)
+    expect(compare([shadow], [nango])).toMatchObject({
+      timestampMismatch: 1,
+      samples: { timestampMismatch: ['changeset-abandoned::4821'] },
+      byType: { 'changeset-abandoned': { timestampMismatch: 1, pass: false } },
+      pass: false,
+    })
   })
 
   it('fails when a nango record is missing in shadow, and only reports shadow-only records', () => {
