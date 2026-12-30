@@ -713,6 +713,7 @@ export async function restoreRepositories(
       branch = NULL,
       "lockedAt" = NULL,
       state = 'pending',
+      "staleLockReleases" = 0,
       "updatedAt" = NOW()
     FROM public.repositories r
     WHERE rp."repositoryId" = r.id

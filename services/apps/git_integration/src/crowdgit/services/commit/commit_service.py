@@ -172,6 +172,7 @@ class CommitService(BaseService):
 
         await update_last_processed_commit(
             repo_id=repository.id,
+            locked_at=repository.locked_at,
             commit_hash=batch_info.latest_commit_in_repo,
             branch=await get_default_branch(batch_info.repo_path),
         )

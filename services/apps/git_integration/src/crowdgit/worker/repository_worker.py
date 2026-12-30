@@ -5,6 +5,7 @@ from crowdgit.database.crud import (
     get_recently_processed_repository_by_url,
     mark_repo_as_processed,
     release_repo,
+    release_stale_repos,
     update_repository_licenses,
 )
 from crowdgit.enums import RepositoryState
@@ -28,6 +29,7 @@ from crowdgit.services import (
     SoftwareValueService,
     VulnerabilityScannerService,
 )
+from crowdgit.services.slack import alert_stuck_repositories
 from crowdgit.services.utils import get_repo_name
 from crowdgit.settings import (
     WORKER_ERROR_BACKOFF_SEC,
@@ -95,6 +97,16 @@ class RepositoryWorker:
 
         logger.info("Worker services shutdown triggered")
 
+    async def _release_stale_repositories(self) -> None:
+        try:
+            released = await release_stale_repos()
+        except Exception as e:
+            logger.error(f"Failed to release stale repositories: {repr(e)}")
+            return
+        if released:
+            logger.warning(f"Released stale repositories: {released}")
+        await alert_stuck_repositories()
+
     async def _process_repositories(self):
         """
         Process repositories by priority - check acquire_repo_for_processing()
@@ -102,6 +114,7 @@ class RepositoryWorker:
         TODO: introduce concurrent processing of multiple repos if needed
         """
         available_repo_to_process = None
+        await self._release_stale_repositories()
         try:
             available_repo_to_process = await acquire_repo_for_processing()
 
@@ -117,7 +130,9 @@ class RepositoryWorker:
         finally:
             if available_repo_to_process:
                 logger.info(f"releasing repo: {available_repo_to_process.url}")
-                await release_repo(available_repo_to_process.id)
+                await release_repo(
+                    available_repo_to_process.id, available_repo_to_process.locked_at
+                )
                 logger.info(f"Repo {available_repo_to_process.url} released!")
 
     def _bind_repository_context(self, repository: Repository, repo_name: str) -> None:
@@ -243,6 +258,12 @@ class RepositoryWorker:
             self._reset_all_contexts()
 
             logger.info(f"Updating ${repository.url} state to ${processing_state}")
-            await mark_repo_as_processed(repository.id, processing_state)
+            if not await mark_repo_as_processed(
+                repository.id, repository.locked_at, processing_state
+            ):
+                logger.warning(
+                    f"Final state {processing_state} of {repository.url} not saved: "
+                    "its stale lock was released and taken by another run"
+                )
 
         logger.info("Completed processing repository: {}", repository.url)

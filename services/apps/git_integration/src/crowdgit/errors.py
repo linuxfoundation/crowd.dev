@@ -29,6 +29,12 @@ class RepoLockingError(CrowdGitError):
 
 
 @dataclass
+class RepoLockLostError(CrowdGitError):
+    error_message: str = "Repository lock was released as stale and taken by another run"
+    error_code: ErrorCode = ErrorCode.INTERNAL
+
+
+@dataclass
 class CommandTimeoutError(CrowdGitError):
     error_message: str = "Command execution timed out"
     error_code: ErrorCode = ErrorCode.SHELL_COMMAND_TIMEOUT
