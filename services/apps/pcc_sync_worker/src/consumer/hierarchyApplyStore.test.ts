@@ -459,15 +459,29 @@ describe('renameParent', () => {
     })
   })
 
-  test('keeps the Insights project name when another Insights project has it', async ({ qx }) => {
+  test('refuses when another Insights project already has the new name', async ({ qx }) => {
     const { slsaProject, workingGroup } = await createOpenssf(qx)
     const insightsProjectId = await createInsightsProject(qx, slsaProject.id, 'SLSA', 'slsa')
     await createInsightsProject(qx, workingGroup.id, 'SLSA Framework', 'slsa-framework')
 
+    await expect(
+      renameParent(qx, renameOf(slsaProject, SegmentType.PROJECT, 'SLSA Framework')),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+    expect(await namesOf(qx, slsaProject.id)).toMatchObject({ name: 'SLSA' })
+    expect(await insightsProjectOf(qx, insightsProjectId)).toEqual({ name: 'SLSA', slug: 'slsa' })
+  })
+
+  test('renames the segment when its Insights project has a name of its own', async ({ qx }) => {
+    const { slsaProject } = await createOpenssf(qx)
+    const insightsProjectId = await createInsightsProject(qx, slsaProject.id, 'SLSA spec', 'slsa')
+
     await renameParent(qx, renameOf(slsaProject, SegmentType.PROJECT, 'SLSA Framework'))
 
     expect(await namesOf(qx, slsaProject.id)).toMatchObject({ name: 'SLSA Framework' })
-    expect(await insightsProjectOf(qx, insightsProjectId)).toEqual({ name: 'SLSA', slug: 'slsa' })
+    expect(await insightsProjectOf(qx, insightsProjectId)).toEqual({
+      name: 'SLSA spec',
+      slug: 'slsa',
+    })
   })
 
   test('refuses a segment of another level', async ({ qx }) => {

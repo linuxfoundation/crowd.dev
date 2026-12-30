@@ -69,6 +69,16 @@ export async function renameParent(qx: QueryExecutor, rename: ParentRename): Pro
             AND namesake.type = $(segmentType)
             AND namesake.name = $(to)
         )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "insightsProjects" own
+          JOIN "insightsProjects" namesake ON namesake.name = $(to)
+           AND namesake."deletedAt" IS NULL
+           AND namesake.id <> own.id
+          WHERE own."segmentId" = $(segmentId)
+            AND own."deletedAt" IS NULL
+            AND own.name = $(from)
+        )
       `,
       params,
     )
@@ -82,12 +92,6 @@ export async function renameParent(qx: QueryExecutor, rename: ParentRename): Pro
       WHERE ip."segmentId" = $(segmentId)
         AND ip."deletedAt" IS NULL
         AND ip.name = $(from)
-        AND NOT EXISTS (
-          SELECT 1
-          FROM "insightsProjects" namesake
-          WHERE namesake.name = $(to)
-            AND namesake."deletedAt" IS NULL
-        )
       `,
       params,
     )
