@@ -1,6 +1,7 @@
 import {
   decommissionAllSyncUnits,
   decommissionSyncUnitsForChannelIds,
+  findSyncUnitByChannelId,
   hasActiveSyncUnitsForChannelElsewhere,
   listSyncUnitKeysForIntegration,
   lockSyncUnitChannel,
@@ -125,13 +126,19 @@ async function applyChannelChanges(
       return { kind: 'owned' }
     }
 
+    const missingSyncNames = await stillMissingSyncNames(
+      txQx,
+      integrationId,
+      channelId,
+      changes.create,
+    )
     const watermark = gerritInitialWatermark(now)
     const created =
-      changes.create.length === 0
+      missingSyncNames.length === 0
         ? 0
         : await upsertSyncUnits(
             txQx,
-            changes.create.map((syncName) => ({
+            missingSyncNames.map((syncName) => ({
               integrationId,
               platform: PlatformType.GERRIT,
               channelId,
@@ -148,4 +155,21 @@ async function applyChannelChanges(
     }
     return { kind: 'applied', created, revived }
   })
+}
+
+async function stillMissingSyncNames(
+  qx: QueryExecutor,
+  integrationId: string,
+  channelId: string,
+  syncNames: string[],
+): Promise<string[]> {
+  const missing: string[] = []
+  for (const syncName of syncNames) {
+    if (
+      !(await findSyncUnitByChannelId(qx, integrationId, PlatformType.GERRIT, channelId, syncName))
+    ) {
+      missing.push(syncName)
+    }
+  }
+  return missing
 }

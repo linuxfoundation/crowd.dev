@@ -32,12 +32,15 @@ describe('gerritWantedChannels', () => {
     ])
   })
 
-  it.each([[{}], [{ remote: { orgURL: ORG_URL } }], [{ remote: { repoNames: ['a'] } }]])(
-    'refuses settings without an org url and a repo list: %j',
-    (settings) => {
-      expect(() => gerritWantedChannels(settings)).toThrow(Error)
-    },
-  )
+  it.each([
+    [{}],
+    [{ remote: { orgURL: ORG_URL } }],
+    [{ remote: { repoNames: ['a'] } }],
+    [{ remote: { orgURL: ORG_URL, repoNames: [] } }],
+    [{ remote: { orgURL: ORG_URL, repoNames: ['a', ''] } }],
+  ])('refuses settings without an org url and a non-empty repo list: %j', (settings) => {
+    expect(() => gerritWantedChannels(settings)).toThrow(Error)
+  })
 })
 
 describe('planGerritUnits', () => {

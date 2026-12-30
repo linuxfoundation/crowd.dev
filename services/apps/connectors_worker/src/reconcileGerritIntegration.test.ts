@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   fetchIntegrationById: vi.fn(),
   listSyncUnitKeysForIntegration: vi.fn(),
   lockSyncUnitChannel: vi.fn(),
+  findSyncUnitByChannelId: vi.fn(),
   hasActiveSyncUnitsForChannelElsewhere: vi.fn(),
   upsertSyncUnits: vi.fn(),
   reviveDecommissionedSyncUnit: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('@crowd/data-access-layer/src/integrations', () => ({
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
   listSyncUnitKeysForIntegration: mocks.listSyncUnitKeysForIntegration,
   lockSyncUnitChannel: mocks.lockSyncUnitChannel,
+  findSyncUnitByChannelId: mocks.findSyncUnitByChannelId,
   hasActiveSyncUnitsForChannelElsewhere: mocks.hasActiveSyncUnitsForChannelElsewhere,
   upsertSyncUnits: mocks.upsertSyncUnits,
   reviveDecommissionedSyncUnit: mocks.reviveDecommissionedSyncUnit,
@@ -67,6 +69,12 @@ describe('reconcileGerritIntegration', () => {
     mocks.hasActiveSyncUnitsForChannelElsewhere.mockImplementation(
       async (_qx, _id, channelId: string) => channelId === channel('owned'),
     )
+    mocks.findSyncUnitByChannelId.mockImplementation(
+      async (_qx, _id, _platform, channelId: string, syncName: string) =>
+        channelId === channel('fresh') && syncName === 'changeset-comments'
+          ? { id: 'u-raced' }
+          : null,
+    )
     mocks.upsertSyncUnits.mockImplementation(async (_qx, units: unknown[]) => units.length)
     mocks.reviveDecommissionedSyncUnit.mockResolvedValue(1)
     mocks.decommissionSyncUnitsForChannelIds.mockResolvedValue(2)
@@ -74,7 +82,7 @@ describe('reconcileGerritIntegration', () => {
 
   it('creates shadow units for new channels only, revives, decommissions and skips owned channels', async () => {
     await expect(reconcileGerritIntegration(qx, 'int-gerrit', now, () => 0.5)).resolves.toEqual({
-      created: 2,
+      created: 1,
       revived: 2,
       decommissioned: 2,
       kept: 1,
@@ -98,18 +106,24 @@ describe('reconcileGerritIntegration', () => {
       'gerrit',
     ])
     expect(mocks.upsertSyncUnits).toHaveBeenCalledTimes(1)
-    expect(mocks.upsertSyncUnits).toHaveBeenCalledWith(
-      txQx,
-      ['changesets', 'changeset-comments'].map((syncName) => ({
+    expect(mocks.upsertSyncUnits).toHaveBeenCalledWith(txQx, [
+      {
         integrationId: 'int-gerrit',
         platform: 'gerrit',
         channelId: channel('fresh'),
         channelName: channel('fresh'),
-        syncName,
+        syncName: 'changesets',
         emitEnabled: false,
         watermark: { updatedAfter: '2026-12-28T12:00:00.000Z' },
         initialDelaySeconds: 43200,
-      })),
+      },
+    ])
+    expect(mocks.findSyncUnitByChannelId).toHaveBeenCalledWith(
+      txQx,
+      'int-gerrit',
+      'gerrit',
+      channel('fresh'),
+      'changeset-comments',
     )
     expect(mocks.reviveDecommissionedSyncUnit.mock.calls).toEqual([
       [txQx, 'u3'],

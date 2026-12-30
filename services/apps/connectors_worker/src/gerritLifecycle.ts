@@ -31,7 +31,12 @@ function isRepoName(value: unknown): boolean {
 export function gerritWantedChannels(settings: GerritSettings): string[] {
   const orgURL = settings.remote?.orgURL
   const repoNames = settings.remote?.repoNames
-  if (!orgURL || !Array.isArray(repoNames) || !repoNames.every(isRepoName)) {
+  if (
+    !orgURL ||
+    !Array.isArray(repoNames) ||
+    repoNames.length === 0 ||
+    !repoNames.every(isRepoName)
+  ) {
     throw new Error('gerrit integration settings need remote.orgURL and remote.repoNames')
   }
   const host = gerritHostFromOrgUrl(orgURL)
