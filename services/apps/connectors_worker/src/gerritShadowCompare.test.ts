@@ -83,8 +83,8 @@ function compare(shadow: IDiffableRecord[], nango: IDiffableRecord[]) {
     nango.map(stripGerritSnapshotFields),
   )
   return {
-    ...summarizeGerritComparison(mismatches, nango),
-    byType: summarizeGerritComparisonByType(mismatches, nango),
+    ...summarizeGerritComparison(mismatches, shadow, nango),
+    byType: summarizeGerritComparisonByType(mismatches, shadow, nango),
   }
 }
 
@@ -175,18 +175,29 @@ describe('summarizeGerritComparison', () => {
     expect(summary.pass).toBe(false)
   })
 
-  it('counts an abandoned record on the updated-time fallback apart and still passes', () => {
-    const shadow = changeset('changeset-abandoned', { timestamp: '2027-01-06T09:00:00.000Z' })
+  it('excuses an abandoned timestamp only when both sides sit on their own updated time', () => {
+    const shadowFallback = changeset(
+      'changeset-abandoned',
+      { timestamp: '2027-01-06T09:00:00.000Z' },
+      { updatedOn: Date.parse('2027-01-06T09:00:00.000Z') },
+    )
+    const shadowFirstAbandon = changeset('changeset-abandoned', {
+      timestamp: '2027-01-06T09:00:00.000Z',
+    })
     const nango = changeset('changeset-abandoned', { timestamp: '2027-01-07T08:30:00.000Z' })
 
-    const summary = compare([shadow], [nango])
+    const excused = compare([shadowFallback], [nango])
+    const blocked = compare([shadowFirstAbandon], [nango])
 
-    expect(summary.abandonedFallbackTimestampMismatch).toBe(1)
-    expect(summary.samples.abandonedFallbackTimestampMismatch).toEqual([
+    expect(excused.abandonedFallbackTimestampMismatch).toBe(1)
+    expect(excused.samples.abandonedFallbackTimestampMismatch).toEqual([
       'changeset-abandoned::4821',
     ])
-    expect(summary.timestampMismatch).toBe(0)
-    expect(summary.pass).toBe(true)
+    expect(excused.timestampMismatch).toBe(0)
+    expect(excused.pass).toBe(true)
+    expect(blocked.abandonedFallbackTimestampMismatch).toBe(0)
+    expect(blocked.timestampMismatch).toBe(1)
+    expect(blocked.pass).toBe(false)
   })
 
   it('fails when a nango record is missing in shadow, and only reports shadow-only records', () => {
@@ -198,7 +209,13 @@ describe('summarizeGerritComparison', () => {
     expect(summary.missingInShadow).toBe(1)
     expect(summary.missingInNango).toBe(1)
     expect(summary.pass).toBe(false)
-    expect(compare([shadowOnly], []).pass).toBe(true)
+    expect(compare([shadowOnly, nangoOnly], [nangoOnly]).pass).toBe(true)
+    expect(compare([shadowOnly], [])).toMatchObject({
+      missingInNango: 1,
+      nothingToCompare: true,
+      pass: false,
+      byType: { 'changeset_comment-created': { nothingToCompare: true, pass: false } },
+    })
   })
 
   it('counts other field mismatches by field and caps samples at five keys', () => {
@@ -294,13 +311,16 @@ describe('mergeUnitShadowRecords', () => {
 })
 
 describe('earliestComparableWindowStart', () => {
-  it('is the initial updatedAfter of the newest unit, and refuses no units', () => {
+  it('is the initial updatedAfter of the newest unit, and refuses no units or a bad date', () => {
     const start = earliestComparableWindowStart([
-      { createdAt: new Date('2027-01-03T12:00:00.000Z') },
-      { createdAt: new Date('2027-01-05T06:00:00.000Z') },
+      { createdAt: '2027-01-03 12:00:00+00' },
+      { createdAt: '2027-01-05T06:00:00.000Z' },
     ])
 
     expect(start.toISOString()).toBe('2027-01-03T06:00:00.000Z')
     expect(() => earliestComparableWindowStart([])).toThrow(/no sync units/)
+    expect(() => earliestComparableWindowStart([{ createdAt: 'not a date' }])).toThrow(
+      'sync unit createdAt is not a date: not a date',
+    )
   })
 })

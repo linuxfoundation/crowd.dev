@@ -150,8 +150,8 @@ async function compare(qx: QueryExecutor, args: Args): Promise<Record<string, un
     units: units.length,
     shadowRecords: countByType(shadowRecords),
     nangoRecords: countByType(nangoRecords),
-    ...summarizeGerritComparison(mismatches, nangoRecords),
-    byType: summarizeGerritComparisonByType(mismatches, nangoRecords),
+    ...summarizeGerritComparison(mismatches, shadowRecords, nangoRecords),
+    byType: summarizeGerritComparisonByType(mismatches, shadowRecords, nangoRecords),
   }
 }
 
