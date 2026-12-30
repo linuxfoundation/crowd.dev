@@ -65,14 +65,18 @@ function fakeDeps(answers: (GerritChangeInfo[] | Error)[]): GerritDeps & { queri
   }
 }
 
-const QUERY_DATE = /(after|before):"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) \+0000"/g
+const QUERY_TERM = /(after|before):"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) \+0000"|-change:(\d+)/g
 
-function queryBounds(q: string): { after: number; before: number } {
-  const bounds = { after: -Infinity, before: Infinity }
-  for (const [, name, day, time] of q.matchAll(QUERY_DATE)) {
-    bounds[name as 'after' | 'before'] = Date.parse(`${day}T${time}Z`)
+function parseQuery(q: string): { after: number; beforeSecond: number; excluded: Set<number> } {
+  const query = { after: -Infinity, beforeSecond: Infinity, excluded: new Set<number>() }
+  for (const [, name, day, time, number] of q.matchAll(QUERY_TERM)) {
+    if (number) {
+      query.excluded.add(Number(number))
+    } else {
+      query[name === 'after' ? 'after' : 'beforeSecond'] = Date.parse(`${day}T${time}Z`)
+    }
   }
-  return bounds
+  return query
 }
 
 function fakeGerritServer(
@@ -83,14 +87,15 @@ function fakeGerritServer(
   let requests = 0
   const http = {
     request: vi.fn(async ({ params }: AxiosRequestConfig) => {
-      const { after, before } = queryBounds(params.q)
+      const { after, beforeSecond, excluded } = parseQuery(params.q)
       const inWindow = [...changes]
         .map(([number, updated]) => ({
           number,
           updated,
           at: Date.parse(updated.replace(' ', 'T') + 'Z'),
         }))
-        .filter(({ at }) => at > after && at < before)
+        .filter(({ number, at }) => !excluded.has(number) && at > after)
+        .filter(({ at }) => Math.floor(at / 1000) * 1000 <= beforeSecond)
         .sort((a, b) => b.at - a.at)
       const page = inWindow.slice(params.start, params.start + pageSize)
       const more = params.start + pageSize < inWindow.length
@@ -155,7 +160,7 @@ describe('runChangeWindowSync', () => {
 
     expect(deps.queries).toEqual([
       'project:releng/builder after:"2026-12-03 12:00:00 +0000"',
-      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:16 +0000"',
+      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:15 +0000" -change:2',
     ])
     expect(vi.mocked(ctx.emit).mock.calls).toEqual([
       [[{ sourceId: '3' }, { sourceId: '2' }]],
@@ -166,62 +171,69 @@ describe('runChangeWindowSync', () => {
         {
           updatedAfter: UPDATED_AFTER,
           startedAt: RUN_START,
-          updatedBefore: '2026-12-04T09:30:15.400Z',
+          second: '2026-12-04T09:30:15.000Z',
+          readInSecond: [2],
         },
       ],
       [
         {
           updatedAfter: UPDATED_AFTER,
           startedAt: RUN_START,
-          updatedBefore: '2026-12-04T08:00:00.000Z',
+          second: '2026-12-04T08:00:00.000Z',
+          readInSecond: [1],
         },
       ],
       [{ updatedAfter: RUN_START_MINUS_OVERLAP }],
     ])
+    expect(log.info).toHaveBeenLastCalledWith({ requests: 2 }, expect.any(String))
   })
 
-  it('keeps the cursor of the pages it emitted when the run budget is spent', async () => {
-    const deps = fakeDeps([PAGE_1, PAGE_2])
+  it('keeps the cursor of the last change mapped when the budget runs out mid-page, then resumes', async () => {
+    const page = [
+      change(4, '2026-12-04 10:00:00.000000000'),
+      change(3, '2026-12-04 09:30:15.400000000'),
+      change(2, '2026-12-04 09:30:15.100000000', true),
+    ]
     let budgetChecks = 0
-    const ctx = context(deps, { updatedAfter: UPDATED_AFTER }, () => budgetChecks++ === 0)
+    const ctx = context(fakeDeps([page]), { updatedAfter: UPDATED_AFTER }, () => budgetChecks++ < 2)
 
     expect(await runChangeWindowSync(ctx, mapChange)).toEqual({ complete: false })
 
-    expect(vi.mocked(ctx.emit).mock.calls).toEqual([[[{ sourceId: '3' }, { sourceId: '2' }]]])
+    expect(vi.mocked(ctx.emit).mock.calls).toEqual([[[{ sourceId: '4' }, { sourceId: '3' }]]])
     expect(vi.mocked(ctx.commitWatermark).mock.calls).toEqual([
       [
         {
           updatedAfter: UPDATED_AFTER,
           startedAt: RUN_START,
-          updatedBefore: '2026-12-04T09:30:15.400Z',
+          second: '2026-12-04T09:30:15.000Z',
+          readInSecond: [3],
         },
       ],
+    ])
+    expect(log.info).toHaveBeenLastCalledWith({ requests: 1 }, expect.any(String))
+
+    const resumedDeps = fakeDeps([[page[2], ...PAGE_2]])
+    const resumed = context(resumedDeps, vi.mocked(ctx.commitWatermark).mock.calls[0][0])
+
+    expect(await runChangeWindowSync(resumed, mapChange)).toEqual({ complete: true })
+
+    expect(resumedDeps.queries).toEqual([
+      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:15 +0000" -change:3',
+    ])
+    expect(vi.mocked(resumed.emit).mock.calls).toEqual([[[{ sourceId: '2' }, { sourceId: '1' }]]])
+    expect(vi.mocked(resumed.commitWatermark).mock.lastCall).toEqual([
+      { updatedAfter: RUN_START_MINUS_OVERLAP },
     ])
   })
 
-  it('resumes a walk below its cursor and ends it ten minutes before the walk start', async () => {
-    const deps = fakeDeps([PAGE_2])
-    const ctx = context(deps, {
-      updatedAfter: UPDATED_AFTER,
-      startedAt: EARLIER_RUN_START,
-      updatedBefore: '2026-12-04T09:30:15.400Z',
-    })
+  it('commits nothing when the budget runs out before a change is mapped', async () => {
+    const deps = fakeDeps([PAGE_1])
+    const ctx = context(deps, { updatedAfter: UPDATED_AFTER }, () => false)
 
-    expect(await runChangeWindowSync(ctx, mapChange)).toEqual({ complete: true })
+    expect(await runChangeWindowSync(ctx, mapChange)).toEqual({ complete: false })
 
-    expect(deps.queries).toEqual([
-      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:16 +0000"',
-    ])
-    expect(vi.mocked(ctx.commitWatermark).mock.calls).toEqual([
-      [
-        {
-          updatedAfter: UPDATED_AFTER,
-          startedAt: EARLIER_RUN_START,
-          updatedBefore: '2026-12-04T08:00:00.000Z',
-        },
-      ],
-      [{ updatedAfter: EARLIER_RUN_START_MINUS_OVERLAP }],
-    ])
+    expect(ctx.emit).not.toHaveBeenCalled()
+    expect(ctx.commitWatermark).not.toHaveBeenCalled()
   })
 
   it('reads every change of a resumed walk when one leaves the window while it pages', async () => {
@@ -239,7 +251,8 @@ describe('runChangeWindowSync', () => {
     const ctx = context(deps, {
       updatedAfter: UPDATED_AFTER,
       startedAt: EARLIER_RUN_START,
-      updatedBefore: '2026-12-04T12:00:00.000Z',
+      second: '2026-12-04T12:00:00.000Z',
+      readInSecond: [99],
     })
 
     expect(await runChangeWindowSync(ctx, mapChange)).toEqual({ complete: true })
@@ -252,6 +265,9 @@ describe('runChangeWindowSync', () => {
         ),
     )
     expect([...emitted].sort()).toEqual(['1', '2', '3', '4', '5', '6'])
+    expect(vi.mocked(ctx.commitWatermark).mock.lastCall).toEqual([
+      { updatedAfter: EARLIER_RUN_START_MINUS_OVERLAP },
+    ])
   })
 
   it('fails without ending the walk when listing fails', async () => {
@@ -266,17 +282,32 @@ describe('runChangeWindowSync', () => {
         {
           updatedAfter: UPDATED_AFTER,
           startedAt: RUN_START,
-          updatedBefore: '2026-12-04T09:30:15.400Z',
+          second: '2026-12-04T09:30:15.000Z',
+          readInSecond: [2],
         },
       ],
     ])
   })
 
+  const SECOND = '2026-12-04T09:30:15.000Z'
   it.each([
     ['no watermark', null],
     ['no updatedAfter', { since: UPDATED_AFTER }],
     ['an updatedAfter that is not a date', { updatedAfter: 'soon' }],
-    ['a cursor that is not a date', { updatedAfter: UPDATED_AFTER, updatedBefore: 'soon' }],
+    [
+      'a cursor second that is not a date',
+      { updatedAfter: UPDATED_AFTER, second: 'soon', readInSecond: [1] },
+    ],
+    ['a cursor second without readInSecond', { updatedAfter: UPDATED_AFTER, second: SECOND }],
+    ['a readInSecond without second', { updatedAfter: UPDATED_AFTER, readInSecond: [1] }],
+    [
+      'a readInSecond that is not a list',
+      { updatedAfter: UPDATED_AFTER, second: SECOND, readInSecond: 1 },
+    ],
+    [
+      'a readInSecond with a non-integer',
+      { updatedAfter: UPDATED_AFTER, second: SECOND, readInSecond: [1, '2'] },
+    ],
   ])('refuses a unit with %s', async (_label, watermark) => {
     const deps = fakeDeps([])
     const ctx = context(deps, watermark)

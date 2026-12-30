@@ -15,31 +15,41 @@ export const GERRIT_CHANGE_OPTIONS = [
 
 const PAGE_SIZE = 100
 const SECOND_MS = 1000
+const MAX_CHANGES_READ_IN_SECOND = 500
+
+export interface GerritChangeCursor {
+  second: Date
+  readInSecond: number[]
+}
 
 export interface GerritChangeWindow {
   updatedAfter: Date
-  updatedBefore?: Date
+  cursor?: GerritChangeCursor
 }
 
-// Pages by the update time cursor, with an offset only while a whole page shares one second:
-// offset paging over a window that shrinks mid-walk would skip the row at a page boundary.
+export interface GerritWalkedChange {
+  change: GerritChangeInfo
+  cursor: GerritChangeCursor
+}
+
+// Offsets would skip a row whenever a change already read leaves the result mid-walk, so each query
+// starts at 0 below the cursor second and excludes the changes of that second already read.
 export async function* listChangesInWindow(
   deps: GerritDeps,
   window: GerritChangeWindow,
   log: Logger,
-): AsyncGenerator<GerritChangeInfo[]> {
-  let before = window.updatedBefore && nextWholeSecond(window.updatedBefore)
-  let start = 0
+): AsyncGenerator<GerritWalkedChange[]> {
+  let cursor = window.cursor
   for (;;) {
     const page = await gerritGet<GerritChangeInfo[]>(
       deps.http,
       deps.host,
       '/changes/',
       {
-        q: changeQuery(deps.project, window.updatedAfter, before),
+        q: changeQuery(deps.project, window.updatedAfter, cursor),
         o: [...GERRIT_CHANGE_OPTIONS],
         n: PAGE_SIZE,
-        start,
+        start: 0,
       },
       log,
     )
@@ -47,35 +57,59 @@ export async function* listChangesInWindow(
     if (page.length === 0) {
       return
     }
-    yield page
+    const walked = page.map((change) => {
+      cursor = cursorAfter(cursor, change, deps.project)
+      return { change, cursor }
+    })
+    yield walked
     if (!page[page.length - 1]._more_changes) {
       return
-    }
-    const nextBefore = nextWholeSecond(oldestUpdated(page))
-    if (before && nextBefore.getTime() >= before.getTime()) {
-      start += page.length
-    } else {
-      before = nextBefore
-      start = 0
     }
   }
 }
 
-function changeQuery(project: string, updatedAfter: Date, before: Date | undefined): string {
+// Gerrit's before: is inclusive at second precision, so the cursor second itself stays in the result.
+function changeQuery(
+  project: string,
+  updatedAfter: Date,
+  cursor: GerritChangeCursor | undefined,
+): string {
   const after = `project:${project} after:"${formatGerritQueryDate(updatedAfter)}"`
-  return before ? `${after} before:"${formatGerritQueryDate(before)}"` : after
+  if (!cursor) {
+    return after
+  }
+  const excluded = cursor.readInSecond.map((number) => ` -change:${number}`).join('')
+  return `${after} before:"${formatGerritQueryDate(cursor.second)}"${excluded}`
 }
 
-function oldestUpdated(page: GerritChangeInfo[]): Date {
-  return new Date(
-    Math.min(...page.map((change) => Date.parse(parseGerritTimestamp(change.updated)))),
-  )
+function cursorAfter(
+  cursor: GerritChangeCursor | undefined,
+  change: GerritChangeInfo,
+  project: string,
+): GerritChangeCursor {
+  const second = wholeSecondOf(change)
+  if (!cursor || second.getTime() < cursor.second.getTime()) {
+    return { second, readInSecond: [change._number] }
+  }
+  if (second.getTime() > cursor.second.getTime()) {
+    throw new ProviderContractError(
+      `gerrit returned change ${change._number} of ${project} updated at ${change.updated}, ` +
+        `after the bound ${cursor.second.toISOString()}`,
+    )
+  }
+  const readInSecond = [...cursor.readInSecond, change._number]
+  if (readInSecond.length > MAX_CHANGES_READ_IN_SECOND) {
+    throw new ProviderContractError(
+      `gerrit project ${project} has ${readInSecond.length} changes updated in the second ` +
+        `${second.toISOString()}, more than the ${MAX_CHANGES_READ_IN_SECOND} the walk can exclude`,
+    )
+  }
+  return { second, readInSecond }
 }
 
-// Gerrit compares before: at second precision, so the bound sits past the whole second of the
-// oldest change already read: changes of that same second are read again, never skipped.
-function nextWholeSecond(date: Date): Date {
-  return new Date(Math.floor(date.getTime() / SECOND_MS) * SECOND_MS + SECOND_MS)
+function wholeSecondOf(change: GerritChangeInfo): Date {
+  const updated = Date.parse(parseGerritTimestamp(change.updated))
+  return new Date(Math.floor(updated / SECOND_MS) * SECOND_MS)
 }
 
 function assertChangesOfProject(

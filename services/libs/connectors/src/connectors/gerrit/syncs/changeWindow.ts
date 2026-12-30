@@ -1,7 +1,6 @@
 import { ConnectorCodeError } from '../../../http/errors'
 import type { SyncContext, SyncOutcome } from '../../../types'
-import { listChangesInWindow } from '../changes'
-import { parseGerritTimestamp } from '../channel'
+import { type GerritChangeCursor, listChangesInWindow } from '../changes'
 import type { GerritDeps } from '../deps'
 import type { GerritActivity } from '../mapper'
 import type { GerritChangeInfo } from '../types'
@@ -16,57 +15,57 @@ export type GerritChangeMapper = (
 export type GerritChangeWatermark = {
   updatedAfter: string
   startedAt?: string
-  updatedBefore?: string
+  second?: string
+  readInSecond?: number[]
 }
 
 export async function runChangeWindowSync(
   ctx: SyncContext<GerritDeps>,
   mapChange: GerritChangeMapper,
 ): Promise<SyncOutcome> {
-  const { updatedAfter, startedAt, updatedBefore } = readWatermark(ctx.watermark)
+  const { updatedAfter, startedAt, cursor } = readWatermark(ctx.watermark)
   const walkStartedAt = startedAt ?? new Date()
-  let oldestRead = updatedBefore
-  const pages = listChangesInWindow(ctx.deps, { updatedAfter, updatedBefore }, ctx.log)
-  for await (const page of pages) {
-    if (!ctx.hasRunBudget()) {
-      return { complete: false }
-    }
-    const records: GerritActivity[] = []
-    for (const change of page) {
-      records.push(...(await mapChange(change, ctx.deps)))
-    }
-    await ctx.emit(records)
-    oldestRead = oldestUpdated(page, oldestRead)
-    await ctx.commitWatermark({
+  const commitCursor = (walked: GerritChangeCursor) =>
+    ctx.commitWatermark({
       updatedAfter: updatedAfter.toISOString(),
       startedAt: walkStartedAt.toISOString(),
-      updatedBefore: oldestRead.toISOString(),
+      second: walked.second.toISOString(),
+      readInSecond: [...walked.readInSecond],
     } satisfies GerritChangeWatermark)
+
+  for await (const page of listChangesInWindow(ctx.deps, { updatedAfter, cursor }, ctx.log)) {
+    const records: GerritActivity[] = []
+    let mapped: GerritChangeCursor | undefined
+    for (const walked of page) {
+      if (!ctx.hasRunBudget()) {
+        if (mapped) {
+          await ctx.emit(records)
+          await commitCursor(mapped)
+        }
+        return finish(ctx, { complete: false })
+      }
+      records.push(...(await mapChange(walked.change, ctx.deps)))
+      mapped = walked.cursor
+    }
+    await ctx.emit(records)
+    await commitCursor(page[page.length - 1].cursor)
   }
   await ctx.commitWatermark({
     updatedAfter: new Date(walkStartedAt.getTime() - GERRIT_WATERMARK_OVERLAP_MS).toISOString(),
   } satisfies GerritChangeWatermark)
-  return { complete: true }
+  return finish(ctx, { complete: true })
 }
 
-function oldestUpdated(page: GerritChangeInfo[], oldestSoFar: Date | undefined): Date {
-  let oldest = oldestSoFar
-  for (const change of page) {
-    const updated = new Date(parseGerritTimestamp(change.updated))
-    if (!oldest || updated.getTime() < oldest.getTime()) {
-      oldest = updated
-    }
-  }
-  if (!oldest) {
-    throw new ConnectorCodeError('gerrit change page is empty')
-  }
-  return oldest
+// sync_run_summary counts only ctx.http requests, and gerrit requests go through deps.http.
+function finish(ctx: SyncContext<GerritDeps>, outcome: SyncOutcome): SyncOutcome {
+  ctx.log.info({ requests: ctx.deps.http.requestCount() }, 'gerrit change walk requests')
+  return outcome
 }
 
 function readWatermark(watermark: Record<string, unknown> | null): {
   updatedAfter: Date
   startedAt?: Date
-  updatedBefore?: Date
+  cursor?: GerritChangeCursor
 } {
   const updatedAfter = readDate(watermark, 'updatedAfter')
   if (!updatedAfter) {
@@ -75,8 +74,27 @@ function readWatermark(watermark: Record<string, unknown> | null): {
   return {
     updatedAfter,
     startedAt: readDate(watermark, 'startedAt'),
-    updatedBefore: readDate(watermark, 'updatedBefore'),
+    cursor: readCursor(watermark),
   }
+}
+
+function readCursor(watermark: Record<string, unknown> | null): GerritChangeCursor | undefined {
+  const second = readDate(watermark, 'second')
+  const readInSecond = watermark?.readInSecond ?? undefined
+  if (!second && readInSecond === undefined) {
+    return undefined
+  }
+  if (!second || !isChangeNumberList(readInSecond)) {
+    throw new ConnectorCodeError(
+      `gerrit unit watermark has an invalid cursor: second ${String(watermark?.second)}, ` +
+        `readInSecond ${JSON.stringify(readInSecond)}`,
+    )
+  }
+  return { second, readInSecond }
+}
+
+function isChangeNumberList(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every((number) => Number.isInteger(number))
 }
 
 function readDate(watermark: Record<string, unknown> | null, key: string): Date | undefined {
