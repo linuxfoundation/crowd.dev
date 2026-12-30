@@ -290,8 +290,8 @@ database to release it. Neither queue picks a locked row, and an abandoned onboa
 counts against `MAX_CONCURRENT_ONBOARDINGS`. Before each acquisition, workers release repositories
 whose run has not finished after `STALE_LOCK_TIMEOUT_HOURS`, at most `MAX_STALE_LOCK_RELEASES` times
 per repository; a `completed` run resets that count (`staleLockReleases`). A released run goes
-back to the queue it came from: `pending` if it never finished onboarding, `pending_reonboard` if
-it was re-onboarding, `failed` otherwise. The next stale lock sets the state to `stuck`, unless the
+back as if it had failed: `pending` if it was never processed, `failed` otherwise, like a run that
+ends with an error. The next stale lock sets the state to `stuck`, unless the
 repository was deleted. Workers post every `stuck` repository whose `stuckAlertedAt` is NULL to
 Slack, 50 per message, and set `stuckAlertedAt` only once Slack accepts it; after a failure, or
 while the webhook is not set, a worker tries again 15 minutes later. Set a `stuck` repository back
@@ -303,9 +303,7 @@ never pick it up as `failed`:
 
 ```sql
 UPDATE git."repositoryProcessing" rp
-SET state = CASE WHEN rp."lastProcessedAt" IS NULL THEN 'pending'
-                 WHEN rp."lastProcessedCommit" IS NULL THEN 'pending_reonboard'
-                 ELSE 'failed' END,
+SET state = CASE WHEN rp."lastProcessedAt" IS NULL THEN 'pending' ELSE 'failed' END,
     "lockedAt" = NULL, "updatedAt" = NOW()
 FROM public.repositories r
 WHERE rp."repositoryId" = r.id AND r.url = 'https://github.com/<owner>/<repo>';

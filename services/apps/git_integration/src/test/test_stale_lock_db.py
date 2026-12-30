@@ -21,8 +21,6 @@ pytestmark = [
 
 SCHEMA = """
 CREATE SCHEMA IF NOT EXISTS git;
-DROP TABLE IF EXISTS git."repositoryProcessing";
-DROP TABLE IF EXISTS public.repositories;
 CREATE TABLE public.repositories (
     id uuid PRIMARY KEY,
     url text NOT NULL,
@@ -42,6 +40,11 @@ CREATE TABLE git."repositoryProcessing" (
 );
 """
 
+DROP_CREATED_TABLES = """
+DROP TABLE git."repositoryProcessing";
+DROP TABLE public.repositories;
+"""
+
 LONG_AGO = datetime.now(timezone.utc) - timedelta(days=3)
 RECENTLY = datetime.now(timezone.utc) - timedelta(minutes=5)
 
@@ -52,6 +55,8 @@ async def tables():
     async with pool.acquire() as conn:
         await conn.execute(SCHEMA)
     yield
+    async with pool.acquire() as conn:
+        await conn.execute(DROP_CREATED_TABLES)
     await close_pool()
 
 
@@ -102,9 +107,9 @@ async def row(repo_id):
 async def test_release_sends_each_abandoned_run_back_to_the_queue_it_came_from():
     cases = {
         "onboarding": ({"state": "processing", "locked_at": LONG_AGO}, "pending", 1),
-        "reonboard": (
+        "retry-before-first-commit": (
             {"state": "processing", "locked_at": LONG_AGO, "last_processed_at": LONG_AGO},
-            "pending_reonboard",
+            "failed",
             1,
         ),
         "recurrent": (

@@ -274,14 +274,7 @@ async def acquire_repo_for_processing() -> Repository | None:
 
 
 async def release_stale_repos() -> list[dict[str, Any]]:
-    """
-    Release repositories whose run never finished, whatever the cause, and return their url and
-    new state. A repository already released MAX_STALE_LOCK_RELEASES times becomes stuck instead.
-    A run that saved no final state but did unlock leaves state processing with lockedAt NULL.
-    A run that saved its final state but did not unlock is only unlocked.
-    A re-onboarding run (saved lastProcessedAt, no lastProcessedCommit) goes back to
-    pending_reonboard so it keeps waiting for the weekend.
-    """
+    """A run that unlocked without saving its final state leaves state processing, lockedAt NULL."""
     sql_query = """
     WITH stale AS (
         SELECT "repositoryId"
@@ -295,7 +288,6 @@ async def release_stale_repos() -> list[dict[str, Any]]:
             WHEN rp.state <> 'processing' THEN rp.state
             WHEN rp."staleLockReleases" >= $2 AND r."deletedAt" IS NULL THEN 'stuck'
             WHEN rp."lastProcessedAt" IS NULL THEN 'pending'
-            WHEN rp."lastProcessedCommit" IS NULL THEN 'pending_reonboard'
             ELSE 'failed'
         END,
         "lockedAt" = NULL,
