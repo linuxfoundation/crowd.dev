@@ -21,6 +21,10 @@ export interface ISyncUnit {
   emitEnabled: boolean
 }
 
+export type ISyncUnitKey = Pick<ISyncUnit, 'id' | 'channelId' | 'syncName' | 'status'> & {
+  createdAt: Date
+}
+
 export interface IShadowRecord {
   type: string
   sourceId: string

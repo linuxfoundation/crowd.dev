@@ -6,6 +6,7 @@ import type {
   ISyncRunProgress,
   ISyncRunSuccess,
   ISyncUnit,
+  ISyncUnitKey,
   SyncUnitUpsert,
 } from './types'
 
@@ -531,6 +532,20 @@ export async function listSyncUnitChannelsForIntegration(
      GROUP BY lower("channelName")
      ORDER BY 1`,
     { integrationId },
+  )
+}
+
+export async function listSyncUnitKeysForIntegration(
+  qx: QueryExecutor,
+  integrationId: string,
+  platform: string,
+): Promise<ISyncUnitKey[]> {
+  return qx.select(
+    `SELECT id, "channelId", "syncName", status, "createdAt"
+     FROM integration.sync_units
+     WHERE "integrationId" = $(integrationId)
+       AND platform = $(platform)`,
+    { integrationId, platform },
   )
 }
 
