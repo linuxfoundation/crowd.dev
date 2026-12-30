@@ -22,14 +22,99 @@ export function projectMovesOfThisRun(changes: PlannedHierarchyChange[]): Projec
   )
 }
 
+export type ParentRename = Extract<PlannedHierarchyChange, { kind: 'rename' }>
+
+export function renamesOfThisRun(changes: PlannedHierarchyChange[]): ParentRename[] {
+  return changes.filter(
+    (change): change is ParentRename => change.kind === 'rename' && change.step === 'this-run',
+  )
+}
+
+function destinationOf(change: PlannedHierarchyChange): string {
+  if (change.kind === 'rename') return ''
+  const destination = change.kind === 'move-project' ? change.toGroup : change.toProject
+  return ` or its destination ${destination.segmentId}`
+}
+
 export class HierarchyChangeNoLongerApplies extends Error {
-  constructor(move: SubprojectMove | ProjectMove) {
-    const destination = move.kind === 'move-project' ? move.toGroup : move.toProject
-    super(
-      `Segment ${move.segmentId} or its destination ${destination.segmentId} changed since the plan was made`,
-    )
+  constructor(change: PlannedHierarchyChange) {
+    super(`Segment ${change.segmentId}${destinationOf(change)} changed since the plan was made`)
     this.name = 'HierarchyChangeNoLongerApplies'
   }
+}
+
+export async function renameParent(qx: QueryExecutor, rename: ParentRename): Promise<void> {
+  const params = {
+    segmentId: rename.segmentId,
+    segmentType: rename.segmentType,
+    from: rename.from,
+    to: rename.to,
+    tenantId: DEFAULT_TENANT_ID,
+  }
+
+  await qx.tx(async (tx) => {
+    const renamed = await tx.result(
+      `
+      UPDATE segments
+      SET name = $(to),
+          "updatedAt" = NOW()
+      WHERE id = $(segmentId)
+        AND "tenantId" = $(tenantId)
+        AND type = $(segmentType)
+        AND name = $(from)
+        AND NOT EXISTS (
+          SELECT 1
+          FROM segments namesake
+          WHERE namesake."tenantId" = $(tenantId)
+            AND namesake.type = $(segmentType)
+            AND namesake.name = $(to)
+        )
+      `,
+      params,
+    )
+    if (renamed !== 1) throw new HierarchyChangeNoLongerApplies(rename)
+
+    await tx.result(
+      `
+      UPDATE "insightsProjects" ip
+      SET name = $(to),
+          "updatedAt" = NOW()
+      WHERE ip."segmentId" = $(segmentId)
+        AND ip."deletedAt" IS NULL
+        AND ip.name = $(from)
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "insightsProjects" namesake
+          WHERE namesake.name = $(to)
+            AND namesake."deletedAt" IS NULL
+        )
+      `,
+      params,
+    )
+
+    await tx.result(
+      `
+      UPDATE segments
+      SET "parentName" = $(to),
+          "updatedAt" = NOW()
+      WHERE "parentId" = $(segmentId)
+        AND "tenantId" = $(tenantId)
+        AND NULLIF("parentName", '') IS NOT NULL
+      `,
+      params,
+    )
+    await tx.result(
+      `
+      UPDATE segments
+      SET "grandparentName" = $(to),
+          "updatedAt" = NOW()
+      WHERE "grandparentId" = $(segmentId)
+        AND "tenantId" = $(tenantId)
+        AND NULLIF("grandparentName", '') IS NOT NULL
+      `,
+      params,
+    )
+  })
 }
 
 export async function moveSubprojectInGroup(

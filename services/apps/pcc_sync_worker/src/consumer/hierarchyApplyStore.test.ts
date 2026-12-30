@@ -3,13 +3,15 @@ import { test as base, describe, expect } from 'vitest'
 import type { QueryExecutor } from '@crowd/database'
 import { withQx } from '@crowd/test-kit/db'
 import { createSegments } from '@crowd/test-kit/factories'
+import { SegmentType } from '@crowd/types'
 
 import {
   HierarchyChangeNoLongerApplies,
   moveProjectToGroup,
   moveSubprojectInGroup,
+  renameParent,
 } from './hierarchyApply'
-import type { ProjectMove, SubprojectMove } from './hierarchyApply'
+import type { ParentRename, ProjectMove, SubprojectMove } from './hierarchyApply'
 
 const test = withQx(base)
 
@@ -311,6 +313,168 @@ describe('moveProjectToGroup', () => {
 
     await expect(
       moveProjectToGroup(qx, projectMoveOf(subprojects[0], valkey, tlf)),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+  })
+})
+
+function renameOf(
+  segment: { id: string; name: string },
+  segmentType: SegmentType,
+  to: string,
+): ParentRename {
+  return {
+    kind: 'rename',
+    segmentId: segment.id,
+    segmentType,
+    from: segment.name,
+    to,
+    step: 'this-run',
+    pccProjectIds: ['pcc-slsa'],
+  }
+}
+
+async function namesOf(qx: QueryExecutor, segmentId: string) {
+  return qx.selectOne(
+    `
+    SELECT name, slug, "parentName", "grandparentName"
+    FROM segments
+    WHERE id = $(segmentId)
+    `,
+    { segmentId },
+  )
+}
+
+async function createInsightsProject(
+  qx: QueryExecutor,
+  segmentId: string,
+  name: string,
+  slug: string,
+): Promise<string> {
+  const { id }: { id: string } = await qx.selectOne(
+    `
+    INSERT INTO "insightsProjects" (name, slug, "segmentId", "isLF", enabled)
+    VALUES ($(name), $(slug), $(segmentId), TRUE, TRUE)
+    RETURNING id
+    `,
+    { name, slug, segmentId },
+  )
+  return id
+}
+
+async function insightsProjectOf(qx: QueryExecutor, id: string) {
+  return qx.selectOne(`SELECT name, slug FROM "insightsProjects" WHERE id = $(id)`, { id })
+}
+
+describe('renameParent', () => {
+  test('renames a group and the copies of its name on projects and sub-projects', async ({
+    qx,
+  }) => {
+    const { group, slsaProject, slsa } = await createOpenssf(qx)
+
+    await renameParent(qx, renameOf(group, SegmentType.PROJECT_GROUP, 'OpenSSF Foundation'))
+
+    expect(await namesOf(qx, group.id)).toMatchObject({
+      name: 'OpenSSF Foundation',
+      slug: 'openssf',
+    })
+    expect(await namesOf(qx, slsaProject.id)).toMatchObject({
+      name: 'SLSA',
+      parentName: 'OpenSSF Foundation',
+    })
+    expect(await namesOf(qx, slsa.id)).toMatchObject({
+      name: 'SLSA',
+      parentName: 'SLSA',
+      grandparentName: 'OpenSSF Foundation',
+    })
+  })
+
+  test('renames a project and the copy of its name on its sub-projects', async ({ qx }) => {
+    const { slsaProject, slsa } = await createOpenssf(qx)
+
+    await renameParent(qx, renameOf(slsaProject, SegmentType.PROJECT, 'SLSA Framework'))
+
+    expect(await namesOf(qx, slsaProject.id)).toMatchObject({
+      name: 'SLSA Framework',
+      slug: 'slsa',
+      parentName: 'OpenSSF',
+    })
+    expect(await namesOf(qx, slsa.id)).toEqual({
+      name: 'SLSA',
+      slug: 'slsa',
+      parentName: 'SLSA Framework',
+      grandparentName: 'OpenSSF',
+    })
+  })
+
+  test('leaves the segments of other parents as they are', async ({ qx }) => {
+    const { group, workingGroup, projectInOtherGroup } = await createOpenssf(qx)
+    const before = await namesOf(qx, projectInOtherGroup.id)
+
+    await renameParent(qx, renameOf(group, SegmentType.PROJECT_GROUP, 'OpenSSF Foundation'))
+
+    expect(await namesOf(qx, projectInOtherGroup.id)).toEqual(before)
+    expect(await namesOf(qx, workingGroup.id)).toMatchObject({
+      name: 'Supply Chain Integrity Working Group',
+    })
+  })
+
+  test('leaves an empty copy of the name empty', async ({ qx }) => {
+    const { group, slsa } = await createOpenssf(qx)
+    await qx.result(`UPDATE segments SET "grandparentName" = '' WHERE id = $(id)`, { id: slsa.id })
+
+    await renameParent(qx, renameOf(group, SegmentType.PROJECT_GROUP, 'OpenSSF Foundation'))
+
+    expect(await namesOf(qx, slsa.id)).toMatchObject({ grandparentName: '' })
+  })
+
+  test('refuses when the name is no longer the one of the plan', async ({ qx }) => {
+    const { group, slsaProject } = await createOpenssf(qx)
+    const stale = {
+      ...renameOf(group, SegmentType.PROJECT_GROUP, 'OpenSSF Foundation'),
+      from: 'Old',
+    }
+
+    await expect(renameParent(qx, stale)).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+    expect(await namesOf(qx, slsaProject.id)).toMatchObject({ parentName: 'OpenSSF' })
+  })
+
+  test('refuses a name another segment of that level already has', async ({ qx }) => {
+    const { group } = await createOpenssf(qx)
+
+    await expect(
+      renameParent(qx, renameOf(group, SegmentType.PROJECT_GROUP, 'The Linux Foundation')),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+    expect(await namesOf(qx, group.id)).toMatchObject({ name: 'OpenSSF' })
+  })
+
+  test('renames the Insights project of the parent', async ({ qx }) => {
+    const { slsaProject } = await createOpenssf(qx)
+    const insightsProjectId = await createInsightsProject(qx, slsaProject.id, 'SLSA', 'slsa')
+
+    await renameParent(qx, renameOf(slsaProject, SegmentType.PROJECT, 'SLSA Framework'))
+
+    expect(await insightsProjectOf(qx, insightsProjectId)).toEqual({
+      name: 'SLSA Framework',
+      slug: 'slsa',
+    })
+  })
+
+  test('keeps the Insights project name when another Insights project has it', async ({ qx }) => {
+    const { slsaProject, workingGroup } = await createOpenssf(qx)
+    const insightsProjectId = await createInsightsProject(qx, slsaProject.id, 'SLSA', 'slsa')
+    await createInsightsProject(qx, workingGroup.id, 'SLSA Framework', 'slsa-framework')
+
+    await renameParent(qx, renameOf(slsaProject, SegmentType.PROJECT, 'SLSA Framework'))
+
+    expect(await namesOf(qx, slsaProject.id)).toMatchObject({ name: 'SLSA Framework' })
+    expect(await insightsProjectOf(qx, insightsProjectId)).toEqual({ name: 'SLSA', slug: 'slsa' })
+  })
+
+  test('refuses a segment of another level', async ({ qx }) => {
+    const { slsaProject } = await createOpenssf(qx)
+
+    await expect(
+      renameParent(qx, renameOf(slsaProject, SegmentType.PROJECT_GROUP, 'SLSA Framework')),
     ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
   })
 })
