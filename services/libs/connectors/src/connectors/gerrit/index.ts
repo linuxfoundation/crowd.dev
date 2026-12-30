@@ -2,6 +2,7 @@ import type { Manifest } from '../../types'
 import { createGerritDeps } from './deps'
 import type { GerritDeps } from './deps'
 import { gerritActivitySchema } from './mapper'
+import { runChangesetCommentsSync } from './syncs/changesetComments'
 import { runChangesetsSync } from './syncs/changesets'
 
 export const gerritConnector: Manifest<GerritDeps> = {
@@ -12,6 +13,12 @@ export const gerritConnector: Manifest<GerritDeps> = {
       cadenceMinutes: 1440,
       schema: gerritActivitySchema,
       run: runChangesetsSync,
+    },
+    {
+      name: 'changeset-comments',
+      cadenceMinutes: 1440,
+      schema: gerritActivitySchema,
+      run: runChangesetCommentsSync,
     },
   ],
   discover: async () => [],
