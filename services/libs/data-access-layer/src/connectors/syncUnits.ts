@@ -502,6 +502,13 @@ export async function lockSyncUnitChannel(qx: QueryExecutor, channelId: string):
   )
 }
 
+export async function lockGerritReconcile(qx: QueryExecutor, integrationId: string): Promise<void> {
+  await qx.selectOne(
+    `SELECT pg_advisory_xact_lock(hashtextextended('gerritReconcile:' || $(integrationId), 0))`,
+    { integrationId },
+  )
+}
+
 export async function alignSyncUnitChannelName(
   qx: QueryExecutor,
   integrationId: string,

@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 
 import { LIFECYCLE_STALE_LOCK_MS } from './githubLifecycle'
-import { reconcileGerritIntegration } from './reconcileGerritIntegration'
+import {
+  GerritSettingsChangedError,
+  reconcileGerritIntegration,
+} from './reconcileGerritIntegration'
 
 const mocks = vi.hoisted(() => ({
   fetchIntegrationById: vi.fn(),
   listSyncUnitKeysForIntegration: vi.fn(),
   lockSyncUnitChannel: vi.fn(),
-  findSyncUnitByChannelId: vi.fn(),
+  lockGerritReconcile: vi.fn(),
   hasActiveSyncUnitsForChannelElsewhere: vi.fn(),
   upsertSyncUnits: vi.fn(),
   reviveDecommissionedSyncUnit: vi.fn(),
@@ -24,7 +27,7 @@ vi.mock('@crowd/data-access-layer/src/integrations', () => ({
 vi.mock('@crowd/data-access-layer/src/connectors', () => ({
   listSyncUnitKeysForIntegration: mocks.listSyncUnitKeysForIntegration,
   lockSyncUnitChannel: mocks.lockSyncUnitChannel,
-  findSyncUnitByChannelId: mocks.findSyncUnitByChannelId,
+  lockGerritReconcile: mocks.lockGerritReconcile,
   hasActiveSyncUnitsForChannelElsewhere: mocks.hasActiveSyncUnitsForChannelElsewhere,
   upsertSyncUnits: mocks.upsertSyncUnits,
   reviveDecommissionedSyncUnit: mocks.reviveDecommissionedSyncUnit,
@@ -36,13 +39,17 @@ const txQx = { name: 'tx' } as unknown as QueryExecutor
 const tx = vi.fn(async (fn: (inner: QueryExecutor) => Promise<unknown>) => fn(txQx))
 const qx = { tx } as unknown as QueryExecutor
 const now = new Date('2026-12-30T12:00:00Z')
+const expected = {
+  orgURL: 'https://gerrit.example.org/',
+  repoNames: ['kept', 'fresh', 'owned', 'back', 'fresh'],
+}
 const channel = (project: string) => `https://gerrit.example.org/q/project:${project}`
 const unit = (id: string, project: string, syncName: string, status = 'active') => ({
   id,
   channelId: channel(project),
   syncName,
   status,
-  createdAt: new Date('2026-12-01T00:00:00Z'),
+  createdAt: '2026-12-01T00:00:00.000Z',
 })
 
 describe('reconcileGerritIntegration', () => {
@@ -52,10 +59,7 @@ describe('reconcileGerritIntegration', () => {
       id: 'int-gerrit',
       platform: 'gerrit',
       settings: {
-        remote: {
-          orgURL: 'https://gerrit.example.org/',
-          repoNames: ['kept', 'fresh', 'owned', 'back', 'fresh'],
-        },
+        remote: { ...expected, enableAllRepos: false },
       },
     })
     mocks.listSyncUnitKeysForIntegration.mockResolvedValue([
@@ -69,28 +73,30 @@ describe('reconcileGerritIntegration', () => {
     mocks.hasActiveSyncUnitsForChannelElsewhere.mockImplementation(
       async (_qx, _id, channelId: string) => channelId === channel('owned'),
     )
-    mocks.findSyncUnitByChannelId.mockImplementation(
-      async (_qx, _id, _platform, channelId: string, syncName: string) =>
-        channelId === channel('fresh') && syncName === 'changeset-comments'
-          ? { id: 'u-raced' }
-          : null,
-    )
     mocks.upsertSyncUnits.mockImplementation(async (_qx, units: unknown[]) => units.length)
     mocks.reviveDecommissionedSyncUnit.mockResolvedValue(1)
     mocks.decommissionSyncUnitsForChannelIds.mockResolvedValue(2)
   })
 
   it('creates shadow units for new channels only, revives, decommissions and skips owned channels', async () => {
-    await expect(reconcileGerritIntegration(qx, 'int-gerrit', now, () => 0.5)).resolves.toEqual({
-      created: 1,
+    await expect(
+      reconcileGerritIntegration(qx, 'int-gerrit', now, expected, () => 0.5),
+    ).resolves.toEqual({
+      created: 2,
       revived: 2,
       decommissioned: 2,
       kept: 1,
       skipped: [{ channelId: channel('owned'), reason: 'owned_by_other_integration' }],
     })
 
-    expect(mocks.listSyncUnitKeysForIntegration).toHaveBeenCalledWith(qx, 'int-gerrit', 'gerrit')
-    expect(mocks.decommissionSyncUnitsForChannelIds).toHaveBeenCalledWith(qx, 'int-gerrit', [
+    expect(tx).toHaveBeenCalledTimes(1)
+    expect(mocks.lockGerritReconcile).toHaveBeenCalledWith(txQx, 'int-gerrit')
+    expect(mocks.lockGerritReconcile.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.fetchIntegrationById.mock.invocationCallOrder[0],
+    )
+    expect(mocks.fetchIntegrationById).toHaveBeenCalledWith(txQx, 'int-gerrit')
+    expect(mocks.listSyncUnitKeysForIntegration).toHaveBeenCalledWith(txQx, 'int-gerrit', 'gerrit')
+    expect(mocks.decommissionSyncUnitsForChannelIds).toHaveBeenCalledWith(txQx, 'int-gerrit', [
       channel('gone'),
     ])
     expect(mocks.lockSyncUnitChannel.mock.calls).toEqual([
@@ -106,24 +112,18 @@ describe('reconcileGerritIntegration', () => {
       'gerrit',
     ])
     expect(mocks.upsertSyncUnits).toHaveBeenCalledTimes(1)
-    expect(mocks.upsertSyncUnits).toHaveBeenCalledWith(txQx, [
-      {
+    expect(mocks.upsertSyncUnits).toHaveBeenCalledWith(
+      txQx,
+      ['changesets', 'changeset-comments'].map((syncName) => ({
         integrationId: 'int-gerrit',
         platform: 'gerrit',
         channelId: channel('fresh'),
         channelName: channel('fresh'),
-        syncName: 'changesets',
+        syncName,
         emitEnabled: false,
         watermark: { updatedAfter: '2026-12-28T12:00:00.000Z' },
         initialDelaySeconds: 43200,
-      },
-    ])
-    expect(mocks.findSyncUnitByChannelId).toHaveBeenCalledWith(
-      txQx,
-      'int-gerrit',
-      'gerrit',
-      channel('fresh'),
-      'changeset-comments',
+      })),
     )
     expect(mocks.reviveDecommissionedSyncUnit.mock.calls).toEqual([
       [txQx, 'u3'],
@@ -143,19 +143,27 @@ describe('reconcileGerritIntegration', () => {
       kept: 0,
       skipped: [],
     })
-    expect(mocks.decommissionAllSyncUnits).toHaveBeenCalledWith(qx, 'int-gerrit')
+    expect(mocks.decommissionAllSyncUnits).toHaveBeenCalledWith(txQx, 'int-gerrit')
     expect(mocks.listSyncUnitKeysForIntegration).not.toHaveBeenCalled()
-    expect(tx).not.toHaveBeenCalled()
   })
 
-  it('refuses an integration of another platform', async () => {
+  it('refuses settings that changed since the check, or another platform, without writing', async () => {
+    await expect(
+      reconcileGerritIntegration(qx, 'int-gerrit', now, { ...expected, repoNames: ['kept'] }),
+    ).rejects.toBeInstanceOf(GerritSettingsChangedError)
+    mocks.fetchIntegrationById.mockResolvedValueOnce(null)
+    await expect(
+      reconcileGerritIntegration(qx, 'int-gerrit', now, expected),
+    ).rejects.toBeInstanceOf(GerritSettingsChangedError)
     mocks.fetchIntegrationById.mockResolvedValue({
       id: 'int-gerrit',
       platform: 'github',
       settings: {},
     })
-
     await expect(reconcileGerritIntegration(qx, 'int-gerrit', now)).rejects.toThrow('not gerrit')
+
+    expect(mocks.listSyncUnitKeysForIntegration).not.toHaveBeenCalled()
+    expect(mocks.upsertSyncUnits).not.toHaveBeenCalled()
     expect(mocks.decommissionAllSyncUnits).not.toHaveBeenCalled()
     expect(mocks.decommissionSyncUnitsForChannelIds).not.toHaveBeenCalled()
   })

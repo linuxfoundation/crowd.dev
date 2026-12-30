@@ -21,7 +21,11 @@ import {
   gerritWantedChannels,
   planGerritUnits,
 } from '../gerritLifecycle'
-import { reconcileGerritIntegration } from '../reconcileGerritIntegration'
+import {
+  type GerritExpectedSettings,
+  GerritSettingsChangedError,
+  reconcileGerritIntegration,
+} from '../reconcileGerritIntegration'
 
 const log = getServiceLogger()
 
@@ -34,7 +38,7 @@ interface Args {
 }
 
 type Check =
-  | { kind: 'passed'; wanted: string[] }
+  | { kind: 'passed'; wanted: string[]; expected: GerritExpectedSettings }
   | { kind: 'refused'; reason: string; details?: Record<string, unknown> }
 
 function parseArgs(rawArgv: string[]): Args {
@@ -66,10 +70,12 @@ async function checkIntegration(qx: QueryExecutor, integrationId: string): Promi
     return { kind: 'refused', reason: 'not_a_live_gerrit_integration' }
   }
   const remote = (integration.settings as GerritSettings).remote
-  if (!remote?.orgURL || !isStringArray(remote.repoNames)) {
+  let wanted: string[]
+  try {
+    wanted = gerritWantedChannels({ remote })
+  } catch {
     return { kind: 'refused', reason: 'invalid_settings' }
   }
-  const wanted = gerritWantedChannels({ remote })
 
   const connection = await getNangoConnectionData(NangoIntegration.GERRIT, integrationId)
   const nangoRepos = connection.metadata?.repos
@@ -101,7 +107,11 @@ async function checkIntegration(qx: QueryExecutor, integrationId: string): Promi
     }
   }
 
-  return { kind: 'passed', wanted }
+  return {
+    kind: 'passed',
+    wanted,
+    expected: { orgURL: remote.orgURL, repoNames: remote.repoNames },
+  }
 }
 
 async function onboardIntegration(
@@ -125,8 +135,15 @@ async function onboardIntegration(
       decommissionChannels: plan.decommission.length,
     }
   }
-  const result = await reconcileGerritIntegration(qx, integrationId, new Date())
-  return { integrationId, outcome: 'reconciled', ...result }
+  try {
+    const result = await reconcileGerritIntegration(qx, integrationId, new Date(), check.expected)
+    return { integrationId, outcome: 'reconciled', ...result }
+  } catch (err) {
+    if (err instanceof GerritSettingsChangedError) {
+      return { integrationId, outcome: 'refused', reason: 'settings_changed' }
+    }
+    throw err
+  }
 }
 
 async function main(): Promise<void> {

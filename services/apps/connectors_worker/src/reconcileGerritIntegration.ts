@@ -1,9 +1,9 @@
 import {
   decommissionAllSyncUnits,
   decommissionSyncUnitsForChannelIds,
-  findSyncUnitByChannelId,
   hasActiveSyncUnitsForChannelElsewhere,
   listSyncUnitKeysForIntegration,
+  lockGerritReconcile,
   lockSyncUnitChannel,
   reviveDecommissionedSyncUnit,
   upsertSyncUnits,
@@ -13,6 +13,7 @@ import type { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import { PlatformType } from '@crowd/types'
 
 import {
+  type GerritSettings,
   type GerritUnitKey,
   type GerritUnitPlan,
   gerritInitialWatermark,
@@ -38,49 +39,79 @@ interface ChannelChanges {
 
 type ChannelOutcome = { kind: 'applied'; created: number; revived: number } | { kind: 'owned' }
 
+export type GerritExpectedSettings = Required<NonNullable<GerritSettings['remote']>>
+
+export class GerritSettingsChangedError extends Error {
+  constructor(integrationId: string) {
+    super(`gerrit integration ${integrationId} changed since its settings were checked`)
+  }
+}
+
 export async function reconcileGerritIntegration(
   qx: QueryExecutor,
   integrationId: string,
   now: Date,
+  expected?: GerritExpectedSettings,
   random: () => number = Math.random,
 ): Promise<GerritReconcileResult> {
-  const integration = await fetchIntegrationById(qx, integrationId)
-  if (!integration) {
-    const decommissioned = await decommissionAllSyncUnits(qx, integrationId)
-    return { created: 0, revived: 0, decommissioned, kept: 0, skipped: [] }
-  }
-  if (integration.platform !== PlatformType.GERRIT) {
-    throw new Error(`integration ${integrationId} is ${integration.platform}, not gerrit`)
-  }
-
-  const wanted = gerritWantedChannels(integration.settings)
-  const existing = await listSyncUnitKeysForIntegration(qx, integrationId, PlatformType.GERRIT)
-  const plan = planGerritUnits(wanted, existing)
-  const changesByChannel = groupChangesByChannel(plan, existing)
-
-  const decommissioned = await decommissionSyncUnitsForChannelIds(
-    qx,
-    integrationId,
-    plan.decommission,
-  )
-
-  const result: GerritReconcileResult = {
-    created: 0,
-    revived: 0,
-    decommissioned,
-    kept: wanted.filter((channelId) => !changesByChannel.has(channelId)).length,
-    skipped: [],
-  }
-  for (const [channelId, changes] of changesByChannel) {
-    const outcome = await applyChannelChanges(qx, integrationId, channelId, changes, now, random)
-    if (outcome.kind === 'owned') {
-      result.skipped.push({ channelId, reason: 'owned_by_other_integration' })
-    } else {
-      result.created += outcome.created
-      result.revived += outcome.revived
+  return qx.tx(async (txQx) => {
+    await lockGerritReconcile(txQx, integrationId)
+    const integration = await fetchIntegrationById(txQx, integrationId)
+    if (expected && !matchesExpected(integration?.settings, expected)) {
+      throw new GerritSettingsChangedError(integrationId)
     }
-  }
-  return result
+    if (!integration) {
+      const decommissioned = await decommissionAllSyncUnits(txQx, integrationId)
+      return { created: 0, revived: 0, decommissioned, kept: 0, skipped: [] }
+    }
+    if (integration.platform !== PlatformType.GERRIT) {
+      throw new Error(`integration ${integrationId} is ${integration.platform}, not gerrit`)
+    }
+
+    const wanted = gerritWantedChannels(integration.settings)
+    const existing = await listSyncUnitKeysForIntegration(txQx, integrationId, PlatformType.GERRIT)
+    const plan = planGerritUnits(wanted, existing)
+    const changesByChannel = groupChangesByChannel(plan, existing)
+
+    const decommissioned = await decommissionSyncUnitsForChannelIds(
+      txQx,
+      integrationId,
+      plan.decommission,
+    )
+
+    const result: GerritReconcileResult = {
+      created: 0,
+      revived: 0,
+      decommissioned,
+      kept: wanted.filter((channelId) => !changesByChannel.has(channelId)).length,
+      skipped: [],
+    }
+    for (const [channelId, changes] of changesByChannel) {
+      const outcome = await applyChannelChanges(
+        txQx,
+        integrationId,
+        channelId,
+        changes,
+        now,
+        random,
+      )
+      if (outcome.kind === 'owned') {
+        result.skipped.push({ channelId, reason: 'owned_by_other_integration' })
+      } else {
+        result.created += outcome.created
+        result.revived += outcome.revived
+      }
+    }
+    return result
+  })
+}
+
+function matchesExpected(settings: GerritSettings | undefined, expected: GerritExpectedSettings) {
+  const remote = settings?.remote
+  return (
+    remote?.orgURL === expected.orgURL &&
+    JSON.stringify(remote.repoNames) === JSON.stringify(expected.repoNames)
+  )
 }
 
 function groupChangesByChannel(
@@ -111,65 +142,40 @@ async function applyChannelChanges(
   now: Date,
   random: () => number,
 ): Promise<ChannelOutcome> {
-  return qx.tx(async (txQx) => {
-    await lockSyncUnitChannel(txQx, channelId)
-    const staleLockBefore = new Date(Date.now() - LIFECYCLE_STALE_LOCK_MS)
-    if (
-      await hasActiveSyncUnitsForChannelElsewhere(
-        txQx,
-        integrationId,
-        channelId,
-        staleLockBefore,
-        PlatformType.GERRIT,
-      )
-    ) {
-      return { kind: 'owned' }
-    }
-
-    const missingSyncNames = await stillMissingSyncNames(
-      txQx,
+  await lockSyncUnitChannel(qx, channelId)
+  const staleLockBefore = new Date(Date.now() - LIFECYCLE_STALE_LOCK_MS)
+  if (
+    await hasActiveSyncUnitsForChannelElsewhere(
+      qx,
       integrationId,
       channelId,
-      changes.create,
+      staleLockBefore,
+      PlatformType.GERRIT,
     )
-    const watermark = gerritInitialWatermark(now)
-    const created =
-      missingSyncNames.length === 0
-        ? 0
-        : await upsertSyncUnits(
-            txQx,
-            missingSyncNames.map((syncName) => ({
-              integrationId,
-              platform: PlatformType.GERRIT,
-              channelId,
-              channelName: channelId,
-              syncName,
-              emitEnabled: false,
-              watermark,
-              initialDelaySeconds: random() * FIRST_RUN_SPREAD_SECONDS,
-            })),
-          )
-    let revived = 0
-    for (const unitId of changes.revive) {
-      revived += await reviveDecommissionedSyncUnit(txQx, unitId)
-    }
-    return { kind: 'applied', created, revived }
-  })
-}
-
-async function stillMissingSyncNames(
-  qx: QueryExecutor,
-  integrationId: string,
-  channelId: string,
-  syncNames: string[],
-): Promise<string[]> {
-  const missing: string[] = []
-  for (const syncName of syncNames) {
-    if (
-      !(await findSyncUnitByChannelId(qx, integrationId, PlatformType.GERRIT, channelId, syncName))
-    ) {
-      missing.push(syncName)
-    }
+  ) {
+    return { kind: 'owned' }
   }
-  return missing
+
+  const watermark = gerritInitialWatermark(now)
+  const created =
+    changes.create.length === 0
+      ? 0
+      : await upsertSyncUnits(
+          qx,
+          changes.create.map((syncName) => ({
+            integrationId,
+            platform: PlatformType.GERRIT,
+            channelId,
+            channelName: channelId,
+            syncName,
+            emitEnabled: false,
+            watermark,
+            initialDelaySeconds: random() * FIRST_RUN_SPREAD_SECONDS,
+          })),
+        )
+  let revived = 0
+  for (const unitId of changes.revive) {
+    revived += await reviveDecommissionedSyncUnit(qx, unitId)
+  }
+  return { kind: 'applied', created, revived }
 }

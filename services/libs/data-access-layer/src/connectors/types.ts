@@ -22,7 +22,7 @@ export interface ISyncUnit {
 }
 
 export type ISyncUnitKey = Pick<ISyncUnit, 'id' | 'channelId' | 'syncName' | 'status'> & {
-  createdAt: Date
+  createdAt: string
 }
 
 export interface IShadowRecord {
