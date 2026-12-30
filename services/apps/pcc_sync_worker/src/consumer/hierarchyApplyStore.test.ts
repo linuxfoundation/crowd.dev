@@ -1,5 +1,6 @@
 import { test as base, describe, expect } from 'vitest'
 
+import { DEFAULT_TENANT_ID, generateUUIDv1 } from '@crowd/common'
 import type { QueryExecutor } from '@crowd/database'
 import { withQx } from '@crowd/test-kit/db'
 import { createSegments } from '@crowd/test-kit/factories'
@@ -718,6 +719,18 @@ async function identityOf(qx: QueryExecutor, segmentId: string) {
   })
 }
 
+async function createIntegration(qx: QueryExecutor, segmentId: string): Promise<string> {
+  const integrationId = generateUUIDv1()
+  await qx.result(
+    `
+    INSERT INTO integrations (id, platform, status, "tenantId", "segmentId", "createdAt", "updatedAt")
+    VALUES ($(integrationId), 'git', 'done', $(tenantId), $(segmentId), NOW(), NOW())
+    `,
+    { integrationId, tenantId: DEFAULT_TENANT_ID, segmentId },
+  )
+  return integrationId
+}
+
 async function createEmptiedSlsaProject(qx: QueryExecutor) {
   const segments = await createOpenssf(qx)
   const { group, workingGroup, slsaProject, slsa } = segments
@@ -768,6 +781,32 @@ describe('retireEmptiedProject', () => {
       retireEmptiedProject(qx, retirementOf(slsaProject, 'pcc-slsa')),
     ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
     expect(await identityOf(qx, slsaProject.id)).toMatchObject({ sourceId: 'pcc-slsa' })
+  })
+
+  test('refuses a project that has a live integration', async ({ qx }) => {
+    const { slsaProject } = await createEmptiedSlsaProject(qx)
+    await createIntegration(qx, slsaProject.id)
+
+    await expect(
+      retireEmptiedProject(qx, retirementOf(slsaProject, 'pcc-slsa')),
+    ).rejects.toBeInstanceOf(HierarchyChangeNoLongerApplies)
+    expect(await identityOf(qx, slsaProject.id)).toEqual({
+      name: 'SLSA',
+      slug: 'slsa',
+      sourceId: 'pcc-slsa',
+    })
+  })
+
+  test('retires a project whose integration is deleted', async ({ qx }) => {
+    const { slsaProject } = await createEmptiedSlsaProject(qx)
+    const integrationId = await createIntegration(qx, slsaProject.id)
+    await qx.result(`UPDATE integrations SET "deletedAt" = NOW() WHERE id = $(integrationId)`, {
+      integrationId,
+    })
+
+    await retireEmptiedProject(qx, retirementOf(slsaProject, 'pcc-slsa'))
+
+    expect(await identityOf(qx, slsaProject.id)).toMatchObject({ slug: 'slsa_delete' })
   })
 
   test('refuses when the project no longer carries the PCC id of the plan', async ({ qx }) => {

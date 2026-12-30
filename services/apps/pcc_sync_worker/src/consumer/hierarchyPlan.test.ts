@@ -55,12 +55,18 @@ function synced(
   }
 }
 
-function plan(segments: HierarchySegment[], projects: SyncedPccProject[], maxMovesPerRun = 10) {
+function plan(
+  segments: HierarchySegment[],
+  projects: SyncedPccProject[],
+  maxMovesPerRun = 10,
+  parentsOfSkippedRows: string[] | null = [],
+) {
   const hierarchy = buildCdpHierarchy(segments)
   return planHierarchyChanges(
     hierarchy,
     checkHierarchyPlacements(hierarchy, projects),
     maxMovesPerRun,
+    parentsOfSkippedRows && new Set(parentsOfSkippedRows),
   )
 }
 
@@ -738,6 +744,52 @@ describe('planHierarchyChanges, emptied projects', () => {
 
     expect(plan(segments, []).changes).toEqual([])
     expect(plan(segments, [{ ...slsaInPlace, placementTarget: null }]).changes).toEqual([])
+  })
+
+  test('keeps a project without sub-projects that a PCC row not synced names as a parent', () => {
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsa.project, slsaUnderSupplyChain],
+      [slsaInPlace],
+      10,
+      [SLSA.pccProjectId],
+    )
+
+    expect(result.changes).toEqual([])
+  })
+
+  test('retires nothing on a run where some PCC rows could not be read', () => {
+    const result = plan(
+      [openssfGroup, supplyChainProject, slsa.project, slsaUnderSupplyChain],
+      [slsaInPlace],
+      10,
+      null,
+    )
+
+    expect(result.changes).toEqual([])
+  })
+
+  test('leaves the retirements over the cap for a later run', () => {
+    const s2c2fUnderSupplyChain = segment(SegmentType.SUB_PROJECT, S2C2F, supplyChainProject)
+    const result = plan(
+      [
+        openssfGroup,
+        supplyChainProject,
+        slsa.project,
+        slsaUnderSupplyChain,
+        s2c2f.project,
+        s2c2fUnderSupplyChain,
+      ],
+      [
+        slsaInPlace,
+        { ...synced(S2C2F, OPENSSF, SUPPLY_CHAIN), segmentId: s2c2fUnderSupplyChain.id },
+      ],
+      1,
+    )
+
+    expect(stepsBySegment(result.changes)).toEqual([
+      [s2c2f.project.id, 'this-run'],
+      [slsa.project.id, 'later-run'],
+    ])
   })
 
   test('keeps a project without sub-projects whose PCC project is nowhere else', () => {

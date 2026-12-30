@@ -444,7 +444,13 @@ export class PccProjectConsumer {
         await this.releaseClaimBestEffort(job.id)
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.realignParentNameCopies(job)
-        await this.checkHierarchyPlacements(job, syncedProjects)
+        await this.checkHierarchyPlacements(
+          job,
+          syncedProjects,
+          schemaMismatchCount + missingProjectIdCount === 0
+            ? new Set(parentsByPccProjectId.keys())
+            : null,
+        )
         await this.syncContributionVisibility(job)
         await this.createMissingProjects(job, projectsToCreate)
         await this.syncInsightsLfFlag(job)
@@ -461,7 +467,13 @@ export class PccProjectConsumer {
         const createdPccProjectIds = await this.createMissingProjects(job, projectsToCreate)
         await this.syncParentMetadata(job, parentsByPccProjectId)
         await this.realignParentNameCopies(job)
-        await this.checkHierarchyPlacements(job, syncedProjects)
+        await this.checkHierarchyPlacements(
+          job,
+          syncedProjects,
+          schemaMismatchCount + missingProjectIdCount === 0
+            ? new Set(parentsByPccProjectId.keys())
+            : null,
+        )
         await this.syncContributionVisibility(job)
         await this.syncInsightsLfFlag(job)
         await this.adoptNonLfProjects(job, projectsWithNonLfCandidates)
@@ -720,6 +732,7 @@ export class PccProjectConsumer {
   private async checkHierarchyPlacements(
     job: SnowflakeExportJob,
     syncedProjects: SyncedPccProject[],
+    parentsOfEveryPccRow: ReadonlySet<string> | null,
   ): Promise<void> {
     const mode = effectiveSyncStepMode(this.hierarchyMode, this.dryRun)
     if (mode === 'off') return
@@ -740,7 +753,12 @@ export class PccProjectConsumer {
         'PCC hierarchy check completed',
       )
 
-      const plan = planHierarchyChanges(hierarchy, placements, this.hierarchyMaxMovesPerRun)
+      const plan = planHierarchyChanges(
+        hierarchy,
+        placements,
+        this.hierarchyMaxMovesPerRun,
+        parentsOfEveryPccRow,
+      )
       for (const change of plan.changes) {
         log.info({ jobId: job.id, mode, ...change }, 'PCC hierarchy change planned')
       }

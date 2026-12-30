@@ -345,12 +345,14 @@ function markProjectsLeftEmpty(hierarchy: CdpHierarchy, moves: PlannedMove[]): v
 function planProjectRetirements(
   hierarchy: CdpHierarchy,
   placements: HierarchyPlacement[],
+  parentsOfExportedRows: ReadonlySet<string>,
+  maxPerRun: number,
 ): PlannedRetirement[] {
-  const parentsInPcc = new Set(
-    placements.flatMap(({ project, group }) =>
-      [project?.target.pccProjectId, group?.target.pccProjectId].filter(Boolean),
-    ),
-  )
+  const parentsInPcc = new Set(parentsOfExportedRows)
+  for (const { project, group } of placements) {
+    if (project) parentsInPcc.add(project.target.pccProjectId)
+    if (group) parentsInPcc.add(group.target.pccProjectId)
+  }
   const segmentsWithKnownPccParent = new Set(
     placements.filter(({ project }) => project).map(({ segmentId }) => segmentId),
   )
@@ -373,7 +375,11 @@ function planProjectRetirements(
       pccProjectIds: [segment.sourceId],
     })
   }
-  return retirements.sort(byName)
+  retirements.sort(byName)
+  retirements.slice(maxPerRun).forEach((retirement) => {
+    retirement.step = 'later-run'
+  })
+  return retirements
 }
 
 function applyCap(moves: PlannedMove[], maxMovesPerRun: number): void {
@@ -389,6 +395,7 @@ export function planHierarchyChanges(
   hierarchy: CdpHierarchy,
   placements: HierarchyPlacement[],
   maxMovesPerRun: number,
+  parentsOfEveryPccRow: ReadonlySet<string> | null,
 ): HierarchyPlan {
   const renames = planRenames(placements).sort((a, b) => a.segmentId.localeCompare(b.segmentId))
   const projectMoves = planProjectMoves(hierarchy, placements).sort(byName)
@@ -415,7 +422,9 @@ export function planHierarchyChanges(
     }
   }
 
-  const retirements = planProjectRetirements(hierarchy, placements)
+  const retirements = parentsOfEveryPccRow
+    ? planProjectRetirements(hierarchy, placements, parentsOfEveryPccRow, maxMovesPerRun)
+    : []
 
   return { changes: [...renames, ...creations, ...moves, ...retirements], notPlanned }
 }
