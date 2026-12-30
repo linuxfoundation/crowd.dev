@@ -20,6 +20,7 @@ import {
   listSyncUnitChannelNames,
   listDecommissionedSyncUnitChannels,
   listSyncUnitChannelNamesByErrorClass,
+  listDeletedIntegrationIdsWithLiveUnits,
   listSyncUnitChannelsForIntegration,
   alignSyncUnitChannelName,
   lockSyncUnitChannel,
@@ -980,6 +981,46 @@ describe('decommissionSyncUnitsForChannelIds', () => {
     expect(await decommissionSyncUnitsForChannelIds(qx, integrationId, ['template-a'])).toBe(0)
     expect(await statusOf(removed)).toBe('decommissioned')
     expect(await statusOf(renamedButSameId)).toBe('active')
+  })
+})
+
+describe('listDeletedIntegrationIdsWithLiveUnits', () => {
+  test('lists only deleted integrations of the platform with undecommissioned units', async ({
+    qx,
+  }) => {
+    const platform = 'gerrit'
+    const deletedAt = new Date().toISOString()
+    const unit = (channelName: string, status = 'active') => ({
+      channelName,
+      syncName: 'changesets',
+      platform,
+      status,
+    })
+    const liveWithUnit = await createIntegration(qx, { platform })
+    await createSyncUnit(qx, liveWithUnit, unit('https://gerrit.example.org/q/project:a'))
+    const deletedWithLiveUnits = await createIntegration(qx, { platform, deletedAt })
+    await createSyncUnit(qx, deletedWithLiveUnits, unit('https://gerrit.example.org/q/project:b'))
+    await createSyncUnit(qx, deletedWithLiveUnits, unit('https://gerrit.example.org/q/project:c'))
+    await createSyncUnit(
+      qx,
+      deletedWithLiveUnits,
+      unit('https://gerrit.example.org/q/project:d', 'decommissioned'),
+    )
+    const deletedDrained = await createIntegration(qx, { platform, deletedAt })
+    await createSyncUnit(
+      qx,
+      deletedDrained,
+      unit('https://gerrit.example.org/q/project:e', 'decommissioned'),
+    )
+    const deletedOtherPlatform = await createIntegration(qx, { platform: 'github', deletedAt })
+    await createSyncUnit(qx, deletedOtherPlatform, {
+      channelName: 'https://github.com/acme/repo',
+      syncName: 'pulls',
+    })
+
+    expect(await listDeletedIntegrationIdsWithLiveUnits(qx, platform)).toEqual([
+      deletedWithLiveUnits,
+    ])
   })
 })
 
