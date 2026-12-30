@@ -223,6 +223,44 @@ export function summarizeGerritComparison(
   return summary
 }
 
+export function summarizeGerritComparisonByType(
+  mismatches: IShadowDiffMismatch[],
+  nangoRecords: IDiffableRecord[],
+): Record<string, GerritComparisonSummary> {
+  const types = new Set([...mismatches, ...nangoRecords].map((record) => record.type))
+  return Object.fromEntries(
+    [...types].sort().map((type) => [
+      type,
+      summarizeGerritComparison(
+        mismatches.filter((mismatch) => mismatch.type === type),
+        nangoRecords.filter((record) => record.type === type),
+      ),
+    ]),
+  )
+}
+
+export interface UnitShadowRecords {
+  unitId: string
+  records: IDiffableRecord[]
+}
+
+export function mergeUnitShadowRecords(units: UnitShadowRecords[]): IDiffableRecord[] {
+  const unitIdByKey = new Map<string, string>()
+  const merged: IDiffableRecord[] = []
+  for (const { unitId, records } of units) {
+    for (const record of records) {
+      const key = diffKey(record)
+      const firstUnitId = unitIdByKey.get(key)
+      if (firstUnitId !== undefined) {
+        throw new Error(`shadow record ${key} is in units ${firstUnitId} and ${unitId}`)
+      }
+      unitIdByKey.set(key, unitId)
+      merged.push(record)
+    }
+  }
+  return merged
+}
+
 export function earliestComparableWindowStart(units: Pick<ISyncUnitKey, 'createdAt'>[]): Date {
   if (units.length === 0) {
     throw new Error('no sync units to compare')

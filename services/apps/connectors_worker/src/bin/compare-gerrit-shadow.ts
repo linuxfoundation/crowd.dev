@@ -12,10 +12,13 @@ import { PlatformType } from '@crowd/types'
 
 import {
   type GerritNangoModel,
+  type UnitShadowRecords,
   earliestComparableWindowStart,
   fetchNangoGerritRecords,
+  mergeUnitShadowRecords,
   stripGerritSnapshotFields,
   summarizeGerritComparison,
+  summarizeGerritComparisonByType,
 } from '../gerritShadowCompare'
 import { type IDiffableRecord, diffShadowAgainstNango } from '../shadowDiff'
 
@@ -98,12 +101,12 @@ async function readShadowRecords(
   from: Date,
   to: Date,
 ): Promise<IDiffableRecord[]> {
-  const records: IDiffableRecord[] = []
+  const units: UnitShadowRecords[] = []
   for (const unitId of unitIds) {
     const unitRecords = await getShadowRecordsInWindow(qx, unitId, from, to)
-    records.push(...unitRecords.map(toDiffableShadowRecord))
+    units.push({ unitId, records: unitRecords.map(toDiffableShadowRecord) })
   }
-  return records
+  return mergeUnitShadowRecords(units)
 }
 
 async function compare(qx: QueryExecutor, args: Args): Promise<Record<string, unknown>> {
@@ -148,6 +151,7 @@ async function compare(qx: QueryExecutor, args: Args): Promise<Record<string, un
     shadowRecords: countByType(shadowRecords),
     nangoRecords: countByType(nangoRecords),
     ...summarizeGerritComparison(mismatches, nangoRecords),
+    byType: summarizeGerritComparisonByType(mismatches, nangoRecords),
   }
 }
 

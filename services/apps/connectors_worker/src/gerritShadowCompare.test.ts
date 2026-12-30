@@ -5,8 +5,10 @@ import { type INangoRecord, type INangoRecordMetadata, NangoMetadataLastAction }
 import {
   earliestComparableWindowStart,
   fetchNangoGerritRecords,
+  mergeUnitShadowRecords,
   stripGerritSnapshotFields,
   summarizeGerritComparison,
+  summarizeGerritComparisonByType,
 } from './gerritShadowCompare'
 import { IDiffableRecord, diffShadowAgainstNango } from './shadowDiff'
 
@@ -80,7 +82,10 @@ function compare(shadow: IDiffableRecord[], nango: IDiffableRecord[]) {
     shadow.map(stripGerritSnapshotFields),
     nango.map(stripGerritSnapshotFields),
   )
-  return summarizeGerritComparison(mismatches, nango)
+  return {
+    ...summarizeGerritComparison(mismatches, nango),
+    byType: summarizeGerritComparisonByType(mismatches, nango),
+  }
 }
 
 function nangoRecord(
@@ -140,15 +145,23 @@ describe('summarizeGerritComparison', () => {
     expect(summary.pass).toBe(true)
   })
 
-  it('fails on a channel that differs only in case', () => {
-    const shadow = changeset('changeset-created')
-    const nango = changeset('changeset-created', { channel: CHANNEL.toLowerCase() })
+  it('fails on a channel that differs only in case, and splits the result per type', () => {
+    const shadow = [changeset('changeset-created'), changeset('changeset-merged')]
+    const nango = [
+      changeset('changeset-created', { channel: CHANNEL.toLowerCase() }),
+      changeset('changeset-merged'),
+    ]
 
-    const summary = compare([shadow], [nango])
+    const summary = compare(shadow, nango)
 
     expect(summary.channelMismatch).toBe(1)
     expect(summary.samples.channelMismatch).toEqual(['changeset-created::4821'])
     expect(summary.pass).toBe(false)
+    expect(Object.keys(summary.byType)).toEqual(['changeset-created', 'changeset-merged'])
+    expect(summary.byType['changeset-created'].channelMismatch).toBe(1)
+    expect(summary.byType['changeset-created'].pass).toBe(false)
+    expect(summary.byType['changeset-merged'].channelMismatch).toBe(0)
+    expect(summary.byType['changeset-merged'].pass).toBe(true)
   })
 
   it('fails on a changeset-created timestamp one second off', () => {
@@ -258,6 +271,25 @@ describe('fetchNangoGerritRecords', () => {
     await expect(
       fetchNangoGerritRecords('conn-1', 'Changeset', windowStart, windowEnd),
     ).rejects.toThrow(/without type or sourceId/)
+  })
+})
+
+describe('mergeUnitShadowRecords', () => {
+  it('refuses a key that two units both hold, naming the key and both units', () => {
+    const record = comment()
+
+    expect(
+      mergeUnitShadowRecords([
+        { unitId: 'unit-a', records: [record] },
+        { unitId: 'unit-b', records: [comment({ sourceId: 'other' })] },
+      ]),
+    ).toHaveLength(2)
+    expect(() =>
+      mergeUnitShadowRecords([
+        { unitId: 'unit-a', records: [record] },
+        { unitId: 'unit-b', records: [record] },
+      ]),
+    ).toThrow('shadow record changeset_comment-created::f00dfeed01 is in units unit-a and unit-b')
   })
 })
 
