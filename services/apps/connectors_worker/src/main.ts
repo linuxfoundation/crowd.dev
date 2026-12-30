@@ -3,6 +3,7 @@ import { Options, ServiceWorker } from '@crowd/archetype-worker'
 import { IS_DEV_ENV } from '@crowd/common'
 import { registerConnector } from '@crowd/connectors'
 import { credlyConnector } from '@crowd/connectors/src/connectors/credly'
+import { gerritConnector } from '@crowd/connectors/src/connectors/gerrit'
 import { githubConnector } from '@crowd/connectors/src/connectors/github'
 import { octolensConnector } from '@crowd/connectors/src/connectors/octolens'
 import { sessionizeConnector } from '@crowd/connectors/src/connectors/sessionize'
@@ -48,6 +49,7 @@ registerConnector(githubConnector)
 registerConnector(octolensConnector)
 registerConnector(credlyConnector)
 registerConnector(sessionizeConnector)
+registerConnector(gerritConnector)
 
 // POC only: dummy connector drives the control-plane end-to-end in dev
 if (IS_DEV_ENV) {
