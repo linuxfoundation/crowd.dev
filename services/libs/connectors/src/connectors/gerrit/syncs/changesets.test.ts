@@ -65,15 +65,15 @@ function fakeDeps(answers: (GerritChangeInfo[] | Error)[]): GerritDeps & { queri
   }
 }
 
-const QUERY_TERM = /(after|before):"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) \+0000"|-change:(\d+)/g
+const QUERY_TERM = /(after|before):"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d{3})?) \+0000"|-change:(\d+)/g
 
-function parseQuery(q: string): { after: number; beforeSecond: number; excluded: Set<number> } {
-  const query = { after: -Infinity, beforeSecond: Infinity, excluded: new Set<number>() }
+function parseQuery(q: string): { after: number; before: number; excluded: Set<number> } {
+  const query = { after: -Infinity, before: Infinity, excluded: new Set<number>() }
   for (const [, name, day, time, number] of q.matchAll(QUERY_TERM)) {
     if (number) {
       query.excluded.add(Number(number))
     } else {
-      query[name === 'after' ? 'after' : 'beforeSecond'] = Date.parse(`${day}T${time}Z`)
+      query[name === 'after' ? 'after' : 'before'] = Date.parse(`${day}T${time}Z`)
     }
   }
   return query
@@ -87,7 +87,7 @@ function fakeGerritServer(
   let requests = 0
   const http = {
     request: vi.fn(async ({ params }: AxiosRequestConfig) => {
-      const { after, beforeSecond, excluded } = parseQuery(params.q)
+      const { after, before, excluded } = parseQuery(params.q)
       const inWindow = [...changes]
         .map(([number, updated]) => ({
           number,
@@ -95,7 +95,7 @@ function fakeGerritServer(
           at: Date.parse(updated.replace(' ', 'T') + 'Z'),
         }))
         .filter(({ number, at }) => !excluded.has(number) && at > after)
-        .filter(({ at }) => Math.floor(at / 1000) * 1000 <= beforeSecond)
+        .filter(({ at }) => at <= before)
         .sort((a, b) => b.at - a.at)
       const page = inWindow.slice(params.start, params.start + pageSize)
       const more = params.start + pageSize < inWindow.length
@@ -160,7 +160,7 @@ describe('runChangeWindowSync', () => {
 
     expect(deps.queries).toEqual([
       'project:releng/builder after:"2026-12-03 12:00:00 +0000"',
-      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:15 +0000" -change:2',
+      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:15.999 +0000" -change:2',
     ])
     expect(vi.mocked(ctx.emit).mock.calls).toEqual([
       [[{ sourceId: '3' }, { sourceId: '2' }]],
@@ -218,7 +218,7 @@ describe('runChangeWindowSync', () => {
     expect(await runChangeWindowSync(resumed, mapChange)).toEqual({ complete: true })
 
     expect(resumedDeps.queries).toEqual([
-      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:15 +0000" -change:3',
+      'project:releng/builder after:"2026-12-03 12:00:00 +0000" before:"2026-12-04 09:30:15.999 +0000" -change:3',
     ])
     expect(vi.mocked(resumed.emit).mock.calls).toEqual([[[{ sourceId: '2' }, { sourceId: '1' }]]])
     expect(vi.mocked(resumed.commitWatermark).mock.lastCall).toEqual([

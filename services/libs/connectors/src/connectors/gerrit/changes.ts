@@ -68,7 +68,8 @@ export async function* listChangesInWindow(
   }
 }
 
-// Gerrit's before: is inclusive at second precision, so the cursor second itself stays in the result.
+// Gerrit timestamps are whole seconds but before: compares milliseconds: the bound is the last
+// millisecond of the cursor second, so every change of that second stays in the result.
 function changeQuery(
   project: string,
   updatedAfter: Date,
@@ -79,7 +80,11 @@ function changeQuery(
     return after
   }
   const excluded = cursor.readInSecond.map((number) => ` -change:${number}`).join('')
-  return `${after} before:"${formatGerritQueryDate(cursor.second)}"${excluded}`
+  return `${after} before:"${formatEndOfSecond(cursor.second)}"${excluded}`
+}
+
+function formatEndOfSecond(second: Date): string {
+  return formatGerritQueryDate(second).replace(' +0000', '.999 +0000')
 }
 
 function cursorAfter(

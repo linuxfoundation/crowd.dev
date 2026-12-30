@@ -168,8 +168,8 @@ describe('listChangesInWindow', () => {
     expect(http.configs.map((config) => config.params)).toEqual(
       [
         AFTER,
-        `${AFTER} before:"2026-12-02 11:30:00 +0000" -change:4`,
-        `${AFTER} before:"2026-12-02 09:15:00 +0000" -change:2`,
+        `${AFTER} before:"2026-12-02 11:30:00.999 +0000" -change:4`,
+        `${AFTER} before:"2026-12-02 09:15:00.999 +0000" -change:2`,
       ].map((q) => ({ q, o: [...GERRIT_CHANGE_OPTIONS], n: 100, start: 0 })),
     )
   })
@@ -207,7 +207,7 @@ describe('listChangesInWindow', () => {
     expect(new Set(read)).toEqual(new Set(changes.keys()))
     expect(http.configs.map(({ params }) => params.start)).toEqual([0, 0])
     const secondQuery: string = http.configs[1].params.q
-    expect(secondQuery.startsWith(`${AFTER} before:"2026-12-02 11:30:00 +0000" -change:`)).toBe(
+    expect(secondQuery.startsWith(`${AFTER} before:"2026-12-02 11:30:00.999 +0000" -change:`)).toBe(
       true,
     )
     expect(secondQuery.match(/-change:\d+/g)?.sort()).toEqual(

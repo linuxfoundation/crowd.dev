@@ -42,7 +42,7 @@ export async function runChangeWindowSync(
           await ctx.emit(records)
           await commitCursor(mapped)
         }
-        return finish(ctx, { complete: false })
+        return logGerritRequestCount(ctx, { complete: false })
       }
       records.push(...(await mapChange(walked.change, ctx.deps)))
       mapped = walked.cursor
@@ -53,11 +53,10 @@ export async function runChangeWindowSync(
   await ctx.commitWatermark({
     updatedAfter: new Date(walkStartedAt.getTime() - GERRIT_WATERMARK_OVERLAP_MS).toISOString(),
   } satisfies GerritChangeWatermark)
-  return finish(ctx, { complete: true })
+  return logGerritRequestCount(ctx, { complete: true })
 }
 
-// sync_run_summary counts only ctx.http requests, and gerrit requests go through deps.http.
-function finish(ctx: SyncContext<GerritDeps>, outcome: SyncOutcome): SyncOutcome {
+function logGerritRequestCount(ctx: SyncContext<GerritDeps>, outcome: SyncOutcome): SyncOutcome {
   ctx.log.info({ requests: ctx.deps.http.requestCount() }, 'gerrit change walk requests')
   return outcome
 }
