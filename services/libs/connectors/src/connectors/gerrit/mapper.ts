@@ -60,7 +60,7 @@ type SubmitRecordLabel = {
 
 type SubmitRecord = { status: string; labels: SubmitRecordLabel[] }
 
-type AbandonMessage = GerritChangeMessageInfo & { author: GerritAccountInfo }
+type AuthoredMessage = GerritChangeMessageInfo & { author: GerritAccountInfo }
 
 export async function toChangesetActivities(
   change: GerritChangeInfo,
@@ -76,6 +76,53 @@ export async function toChangesetActivities(
   return [created]
 }
 
+export async function toChangeCommentActivities(
+  change: GerritChangeInfo,
+  deps: GerritDeps,
+): Promise<GerritActivity[]> {
+  const comments: GerritActivity[] = []
+  for (const message of change.messages ?? []) {
+    if (isAuthored(message)) {
+      comments.push(await commentActivity(change, message, deps))
+    }
+  }
+  return comments
+}
+
+function isAuthored(message: GerritChangeMessageInfo): message is AuthoredMessage {
+  return message.author !== undefined
+}
+
+async function commentActivity(
+  change: GerritChangeInfo,
+  message: AuthoredMessage,
+  deps: GerritDeps,
+): Promise<GerritActivity> {
+  const timestamp = parseGerritTimestamp(message.date)
+  const text = message.message ?? ''
+  return {
+    type: GerritActivityType.CHANGESET_COMMENT_CREATED,
+    platform: PlatformType.GERRIT,
+    timestamp,
+    sourceId: message.id,
+    sourceParentId: String(change._number),
+    channel: gerritChannel(deps.host, change.project),
+    title: text,
+    body: text,
+    url: changeUrl(deps.host, change),
+    isContribution: false,
+    attributes: {
+      changesetNumber: String(change._number),
+      timestamp: Date.parse(timestamp),
+    },
+    member: await deps.members.member(message.author._account_id),
+  }
+}
+
+function changeUrl(host: string, change: GerritChangeInfo): string {
+  return `https://${host}/c/${change.project}/+/${change._number}`
+}
+
 async function createdActivity(
   change: GerritChangeInfo,
   deps: GerritDeps,
@@ -89,7 +136,7 @@ async function createdActivity(
     channel: gerritChannel(deps.host, change.project),
     title: change.subject,
     body: firstRevisionMessage(change),
-    url: `https://${deps.host}/c/${change.project}/+/${change._number}`,
+    url: changeUrl(deps.host, change),
     isContribution: true,
     attributes: {
       id: change.change_id,
@@ -133,11 +180,11 @@ async function abandonedActivity(
   }
 }
 
-function lastAbandonMessage(messages: GerritChangeMessageInfo[]): AbandonMessage | null {
+function lastAbandonMessage(messages: GerritChangeMessageInfo[]): AuthoredMessage | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
-    if (message.author && message.tag === ABANDON_MESSAGE_TAG) {
-      return message as AbandonMessage
+    if (isAuthored(message) && message.tag === ABANDON_MESSAGE_TAG) {
+      return message
     }
   }
   return null

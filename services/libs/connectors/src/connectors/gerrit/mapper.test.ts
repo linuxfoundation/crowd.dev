@@ -6,7 +6,7 @@ import type { Logger } from '@crowd/logging'
 import type { ConnectorHttp } from '../../http/client'
 import { ProviderContractError } from '../../http/errors'
 import type { GerritDeps } from './deps'
-import { gerritActivitySchema, toChangesetActivities } from './mapper'
+import { gerritActivitySchema, toChangeCommentActivities, toChangesetActivities } from './mapper'
 import type { GerritActivity } from './mapper'
 import { createGerritMemberResolver } from './members'
 import type { GerritChangeInfo, GerritChangeMessageInfo } from './types'
@@ -159,8 +159,11 @@ const BOB = {
   attributes: { isBot: false },
 }
 
-async function activities(source: GerritChangeInfo): Promise<GerritActivity[]> {
-  const records = await toChangesetActivities(source, fakeDeps())
+async function activities(
+  source: GerritChangeInfo,
+  map: typeof toChangesetActivities = toChangesetActivities,
+): Promise<GerritActivity[]> {
+  const records = await map(source, fakeDeps())
   for (const record of records) {
     expect(gerritActivitySchema.parse(record)).toEqual(record)
   }
@@ -274,5 +277,62 @@ describe('toChangesetActivities', () => {
     const [created] = await activities(change({ owner: { _account_id: 44 } }))
 
     expect(created.member.displayName).toBeUndefined()
+  })
+})
+
+describe('toChangeCommentActivities', () => {
+  it('maps each authored message to a comment record on the changeset', async () => {
+    const messages = [
+      message('m1', '2026-12-02 08:00:00.250000000', {
+        message: 'Patch Set 1: Code-Review+1',
+        author: { _account_id: 42 },
+      }),
+      message('m2', '2026-12-02 09:00:00.000000000', { author: undefined }),
+      message('m3', '2026-12-02 10:00:00.000000000', { message: undefined }),
+    ]
+
+    expect(await activities(change({ messages }), toChangeCommentActivities)).toEqual([
+      {
+        type: 'changeset_comment-created',
+        platform: 'gerrit',
+        timestamp: '2026-12-02T08:00:00.250Z',
+        sourceId: 'm1',
+        sourceParentId: '1234',
+        channel: 'https://gerrit.example.org/r/q/project:releng/builder',
+        title: 'Patch Set 1: Code-Review+1',
+        body: 'Patch Set 1: Code-Review+1',
+        url: 'https://gerrit.example.org/r/c/releng/builder/+/1234',
+        isContribution: false,
+        attributes: {
+          changesetNumber: '1234',
+          timestamp: Date.parse('2026-12-02T08:00:00.250Z'),
+        },
+        member: ADA,
+      },
+      {
+        type: 'changeset_comment-created',
+        platform: 'gerrit',
+        timestamp: '2026-12-02T10:00:00.000Z',
+        sourceId: 'm3',
+        sourceParentId: '1234',
+        channel: 'https://gerrit.example.org/r/q/project:releng/builder',
+        title: '',
+        body: '',
+        url: 'https://gerrit.example.org/r/c/releng/builder/+/1234',
+        isContribution: false,
+        attributes: {
+          changesetNumber: '1234',
+          timestamp: Date.parse('2026-12-02T10:00:00.000Z'),
+        },
+        member: BOB,
+      },
+    ])
+  })
+
+  it('maps a change without messages to no records and no requests', async () => {
+    const deps = fakeDeps()
+
+    expect(await toChangeCommentActivities(change({ messages: undefined }), deps)).toEqual([])
+    expect(deps.paths).toEqual([])
   })
 })
