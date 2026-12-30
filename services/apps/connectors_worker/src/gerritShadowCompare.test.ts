@@ -5,6 +5,7 @@ import { type INangoRecord, type INangoRecordMetadata, NangoMetadataLastAction }
 import {
   earliestComparableWindowStart,
   fetchNangoGerritRecords,
+  keepPairsInWindow,
   mergeUnitShadowRecords,
   stripGerritSnapshotFields,
   summarizeGerritComparison,
@@ -232,13 +233,12 @@ describe('summarizeGerritComparison', () => {
 
 describe('fetchNangoGerritRecords', () => {
   const windowStart = new Date('2027-01-04T00:00:00.000Z')
-  const windowEnd = new Date('2027-01-10T00:00:00.000Z')
 
   beforeEach(() => {
     mocks.getNangoCloudRecords.mockReset()
   })
 
-  it('reads every page from the window start, keeps in-window records and drops deleted ones', async () => {
+  it('reads every page modified since the start, keeps every live record and drops deleted ones', async () => {
     const lateModified = nangoRecord(changeset('changeset-created').data, {
       lastModifiedAt: '2027-01-30T00:00:00.000Z',
     })
@@ -253,11 +253,13 @@ describe('fetchNangoGerritRecords', () => {
       .mockResolvedValueOnce({ records: [lateModified, beforeWindow], nextCursor: 'page-2' })
       .mockResolvedValueOnce({ records: [inWindow, deleted, atWindowEnd] })
 
-    const records = await fetchNangoGerritRecords('conn-1', 'Changeset', windowStart, windowEnd)
+    const records = await fetchNangoGerritRecords('conn-1', 'Changeset', windowStart)
 
     expect(records.map((r) => `${r.type}::${r.sourceId}`)).toEqual([
       'changeset-created::4821',
+      'changeset_comment-created::f00dfeed01',
       'changeset_comment-created::beef02',
+      'changeset_comment-created::f00dfeed01',
     ])
     expect(records[0].data).toEqual(lateModified.activity)
     expect(mocks.getNangoCloudRecords).toHaveBeenNthCalledWith(
@@ -285,9 +287,30 @@ describe('fetchNangoGerritRecords', () => {
       records: [nangoRecord({ timestamp: '2027-01-05T10:00:00.000Z', type: 'changeset-created' })],
     })
 
-    await expect(
-      fetchNangoGerritRecords('conn-1', 'Changeset', windowStart, windowEnd),
-    ).rejects.toThrow(/without type or sourceId/)
+    await expect(fetchNangoGerritRecords('conn-1', 'Changeset', windowStart)).rejects.toThrow(
+      /without type or sourceId/,
+    )
+  })
+})
+
+describe('keepPairsInWindow', () => {
+  it('keeps both sides of a pair when one timestamp is in the window, so an edge drift fails', () => {
+    const shadowInside = changeset('changeset-created', { timestamp: '2027-01-09T23:59:59.000Z' })
+    const nangoOutside = changeset('changeset-created', { timestamp: '2027-01-10T00:00:01.000Z' })
+    const bothOutside = comment({ timestamp: '2027-01-10T06:00:00.000Z' })
+
+    const kept = keepPairsInWindow(
+      { shadow: [shadowInside, bothOutside], nango: [nangoOutside, bothOutside] },
+      new Date('2027-01-04T00:00:00.000Z'),
+      new Date('2027-01-10T00:00:00.000Z'),
+    )
+
+    expect(kept).toEqual({ shadow: [shadowInside], nango: [nangoOutside] })
+    expect(compare(kept.shadow, kept.nango)).toMatchObject({
+      timestampMismatch: 1,
+      missingInNango: 0,
+      pass: false,
+    })
   })
 })
 

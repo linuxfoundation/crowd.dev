@@ -11,10 +11,12 @@ import { initNangoCloudClient } from '@crowd/nango'
 import { PlatformType } from '@crowd/types'
 
 import {
+  COMPARISON_EDGE_MARGIN_MS,
   type GerritNangoModel,
   type UnitShadowRecords,
   earliestComparableWindowStart,
   fetchNangoGerritRecords,
+  keepPairsInWindow,
   mergeUnitShadowRecords,
   stripGerritSnapshotFields,
   summarizeGerritComparison,
@@ -125,15 +127,18 @@ async function compare(qx: QueryExecutor, args: Args): Promise<Record<string, un
     )
   }
 
-  const shadowRecords = await readShadowRecords(
-    qx,
-    units.map((unit) => unit.id),
-    args.from,
-    args.to,
-  )
-  const nangoRecords = await fetchNangoGerritRecords(
-    args.integrationId,
-    args.model,
+  const readFrom = new Date(args.from.getTime() - COMPARISON_EDGE_MARGIN_MS)
+  const readTo = new Date(args.to.getTime() + COMPARISON_EDGE_MARGIN_MS)
+  const { shadow: shadowRecords, nango: nangoRecords } = keepPairsInWindow(
+    {
+      shadow: await readShadowRecords(
+        qx,
+        units.map((unit) => unit.id),
+        readFrom,
+        readTo,
+      ),
+      nango: await fetchNangoGerritRecords(args.integrationId, args.model, readFrom),
+    },
     args.from,
     args.to,
   )

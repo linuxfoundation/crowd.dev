@@ -22,6 +22,7 @@ export const GERRIT_SNAPSHOT_FIELDS = [
 
 const ATTRIBUTE_PREFIX = 'attributes.'
 const MAX_SAMPLES = 5
+export const COMPARISON_EDGE_MARGIN_MS = 24 * 60 * 60 * 1000
 
 const CHANGESET_TYPES = new Set<string>([
   GerritActivityType.CHANGESET_CREATED,
@@ -93,18 +94,38 @@ function toDiffableNangoRecord(record: INangoRecord): IDiffableRecord {
 function activityTimeMs(record: IDiffableRecord): number {
   const timeMs = Date.parse(String(record.data.timestamp))
   if (Number.isNaN(timeMs)) {
-    throw new Error(`nango record ${diffKey(record)} has no valid timestamp`)
+    throw new Error(`record ${diffKey(record)} has no valid timestamp`)
   }
   return timeMs
+}
+
+export interface ComparedRecords {
+  shadow: IDiffableRecord[]
+  nango: IDiffableRecord[]
+}
+
+export function keepPairsInWindow(
+  records: ComparedRecords,
+  windowStart: Date,
+  windowEnd: Date,
+): ComparedRecords {
+  const isInWindow = (record: IDiffableRecord) => {
+    const timeMs = activityTimeMs(record)
+    return timeMs >= windowStart.getTime() && timeMs < windowEnd.getTime()
+  }
+  const keys = new Set(
+    [...records.shadow, ...records.nango].filter(isInWindow).map((record) => diffKey(record)),
+  )
+  const keep = (side: IDiffableRecord[]) => side.filter((record) => keys.has(diffKey(record)))
+  return { shadow: keep(records.shadow), nango: keep(records.nango) }
 }
 
 export async function fetchNangoGerritRecords(
   connectionId: string,
   model: GerritNangoModel,
-  windowStart: Date,
-  windowEnd: Date,
+  modifiedSince: Date,
 ): Promise<IDiffableRecord[]> {
-  const modifiedAfter = windowStart.toISOString()
+  const modifiedAfter = modifiedSince.toISOString()
   const records: IDiffableRecord[] = []
   let cursor: string | undefined
   do {
@@ -120,11 +141,7 @@ export async function fetchNangoGerritRecords(
       if (nangoRecord.metadata.deletedAt) {
         continue
       }
-      const record = toDiffableNangoRecord(nangoRecord)
-      const timeMs = activityTimeMs(record)
-      if (timeMs >= windowStart.getTime() && timeMs < windowEnd.getTime()) {
-        records.push(record)
-      }
+      records.push(toDiffableNangoRecord(nangoRecord))
     }
     cursor = page.nextCursor
   } while (cursor)
