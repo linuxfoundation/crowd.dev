@@ -1,0 +1,23 @@
+DESCRIPTION >
+    - `adoption_purls_filtered.pipe` is the purl set of the Adoption tab: the distinct `ecosystem`, `purl` pairs of the requested project's packages and, optionally, of some of its repositories.
+    - Every Adoption pipe reads Scarf downloads only through this set, as a semi-join: `WHERE (ecosystem, purl) IN (SELECT ecosystem, purl FROM adoption_purls_filtered)`. The purls are never written into the SQL text, and each package counts once per project even when several repositories link to it.
+    - Packages come from `packageDownloads`, as in `packages.pipe` and `package_metrics.pipe`. It is sorted by `insightsProjectId` first, so only the project's rows are read. There is no date filter: many packages have no recent rows.
+    - Project scoping comes from `segments_filtered`. `repos` matches `packageDownloads.repo` exactly, as in `packages.pipe`.
+    - Parameters:
+    - `project`: Required string for project slug (e.g., 'grpc') - inherited from `segments_filtered`
+    - `repos`: Optional array of repository URLs (e.g., ['https://github.com/grpc/grpc-java'])
+    - Response: `ecosystem`, `purl`, one row per package
+
+TAGS "Adoption", "Packages"
+
+NODE adoption_purls_filtered_result
+SQL >
+    %
+    SELECT DISTINCT ecosystem, purl
+    FROM packageDownloads
+    WHERE
+        insightsProjectId = (SELECT insightsProjectId FROM segments_filtered) AND purl != ''
+        {% if defined(repos) %}
+            AND repo
+            IN {{ Array(repos, 'String', description="Filter by repository URLs", required=False) }}
+        {% end %}

@@ -1,0 +1,70 @@
+DESCRIPTION >
+    - `adoption_downloads_countries.pipe` serves the Adoption geography card: Scarf downloads of a project's packages per country, with the share of all its downloads.
+    - Sums `adoption_downloads_countries_daily` over the requested days, so the daily rows and this result always agree.
+    - Looks up each code in `country_mapping`. Codes it does not know, including Scarf's `XX`, are grouped under "Unknown" with ❓ flag and 'XX' country code, as in `contributors_geo_distribution.pipe`.
+    - Filters nothing: `downloadsCount` includes bot and datacenter downloads, which are also returned on their own.
+    - `downloadsPercentage` is the country's share of all downloads of the same packages and days, in percent with two decimals.
+    - Parameters:
+    - `project`: Required string for project slug (e.g., 'grpc') - inherited from `segments_filtered`
+    - `repos`: Optional array of repository URLs (e.g., ['https://github.com/grpc/grpc-java'])
+    - `startDate`: Optional DateTime; days on or after its date are included (e.g., '2026-12-01 00:00:00')
+    - `endDate`: Optional DateTime; days on or before its date are included (e.g., '2026-12-31 23:59:59')
+    - Response: `country`, `flag`, `country_code`, `downloadsCount`, `downloadsPercentage`, `downloadsBot`, `downloadsDatacenter`
+
+TAGS "Adoption", "Packages"
+
+NODE adoption_downloads_countries_mapping
+SQL >
+    SELECT groupArray(country_code) AS codes, groupArray((country, flag, country_code)) AS country_data
+    FROM country_mapping
+
+NODE adoption_downloads_countries_by_code
+SQL >
+    SELECT
+        country AS countryCode,
+        sum(downloadsCount) AS codeDownloads,
+        sum(downloadsBot) AS codeDownloadsBot,
+        sum(downloadsDatacenter) AS codeDownloadsDatacenter
+    FROM adoption_downloads_countries_daily
+    GROUP BY countryCode
+
+NODE adoption_downloads_countries_by_country
+SQL >
+    WITH
+        (SELECT codes FROM adoption_downloads_countries_mapping) AS mapping_codes,
+        (SELECT country_data FROM adoption_downloads_countries_mapping) AS mapping
+    SELECT
+        country_data .1 AS country,
+        country_data .2 AS flag,
+        country_data .3 AS country_code,
+        sum(codeDownloads) AS downloadsCount,
+        sum(codeDownloadsBot) AS downloadsBot,
+        sum(codeDownloadsDatacenter) AS downloadsDatacenter
+    FROM
+        (
+            SELECT
+                codeDownloads,
+                codeDownloadsBot,
+                codeDownloadsDatacenter,
+                indexOf(mapping_codes, countryCode) AS idx,
+                if(idx = 0, ('Unknown', '❓', 'XX'), mapping[idx]) AS country_data
+            FROM adoption_downloads_countries_by_code
+        )
+    GROUP BY country, flag, country_code
+
+NODE adoption_downloads_countries_result
+SQL >
+    SELECT
+        country,
+        flag,
+        country_code,
+        downloadsCount,
+        if(
+            sum(downloadsCount) OVER () = 0,
+            0,
+            round(downloadsCount / sum(downloadsCount) OVER () * 100, 2)
+        ) AS downloadsPercentage,
+        downloadsBot,
+        downloadsDatacenter
+    FROM adoption_downloads_countries_by_country
+    ORDER BY downloadsCount DESC

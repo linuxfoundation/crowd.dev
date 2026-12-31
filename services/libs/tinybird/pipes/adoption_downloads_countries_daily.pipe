@@ -1,0 +1,48 @@
+DESCRIPTION >
+    - `adoption_downloads_countries_daily.pipe` returns Scarf downloads per day and country for the packages of a project: the building block of the Adoption geography card.
+    - Reads `package_downloads_daily_countries` for the purl set in `adoption_purls_filtered`, as a semi-join on `(ecosystem, purl)`. That table is sorted by `ecosystem, purl, country, date`, so only the granules of those packages are read, whatever the size of the table.
+    - Counts every package once (the purl set is distinct) and filters nothing: bot and datacenter downloads are included in `downloadsCount` and also returned on their own.
+    - `country` is the code as Scarf exports it; `XX` means unknown. Mapping to names and flags happens in `adoption_downloads_countries.pipe`.
+    - Parameters:
+    - `project`: Required string for project slug (e.g., 'grpc') - inherited from `segments_filtered`
+    - `repos`: Optional array of repository URLs (e.g., ['https://github.com/grpc/grpc-java'])
+    - `startDate`: Optional DateTime; days on or after its date are included (e.g., '2026-12-01 00:00:00')
+    - `endDate`: Optional DateTime; days on or before its date are included (e.g., '2026-12-31 23:59:59')
+    - Response: `date`, `country`, `downloadsCount`, `downloadsBot`, `downloadsNonBot`, `downloadsDatacenter`, `downloadsNonDatacenter`
+
+TAGS "Adoption", "Packages"
+
+NODE adoption_downloads_countries_daily_result
+SQL >
+    %
+    SELECT
+        date,
+        country,
+        sum(downloadsCount) AS downloadsCount,
+        sum(downloadsBot) AS downloadsBot,
+        sum(downloadsNonBot) AS downloadsNonBot,
+        sum(downloadsDatacenter) AS downloadsDatacenter,
+        sum(downloadsNonDatacenter) AS downloadsNonDatacenter
+    FROM package_downloads_daily_countries
+    WHERE
+        (ecosystem, purl) IN (SELECT ecosystem, purl FROM adoption_purls_filtered)
+        {% if defined(startDate) %}
+            AND date >= toDate(
+                {{
+                    DateTime(
+                        startDate, description="Include days on or after this date", required=False
+                    )
+                }}
+            )
+        {% end %}
+        {% if defined(endDate) %}
+            AND date <= toDate(
+                {{
+                    DateTime(
+                        endDate, description="Include days on or before this date", required=False
+                    )
+                }}
+            )
+        {% end %}
+    GROUP BY date, country
+    ORDER BY date, country

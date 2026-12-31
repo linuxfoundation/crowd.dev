@@ -7,6 +7,7 @@
 - [Architecture Overview](#architecture-overview)
 - [Code Contributions and Collaborations](#code-contributions-and-collaborations)
 - [CDP Activity Queries](#cdp-activity-queries-activities_relations_filtered)
+- [Adoption Tab Queries](#adoption-tab-queries-scarf-downloads-per-purl-set)
 - [Making Changes to Resources](#making-changes-to-resources)
 - [How to Iterate on Data](#how-to-iterate-on-data)
 - [Testing Tinybird Pipes Locally](#testing-tinybird-pipes-locally)
@@ -121,6 +122,56 @@ warning. It also caps `segments` at 600 IDs.
 `searchTerm` matches the activity `title` or `body` in `activities_deduplicated_ds`.
 `countOnly=1` returns a single `count` row instead of the page. The final node joins `attributes`,
 `url`, `body` and `title` from `activities_deduplicated_ds` for the rows on the page.
+
+## Adoption tab queries: Scarf downloads per purl set
+
+The Adoption tab reads Scarf downloads from the `package_downloads_daily_*` tables (totals,
+versions, countries, companies). Every Adoption pipe is built the same way: one purl set, one
+aggregate table, daily rows.
+
+**Purl set.** `pipes/adoption_purls_filtered.pipe` returns the distinct `ecosystem`, `purl` pairs
+of the requested `project` and optional `repos`. It reads the project's packages from
+`packageDownloads`, as `packages.pipe` and `package_metrics.pipe` do, over all dates (many
+packages have no recent rows). Project scoping comes from `segments_filtered`, and `repos` matches
+`packageDownloads.repo` exactly, as in `packages.pipe`.
+
+**Daily rows.** The building block selects one aggregate table for the purl set and returns one row
+per day (and per dimension, such as country), with `downloadsCount` and the bot and datacenter
+splits. Example: `pipes/adoption_downloads_countries_daily.pipe`. Card pipes such as
+`adoption_downloads_countries.pipe` sum the daily rows; they never read the aggregate table
+themselves, so the daily rows and the card always agree.
+
+**Rules.**
+
+- Read the aggregate table only through a semi-join:
+  `WHERE (ecosystem, purl) IN (SELECT ecosystem, purl FROM adoption_purls_filtered)`. The tables
+  are sorted by `ecosystem, purl, ...`, so ClickHouse reads only the granules of those packages.
+  A plain `JOIN` reads the whole table: on 2026-12-27 in production, gRPC (418 purls, 51 with
+  Scarf rows) read about 2.4M rows in total with the semi-join and 28.5M with a `JOIN`.
+- Never write purls into the SQL text, and never fetch purls in the backend to send them back.
+  The request stays the same size whatever the project size.
+- The purl set is distinct, so each package counts once per project, even when several of its
+  repositories link to it. A package of two projects counts once in each.
+- Filter nothing in the building block. Return the bot and datacenter counts and let the caller
+  decide.
+- Use `startDate` and `endDate` (DateTime) and compare them with `toDate()` to the `date` column.
+- Tinybird queries can only use `SELECT`, so a per-request temporary table is not possible. The
+  purl set pipe plays that role: `packageDownloads` is sorted by `insightsProjectId` first, so the
+  set reads only the project's rows.
+
+**Building the next pipe** (for example versions):
+
+1. Copy `adoption_downloads_countries_daily.pipe` to `adoption_downloads_versions_daily.pipe`.
+2. Change the table to `package_downloads_daily_versions` and the dimension from `country` to the
+   version column. Keep the semi-join, the date filter and the five count columns.
+3. Add the card pipe that sums the daily pipe, if the card needs a different shape.
+4. Check that the summed daily rows equal the raw table for the same purls and days, and test
+   locally as described in [Testing Tinybird Pipes Locally](#testing-tinybird-pipes-locally).
+
+**Purl sets that do not come from a project (not built).** A set chosen some other way, for example
+a list of packages for a foundation or a saved comparison, would be a stored table such as
+`purl_sets_ds (purlSetId, ecosystem, purl)` and a second set pipe that selects one `purlSetId`.
+The daily pipes would read that set pipe instead of `adoption_purls_filtered`; nothing else changes.
 
 ## Making changes to resources
 
