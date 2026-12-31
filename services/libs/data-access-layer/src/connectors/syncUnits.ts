@@ -6,6 +6,7 @@ import type {
   ISyncRunProgress,
   ISyncRunSuccess,
   ISyncUnit,
+  ISyncUnitKey,
   SyncUnitUpsert,
 } from './types'
 
@@ -501,6 +502,13 @@ export async function lockSyncUnitChannel(qx: QueryExecutor, channelId: string):
   )
 }
 
+export async function lockGerritReconcile(qx: QueryExecutor, integrationId: string): Promise<void> {
+  await qx.selectOne(
+    `SELECT pg_advisory_xact_lock(hashtextextended('gerritReconcile:' || $(integrationId), 0))`,
+    { integrationId },
+  )
+}
+
 export async function alignSyncUnitChannelName(
   qx: QueryExecutor,
   integrationId: string,
@@ -531,6 +539,20 @@ export async function listSyncUnitChannelsForIntegration(
      GROUP BY lower("channelName")
      ORDER BY 1`,
     { integrationId },
+  )
+}
+
+export async function listSyncUnitKeysForIntegration(
+  qx: QueryExecutor,
+  integrationId: string,
+  platform: string,
+): Promise<ISyncUnitKey[]> {
+  return qx.select(
+    `SELECT id, "channelId", "syncName", status, "createdAt"
+     FROM integration.sync_units
+     WHERE "integrationId" = $(integrationId)
+       AND platform = $(platform)`,
+    { integrationId, platform },
   )
 }
 
