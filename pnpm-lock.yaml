@@ -313,8 +313,8 @@ importers:
         specifier: 4.18.1
         version: 4.18.1
       moment:
-        specifier: 2.29.4
-        version: 2.29.4
+        specifier: 2.31.0
+        version: 2.31.0
       moment-timezone:
         specifier: ^0.5.34
         version: 0.5.45
@@ -757,8 +757,8 @@ importers:
         specifier: 'catalog:'
         version: 1.17.2
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -1196,8 +1196,8 @@ importers:
         specifier: ~4.4.0
         version: 4.4.0
       moment:
-        specifier: ~2.30.1
-        version: 2.30.1
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -1377,8 +1377,8 @@ importers:
         specifier: ~4.18.1
         version: 4.18.1
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -1673,8 +1673,8 @@ importers:
         specifier: 'catalog:'
         version: 1.23.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       fast-xml-parser:
-        specifier: ^5.12.0
-        version: 5.12.0
+        specifier: ^5.12.1
+        version: 5.12.1
       js-yaml:
         specifier: ^4.3.2
         version: 4.3.2
@@ -1923,8 +1923,8 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -2064,8 +2064,8 @@ importers:
         specifier: ^4.3.2
         version: 4.3.2
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.12
@@ -2548,8 +2548,8 @@ importers:
         specifier: ^4.7.0
         version: 4.7.0
       moment:
-        specifier: ^2.30.1
-        version: 2.30.1
+        specifier: ^2.31.0
+        version: 2.31.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2652,8 +2652,8 @@ importers:
         specifier: ^4.6.0
         version: 4.6.0
       moment:
-        specifier: ~2.29.4
-        version: 2.29.4
+        specifier: ~2.31.0
+        version: 2.31.0
       pg-promise:
         specifier: 'catalog:'
         version: 11.6.0
@@ -7055,9 +7055,6 @@ packages:
     engines: {node: '>=4'}
     hasBin: true
 
-  csstype@3.2.3:
-    resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
-
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
 
@@ -7828,8 +7825,15 @@ packages:
   fast-xml-builder@1.3.2:
     resolution: {integrity: sha512-OX91VSlShLPDgRZV7tk/YQ4l8tT75QziF5Ixg8g4PFbCVPjuTWwN+yQfAxLJ0dufJpprdOd6HlM74Jhd39TcBQ==}
 
+  fast-xml-builder@1.3.4:
+    resolution: {integrity: sha512-BKUAe8H4sxOXpBILAojILqaAyQnqHvBRajhRAO+in9Qojq/4Moq4X3r8e29XcU+0rbyohDkflx7K4QZHtB9gpg==}
+
   fast-xml-parser@5.12.0:
     resolution: {integrity: sha512-/pXxRBtwxY9w8z7YbgsvIPPcPvFDsTbIkWwTQJhzNJPokj+TbN6ftmcv4j/pEQDvOCNnKGDzuk5Bo2oogIOiFg==}
+    hasBin: true
+
+  fast-xml-parser@5.12.1:
+    resolution: {integrity: sha512-wR8dO/fx+z8C5exuem1e7BKOWvjsuzvjS/tvA/Xu3Z1zQqJGcXrPzXbcAiaMgp2KjreEROcTkmnnisrcmJ2hYQ==}
     hasBin: true
 
   fastest-levenshtein@1.0.16:
@@ -8662,6 +8666,9 @@ packages:
   is-unsafe@2.0.3:
     resolution: {integrity: sha512-ZBllczCCO267vgdFb6Tq3pv+LhHaCiGMdr+ZsuL+OopruAg7S+3ZDs1vD0RPC0uSrkjzbraxaGjtX1YBxjPeFQ==}
 
+  is-unsafe@2.0.4:
+    resolution: {integrity: sha512-H9vAIRrT2wGRwuNu3aj9L7RbsMfNT5tFa0UdnXs+hEedXa6Ai8WiXlqdeRsp6KMrH111S+NwyBlYEwDpSgXhlQ==}
+
   is-url-superb@4.0.0:
     resolution: {integrity: sha512-GI+WjezhPPcbM+tqE9LnmsY5qqjwHzTvjJ36wxYX5ujNXefSUJ/T17r5bqDV8yLhcgB59KTPNOc9O9cmHTPWsA==}
     engines: {node: '>=10'}
@@ -9343,11 +9350,8 @@ packages:
   moment-timezone@0.5.45:
     resolution: {integrity: sha512-HIWmqA86KcmCAhnMAN0wuDOARV/525R2+lOLotuGFzn4HO+FH+/645z2wx0Dt3iDv6/p61SIvKnDstISainhLQ==}
 
-  moment@2.29.4:
-    resolution: {integrity: sha512-5LC9SOxjSc2HF6vO2CyuTDNivEdoz2IvyJJGj6X8DJ0eFyfszE0QiEd+iXmBvUP3WHxSjFH/vIsA0EN00cgr8w==}
-
-  moment@2.30.1:
-    resolution: {integrity: sha512-uEmtNhbDOrWPFS+hdjFCBfy9f2YoyzRpwcl+DqpC6taX21FzsTLQVbMV/W7PzNSX6x/bhC1zA3c2UQ5NzH6how==}
+  moment@2.31.0:
+    resolution: {integrity: sha512-0acOTfMiWOheYS4eoWb80yYMb/JLvVv9SHbs2PehaDzfUG0Bw855SKyk0IKTnPGa5+U2bmi3W68l1+sGLX/pvw==}
 
   moo@0.5.2:
     resolution: {integrity: sha512-iSAJLHYKnX41mKcJKjqvnAN9sf0LMDTXDEvFv+ffuRR9a1MIuXLjMNL6EsnDHSkKLTWNqQQ5uo61P4EbU4NU+Q==}
@@ -12002,6 +12006,10 @@ packages:
     resolution: {integrity: sha512-ghig2TBE/H11aOVgmahA3MhimvkBr6JIYknH/Dhdk10nXwdbIqBJsbfMxpvFPG8bAw77gN29aQWvKpmVoPlvPQ==}
     engines: {node: '>=16.0.0'}
 
+  xml-naming@0.3.1:
+    resolution: {integrity: sha512-EJ9yNAfjrIz2z7chbVlj4CD3HkPxXNPD6U6LzhKEfIFlRmEHtl7CN6C0qdPGL4hplTuj2wePPgIZN8aklE/2Og==}
+    engines: {node: '>=16.0.0'}
+
   xml2js@0.4.19:
     resolution: {integrity: sha512-esZnJZJOiJR9wWKMyuvSE1y6Dq5LCuJanqhxslH2bxM6duahNZ+HMpCLhBQGZkbX6xRf8x1Y2eJlgt2q3qo49Q==}
 
@@ -13259,7 +13267,7 @@ snapshots:
       abort-controller: 3.0.0
       async-retry: 1.3.3
       duplexify: 4.1.3
-      fast-xml-parser: 5.12.0
+      fast-xml-parser: 5.12.1
       gaxios: 6.7.1(encoding@0.1.13)(supports-color@8.1.1)
       google-auth-library: 9.14.2(encoding@0.1.13)(supports-color@8.1.1)
       html-entities: 2.5.2
@@ -15076,7 +15084,7 @@ snapshots:
 
   '@types/react@19.2.14':
     dependencies:
-      csstype: 3.2.3
+      csstype: 3.2.4
 
   '@types/request@2.48.12':
     dependencies:
@@ -15207,7 +15215,7 @@ snapshots:
       '@typescript-eslint/visitor-keys': 8.71.0
       debug: 4.4.3(supports-color@8.1.1)
       minimatch: 10.2.6
-      semver: 7.8.5
+      semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@5.9.3)
       typescript: 5.9.3
@@ -16277,7 +16285,7 @@ snapshots:
   bunyan@1.8.15:
     optionalDependencies:
       dtrace-provider: 0.8.8
-      moment: 2.29.4
+      moment: 2.31.0
       mv: 2.1.1
       safe-json-stringify: 1.2.0
 
@@ -16736,8 +16744,6 @@ snapshots:
   css.escape@1.5.1: {}
 
   cssesc@3.0.0: {}
-
-  csstype@3.2.3: {}
 
   csstype@3.2.4: {}
 
@@ -17788,6 +17794,11 @@ snapshots:
       path-expression-matcher: 1.6.2
       xml-naming: 0.3.0
 
+  fast-xml-builder@1.3.4:
+    dependencies:
+      path-expression-matcher: 1.6.2
+      xml-naming: 0.3.1
+
   fast-xml-parser@5.12.0:
     dependencies:
       '@nodable/entities': 3.1.0
@@ -17796,6 +17807,15 @@ snapshots:
       path-expression-matcher: 1.6.2
       strnum: 2.5.1
       xml-naming: 0.3.0
+
+  fast-xml-parser@5.12.1:
+    dependencies:
+      '@nodable/entities': 3.1.0
+      fast-xml-builder: 1.3.4
+      is-unsafe: 2.0.4
+      path-expression-matcher: 1.6.2
+      strnum: 2.5.1
+      xml-naming: 0.3.1
 
   fastest-levenshtein@1.0.16: {}
 
@@ -18753,6 +18773,8 @@ snapshots:
 
   is-unsafe@2.0.3: {}
 
+  is-unsafe@2.0.4: {}
+
   is-url-superb@4.0.0: {}
 
   is-weakmap@2.0.2: {}
@@ -19376,11 +19398,9 @@ snapshots:
 
   moment-timezone@0.5.45:
     dependencies:
-      moment: 2.29.4
+      moment: 2.31.0
 
-  moment@2.29.4: {}
-
-  moment@2.30.1: {}
+  moment@2.31.0: {}
 
   moo@0.5.2: {}
 
@@ -20947,7 +20967,7 @@ snapshots:
       dottie: 2.0.6
       inflection: 1.13.4
       lodash: 4.18.1
-      moment: 2.30.1
+      moment: 2.31.0
       moment-timezone: 0.5.45
       pg-connection-string: 2.6.4
       retry-as-promised: 7.1.1
@@ -21145,7 +21165,7 @@ snapshots:
       https-proxy-agent: 7.0.4(supports-color@5.5.0)
       jsonwebtoken: 9.0.3
       mime-types: 2.1.35
-      moment: 2.30.1
+      moment: 2.31.0
       moment-timezone: 0.5.45
       oauth4webapi: 3.8.4
       open: 7.4.2
@@ -21184,7 +21204,7 @@ snapshots:
       https-proxy-agent: 7.0.4(supports-color@8.1.1)
       jsonwebtoken: 9.0.3
       mime-types: 2.1.35
-      moment: 2.30.1
+      moment: 2.31.0
       moment-timezone: 0.5.45
       oauth4webapi: 3.8.4
       open: 7.4.2
@@ -22327,7 +22347,7 @@ snapshots:
       eslint-visitor-keys: 5.0.1
       espree: 11.2.0
       esquery: 1.7.0
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -22628,6 +22648,8 @@ snapshots:
   xml-name-validator@5.0.0: {}
 
   xml-naming@0.3.0: {}
+
+  xml-naming@0.3.1: {}
 
   xml2js@0.4.19:
     dependencies:
