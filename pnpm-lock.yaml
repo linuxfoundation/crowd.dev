@@ -946,8 +946,8 @@ importers:
         specifier: workspace:*
         version: link:../../libs/types
       '@dsnp/parquetjs':
-        specifier: ^1.7.0
-        version: 1.8.7(bufferutil@4.0.8)(utf-8-validate@5.0.10)
+        specifier: ^1.9.4
+        version: 1.9.4(bufferutil@4.0.8)(utf-8-validate@5.0.10)
       cron:
         specifier: ^2.1.0
         version: 2.4.4
@@ -1652,8 +1652,8 @@ importers:
         specifier: workspace:*
         version: link:../../libs/types
       '@dsnp/parquetjs':
-        specifier: ^1.7.0
-        version: 1.8.7(bufferutil@4.0.8)(utf-8-validate@5.0.10)
+        specifier: ^1.9.4
+        version: 1.9.4(bufferutil@4.0.8)(utf-8-validate@5.0.10)
       '@google-cloud/bigquery':
         specifier: ^8.3.1
         version: 8.3.1(supports-color@8.1.1)
@@ -2929,8 +2929,8 @@ importers:
         specifier: workspace:*
         version: link:../logging
       '@dsnp/parquetjs':
-        specifier: ^1.7.0
-        version: 1.8.7(bufferutil@4.0.8)(utf-8-validate@5.0.10)
+        specifier: ^1.9.4
+        version: 1.9.4(bufferutil@4.0.8)(utf-8-validate@5.0.10)
       snowflake-sdk:
         specifier: ^3.5.0
         version: 3.5.0(asn1.js@5.4.1)(supports-color@8.1.1)
@@ -3502,9 +3502,9 @@ packages:
     resolution: {integrity: sha512-Xc3VhU02wqZ1HvHRJUwL09HkZSTvidqY5Ya0NXBSYOxAp+Ln9dcJr9fySI+CkONzP3PekQo9WdzCv0PGER/mOA==}
     engines: {node: '>=14.17.0'}
 
-  '@dsnp/parquetjs@1.8.7':
-    resolution: {integrity: sha512-3DkkN3FKJ++BQy8PE3LONoVSVBONG7hld9D+VqBp1Dcfw2PGSnWyg20NET5cJkiygWK2y2H1ra8GWk3yixzuuA==}
-    engines: {node: '>=18.18.2'}
+  '@dsnp/parquetjs@1.9.4':
+    resolution: {integrity: sha512-Ecj2ufmbs0RgQOBPvZ+ubEDGPXKhqmfsjMOUx90VxpagTvskYz0NqoFwrRDdUKleqFr3Qv7ivOUZiaBnhUK5eg==}
+    engines: {node: '>=24.18.0'}
 
   '@element-plus/icons-vue@2.3.2':
     resolution: {integrity: sha512-OzIuTaIfC8QXEPmJvB4Y4kw34rSXdCJzxcD1kFStBvr8bK6X1zQAYDo0CNMjojnfTqRQCJ0I7prlErcoRiET2A==}
@@ -5633,9 +5633,6 @@ packages:
   '@types/node@14.18.63':
     resolution: {integrity: sha512-fAtCfv4jJg+ExtXhvCkCqUKZ+4ok/JQk01qDKhL5BDDoS3AxKXhV5/MAVUZyQnSEd2GT92fkgZl0pz0Q0AzcIQ==}
 
-  '@types/node@22.19.10':
-    resolution: {integrity: sha512-tF5VOugLS/EuDlTBijk0MqABfP8UxgYazTLo3uIn3b4yJgg26QRbVYJYsDtHrjdDUIRfP70+VfhTTc+CE1yskw==}
-
   '@types/node@24.13.3':
     resolution: {integrity: sha512-Dh8vAsV36ig5wa9OX4pXvMc9D3Veibfw2wix0CUwYODLD8nkj9UsLjASr49nPg+2eKzxhBV+v7L8pXvT4e639Q==}
 
@@ -6141,10 +6138,9 @@ packages:
   '@xtuc/long@4.2.2':
     resolution: {integrity: sha512-NuHqBY1PB/D8xU6s/thBgOAiAP7HOYDQ32+BFZILJ8ivkUkAHQnWfn6WhL79Owj1qmUnoN/YPhktdIoucipkAQ==}
 
-  '@zenfs/core@1.11.4':
-    resolution: {integrity: sha512-jFihhedKitw1X9rlImtaca4KTs1Xk9awo4GxUemqt2ucE1jLi10lyRfFFbiYXZsFDkuCWGHwEQwv7BeDIEXMbQ==}
+  '@zenfs/core@2.3.8':
+    resolution: {integrity: sha512-E+x5b7lbwyWVnnOu7igvk0blMlsZcINq7aknZaSOC6qQFyAOVDkZ7p3hQOUYLeW9uVWwWIaKK/XBVyiZ2e/6RA==}
     engines: {node: '>= 18'}
-    deprecated: v1 is no longer supported. Please update ZenFS (or whatever ZenFS dependent you depend on).
     hasBin: true
 
   JSONStream@1.3.5:
@@ -6413,9 +6409,6 @@ packages:
     resolution: {integrity: sha512-hsU18Ae8CDTR6Kgu9DYf0EbCr/a5iGL0rytQDobUcdpYOKokk8LEjVphnXkDkgpi0wYVsqrXuP0bZxJaTqdgoA==}
     engines: {node: '>= 0.4'}
 
-  async-limiter@1.0.1:
-    resolution: {integrity: sha512-csOlWGAcRFJaI6m+F2WKdnMKr4HhdhFVBk0H/QbJFMCr+uO2kwohwXQPxw/9OCxp05r5ghVBFSyioixx3gfkNQ==}
-
   async-retry@1.3.3:
     resolution: {integrity: sha512-wfr/jstw9xNi/0teMHrRW7dsz3Lt5ARhYNZ2ewpadnhaIp5mbALhOAP+EAdsC7t4Z6wqsDVv9+W6gm1Dk9mEyw==}
 
@@ -6574,8 +6567,8 @@ packages:
     engines: {node: ^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7}
     hasBin: true
 
-  bson@6.10.3:
-    resolution: {integrity: sha512-MTxGsqgYTwfshYWTRdmZRC+M7FnG1b4y7RO7p2k3X24Wq0yv1m77Wsj0BzlPzd/IowgESfsruQCUToa7vbOpPQ==}
+  bson@6.10.4:
+    resolution: {integrity: sha512-WIsKqkSC0ABoBJuT1LEX+2HEvNmNKKgnTAyd0fL8qzK4SH2i9NXg+t08YtdZp/V9IZ33cxe3iV4yM0qg8lMQng==}
     engines: {node: '>=16.20.1'}
 
   btoa-lite@1.0.0:
@@ -8851,6 +8844,9 @@ packages:
     resolution: {integrity: sha512-j/YeapB1vfPT2iOIUn/vxdyKEuhuY2PxMBvf5JWux6iSaukAccrMtXEY/Lb7OvavDhOWME589bpLrEdnVHjfjA==}
     engines: {node: '>=14.0.0'}
 
+  kerium@1.5.0:
+    resolution: {integrity: sha512-HJMvcFmkMR92VU4KRnvoibz6amtfR3bDUVcW03iluragLB2DFvZUE2myyhipnrCnOqXRnVo/Y7RkXCI3Hc3odA==}
+
   keyv@3.1.0:
     resolution: {integrity: sha512-9ykJ/46SN/9KPM/sichzQ7OvXyGDYKGTaDlKMGCAlg2UK8KRy4jb0d8sFc+0Tt0YYnThq8X2RZgCg74RPxgcVA==}
 
@@ -9198,6 +9194,9 @@ packages:
   memfs@4.11.1:
     resolution: {integrity: sha512-LZcMTBAgqUUKNXZagcZxvXXfgF1bHX7Y7nQ0QyEiNbRJgE29GhgPd8Yna1VQcLlPiHt/5RFJMWYN9Uv/VPNvjQ==}
     engines: {node: '>= 4.0.0'}
+
+  memium@0.3.11:
+    resolution: {integrity: sha512-CwmIpLVSG7UToDj2sYAZFDkpco30OPsXpaCnt+7Z7JQaulCjH5UvwJIctTIHmgQdFqk8pliBsPLnH5OZcDLZyQ==}
 
   memoize-one@6.0.0:
     resolution: {integrity: sha512-rkpe71W0N0c0Xz6QD0eJETuWAJGnJ9afsl1srmwPrI+yBCkge5EycXXbYRyvL29zZVUWQCY7InPRCv3GDXuZNw==}
@@ -10243,14 +10242,6 @@ packages:
     resolution: {integrity: sha512-l1jNAspIBSFqbT+y+5FosojNpVpF94nlI+wDUpqP9enwOTfHx9f0gh5nB96vl+6yTpsJsypeNrwfzPrKuHB41A==}
     engines: {node: '>=8'}
 
-  q@1.5.1:
-    resolution: {integrity: sha512-kV/CThkXo6xyFEZUugw/+pIOywXcDbFYgSct5cT3gqlbkBE1SJdwy6UQoZvodiWF/ckQLZyDE/Bu1M6gVu5lVw==}
-    engines: {node: '>=0.6.0', teleport: '>=0.2.0'}
-    deprecated: |-
-      You or someone you depend on is using Q, the JavaScript Promise library that gave JavaScript developers strong feelings about promises. They can almost certainly migrate to the native JavaScript promise now. Thank you literally everyone for joining me in this bet against the odds. Be excellent to each other.
-
-      (For a CapTP with native promises, see @endo/eventual-send and @endo/captp)
-
   qified@0.10.1:
     resolution: {integrity: sha512-+Owyggi9IxT1ePKGafcI87ubSmxol6smwJ+RAHDQlx9+9cPwFWDiKFFCPuWhr9ignlGpZ9vDQLw67N4dcTVFEA==}
     engines: {node: '>=20'}
@@ -11175,8 +11166,8 @@ packages:
     peerDependencies:
       tslib: ^2
 
-  thrift@0.21.0:
-    resolution: {integrity: sha512-AW8rwHYjeqXisS8B1iwko2gkNMFwSRJ+bO/W0xTGqRspTD3lGHwZx438+pHdOJ3GwpRAnK7TKbjqPOrHAa7ZwQ==}
+  thrift@0.24.0:
+    resolution: {integrity: sha512-v9eU1uxWXQ8+4hESZaXlwUBB89TDBM1Q0/EBs1uTg639Zi5qONoiX6mW68NGRoVeEbe4XhmIweB3rR8UMxP1jA==}
     engines: {node: '>= 10.18.0'}
 
   through2@2.0.5:
@@ -11438,9 +11429,6 @@ packages:
   undefsafe@2.0.5:
     resolution: {integrity: sha512-WxONCrssBM8TSPRqN5EmsjVrsv4A8X12J4ArBiiayv3DyyG3ZlIg6yysuuSYdZsVz3TKcTg2fd//Ujd4CHV1iA==}
 
-  undici-types@6.21.0:
-    resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
-
   undici-types@7.18.2:
     resolution: {integrity: sha512-AsuCzffGHJybSaRrmr5eHr81mwJU3kjw6M+uprWvCXiNeN9SOGwQ3Jn8jb8m3Z6izVgknn1R0FTCEAP2QrLY/w==}
 
@@ -11590,9 +11578,15 @@ packages:
   util-deprecate@1.0.2:
     resolution: {integrity: sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw==}
 
-  utilium@1.10.1:
-    resolution: {integrity: sha512-GQINDTb/ocyz4acQj3GXAe0wipYxws6L+9ouqaq10KlInTk9DGvW9TJd0pYa/Xu3cppNnZuB4T/sBuSXpcN2ng==}
-    deprecated: v1 is no longer supported, please upgrade.
+  utilium@2.8.8:
+    resolution: {integrity: sha512-LPe6rQ1NB/FfnYhMKD6mlTyngYkScrFWWF2PWd7JvF1DIGId6vYI5YhPl/Vd1yokdZrs3wh21/AaUZfZXL8nFw==}
+    engines: {node: '>=22.0.0'}
+    hasBin: true
+
+  utilium@3.16.0:
+    resolution: {integrity: sha512-gwhF7SUOyioHqzBhnIJYK7PbZZ96Y4Hw7IXkhTNEYWMmRlfPPb0xHTgilVL650QtqsQHT6AKQ7Ju2rKOpzXJhw==}
+    engines: {node: '>=24'}
+    hasBin: true
 
   utils-merge@1.0.1:
     resolution: {integrity: sha512-pMZTvIkT1d+TFGvDOqodOclx0QWkkgi6Tdoa8gC8ffGAAqz9pzPTZWAybbsHHoED/ztMtkv/VoYTYyShUn81hA==}
@@ -11600,6 +11594,10 @@ packages:
 
   uuid@11.1.1:
     resolution: {integrity: sha512-vIYxrBCC/N/K+Js3qSN88go7kIfNPssr/hHCesKCQNAjmgvYS2oqr69kIufEG+O4+PfezOH4EbIeHCfFov8ZgQ==}
+    hasBin: true
+
+  uuid@14.0.3:
+    resolution: {integrity: sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw==}
     hasBin: true
 
   uuid@3.3.2:
@@ -11955,17 +11953,6 @@ packages:
 
   write-file-atomic@3.0.3:
     resolution: {integrity: sha512-AvHcyZ5JnSfq3ioSyjrBkH9yW4m7Ayk8/9My/DD9onKeu/94fwrMocemO2QAJFAlnnDN+ZDS+ZjAR5ua1/PV/Q==}
-
-  ws@5.2.10:
-    resolution: {integrity: sha512-RpKy7osvOxzaYQhldNQY83E0ic3s/ZpO+M4aKu5tdslAR1MBCqUnJprCL0kOtdbJR2ruRN0YUD69MofmluIb8w==}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: ^5.0.2
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
 
   ws@8.23.4:
     resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
@@ -12977,19 +12964,19 @@ snapshots:
 
   '@discoveryjs/json-ext@1.1.0': {}
 
-  '@dsnp/parquetjs@1.8.7(bufferutil@4.0.8)(utf-8-validate@5.0.10)':
+  '@dsnp/parquetjs@1.9.4(bufferutil@4.0.8)(utf-8-validate@5.0.10)':
     dependencies:
       '@aws-sdk/client-s3': 3.1175.0
       '@types/node-int64': 0.4.32
       '@types/thrift': 0.10.17
-      '@zenfs/core': 1.11.4
+      '@zenfs/core': 2.3.8
       brotli-wasm: 3.0.1
-      bson: 6.10.3
+      bson: 6.10.4
       int53: 1.0.0
       long: 5.3.2
       node-int64: 0.4.0
       snappyjs: 0.7.0
-      thrift: 0.21.0(bufferutil@4.0.8)(utf-8-validate@5.0.10)
+      thrift: 0.24.0(bufferutil@4.0.8)(utf-8-validate@5.0.10)
       varint: 6.0.0
       xxhash-wasm: 1.1.0
     transitivePeerDependencies:
@@ -15046,13 +15033,9 @@ snapshots:
 
   '@types/node-int64@0.4.32':
     dependencies:
-      '@types/node': 24.13.3
+      '@types/node': 24.19.0
 
   '@types/node@14.18.63': {}
-
-  '@types/node@22.19.10':
-    dependencies:
-      undici-types: 6.21.0
 
   '@types/node@24.13.3':
     dependencies:
@@ -15115,7 +15098,7 @@ snapshots:
 
   '@types/thrift@0.10.17':
     dependencies:
-      '@types/node': 24.13.3
+      '@types/node': 24.19.0
       '@types/node-int64': 0.4.32
       '@types/q': 1.5.8
 
@@ -15688,13 +15671,15 @@ snapshots:
 
   '@xtuc/long@4.2.2': {}
 
-  '@zenfs/core@1.11.4':
+  '@zenfs/core@2.3.8':
     dependencies:
-      '@types/node': 22.19.10
+      '@types/node': 24.19.0
       buffer: 6.0.3
       eventemitter3: 5.0.1
+      kerium: 1.5.0
+      memium: 0.3.11
       readable-stream: 4.7.0
-      utilium: 1.10.1
+      utilium: 2.8.8
 
   JSONStream@1.3.5:
     dependencies:
@@ -15982,8 +15967,6 @@ snapshots:
 
   async-function@1.0.0: {}
 
-  async-limiter@1.0.1: {}
-
   async-retry@1.3.3:
     dependencies:
       retry: 0.13.1
@@ -16224,7 +16207,7 @@ snapshots:
       node-releases: 2.0.55
       update-browserslist-db: 1.3.3(browserslist@4.28.9)
 
-  bson@6.10.3: {}
+  bson@6.10.4: {}
 
   btoa-lite@1.0.0: {}
 
@@ -18790,9 +18773,9 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isomorphic-ws@4.0.1(ws@5.2.10(bufferutil@4.0.8)(utf-8-validate@5.0.10)):
+  isomorphic-ws@4.0.1(ws@8.23.4(bufferutil@4.0.8)(utf-8-validate@5.0.10)):
     dependencies:
-      ws: 5.2.10(bufferutil@4.0.8)(utf-8-validate@5.0.10)
+      ws: 8.23.4(bufferutil@4.0.8)(utf-8-validate@5.0.10)
 
   iterate-object@1.3.4: {}
 
@@ -18943,6 +18926,10 @@ snapshots:
       safe-buffer: 5.2.1
 
   kafkajs@2.2.4: {}
+
+  kerium@1.5.0:
+    dependencies:
+      utilium: 3.16.0
 
   keyv@3.1.0:
     dependencies:
@@ -19263,6 +19250,11 @@ snapshots:
       '@jsonjoy.com/util': 1.3.0(tslib@2.8.1)
       tree-dump: 1.0.2(tslib@2.8.1)
       tslib: 2.8.1
+
+  memium@0.3.11:
+    dependencies:
+      kerium: 1.5.0
+      utilium: 2.8.8
 
   memoize-one@6.0.0: {}
 
@@ -20403,8 +20395,6 @@ snapshots:
   pupa@2.1.1:
     dependencies:
       escape-goat: 2.1.1
-
-  q@1.5.1: {}
 
   qified@0.10.1:
     dependencies:
@@ -21631,13 +21621,13 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  thrift@0.21.0(bufferutil@4.0.8)(utf-8-validate@5.0.10):
+  thrift@0.24.0(bufferutil@4.0.8)(utf-8-validate@5.0.10):
     dependencies:
       browser-or-node: 1.3.0
-      isomorphic-ws: 4.0.1(ws@5.2.10(bufferutil@4.0.8)(utf-8-validate@5.0.10))
+      isomorphic-ws: 4.0.1(ws@8.23.4(bufferutil@4.0.8)(utf-8-validate@5.0.10))
       node-int64: 0.4.0
-      q: 1.5.1
-      ws: 5.2.10(bufferutil@4.0.8)(utf-8-validate@5.0.10)
+      uuid: 14.0.3
+      ws: 8.23.4(bufferutil@4.0.8)(utf-8-validate@5.0.10)
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -21918,8 +21908,6 @@ snapshots:
 
   undefsafe@2.0.5: {}
 
-  undici-types@6.21.0: {}
-
   undici-types@7.18.2: {}
 
   undici-types@7.24.6: {}
@@ -22114,15 +22102,21 @@ snapshots:
 
   util-deprecate@1.0.2: {}
 
-  utilium@1.10.1:
+  utilium@2.8.8:
     dependencies:
       eventemitter3: 5.0.1
     optionalDependencies:
       '@xterm/xterm': 5.5.0
 
+  utilium@3.16.0:
+    dependencies:
+      eventemitter3: 5.0.1
+
   utils-merge@1.0.1: {}
 
   uuid@11.1.1: {}
+
+  uuid@14.0.3: {}
 
   uuid@3.3.2: {}
 
@@ -22599,13 +22593,6 @@ snapshots:
       is-typedarray: 1.0.0
       signal-exit: 3.0.7
       typedarray-to-buffer: 3.1.5
-
-  ws@5.2.10(bufferutil@4.0.8)(utf-8-validate@5.0.10):
-    dependencies:
-      async-limiter: 1.0.1
-    optionalDependencies:
-      bufferutil: 4.0.8
-      utf-8-validate: 5.0.10
 
   ws@8.23.4(bufferutil@4.0.8)(utf-8-validate@5.0.10):
     optionalDependencies:
