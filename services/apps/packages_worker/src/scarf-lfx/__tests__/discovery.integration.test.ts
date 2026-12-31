@@ -43,10 +43,15 @@ function keys(runs: RunKey[]): string[] {
   return runs.map((r) => `${r.table} ${r.day} ${r.exportId}`)
 }
 
+async function fixtureRunsToImport(qx: QueryExecutor): Promise<RunKey[]> {
+  const runs = await listRunsToImport(qx, 1000)
+  return runs.filter((run) => run.day >= FIXTURE_FROM_DAY)
+}
+
 async function importAll(qx: QueryExecutor): Promise<string[]> {
   const imported: string[] = []
   for (;;) {
-    const runs = await listRunsToImport(qx, 20)
+    const runs = await fixtureRunsToImport(qx)
     if (runs.length === 0) return imported
     for (const key of runs) {
       const run = await claimRun(qx, key)
@@ -194,7 +199,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
       invalid: 0,
       unread: ['totals 2099-06-01'],
     })
-    expect(await listRunsToImport(qx, 20)).toEqual([
+    expect(await fixtureRunsToImport(qx)).toEqual([
       { table: 'totals', day: '2099-12-10', exportId: RUN_3 },
     ])
     const read = countReads(store)
@@ -245,6 +250,33 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     ])
   })
 
+  it('holds back the day of a marker that could not be read', async () => {
+    putRun(store, 'totals', '2099-06-01', RUN_1)
+    await discoverRuns(qx, store, LOCATION)
+    putRun(store, 'totals', '2099-06-01', RUN_2)
+    const { getText } = store
+    store.getText = (bucket, key) =>
+      key.includes(RUN_2) ? Promise.reject(new Error('read timed out')) : getText(bucket, key)
+
+    const result = await discoverRuns(qx, store, LOCATION)
+
+    expect(result).toEqual({
+      found: 2,
+      inserted: 0,
+      superseded: 0,
+      invalid: 0,
+      unread: ['totals 2099-06-01'],
+    })
+    expect(await listRunsReadyToImport(qx, result.unread, 20)).not.toContainEqual({
+      table: 'totals',
+      day: '2099-06-01',
+      exportId: RUN_1,
+    })
+    store.getText = getText
+    await discoverRuns(qx, store, LOCATION)
+    expect(await importAll(qx)).toEqual([`totals 2099-06-01 ${RUN_2}`])
+  })
+
   it('keeps the slot of a held-back import that is still running', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
     putRun(store, 'totals', '2099-12-09', RUN_1)
@@ -280,7 +312,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
 
     await discoverRuns(qx, store, LOCATION)
 
-    expect(await listRunsToImport(qx, 20)).toEqual([])
+    expect(await fixtureRunsToImport(qx)).toEqual([])
     expect(await claimRun(qx, { table: 'totals', day: '2099-12-10', exportId: RUN_1 })).toBeNull()
     expect(await ledgerStatuses(qx)).toEqual({
       [`totals 2099-12-10 ${RUN_1}`]: { status: 'superseded', supersededBy: RUN_2 },
@@ -299,6 +331,6 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
 
     expect(result).toEqual({ found: 2, inserted: 0, superseded: 0, invalid: 0, unread: [] })
     expect(read).toEqual([])
-    expect(await listRunsToImport(qx, 20)).toEqual([])
+    expect(await fixtureRunsToImport(qx)).toEqual([])
   })
 })

@@ -153,19 +153,27 @@ async function readMarkers(
   store: ObjectStore,
   location: S3Location,
   batch: RunLocation[],
-): Promise<{ runs: DiscoveredRun[]; invalid: number }> {
+): Promise<{ runs: DiscoveredRun[]; invalid: number; unread: RunLocation[] }> {
   const runs: DiscoveredRun[] = []
+  const unread: RunLocation[] = []
   let invalid = 0
   for (const run of batch) {
+    let body: string
     try {
-      const body = await store.getText(location.bucket, run.successKey)
+      body = await store.getText(location.bucket, run.successKey)
+    } catch (err) {
+      unread.push(run)
+      log.warn({ err, key: run.successKey }, 'Could not read a _SUCCESS marker, retrying next pass')
+      continue
+    }
+    try {
       runs.push(parseSuccessMarker(location, run, body))
     } catch (err) {
       invalid++
       log.warn({ err, key: run.successKey }, 'Skipping run with an unreadable _SUCCESS marker')
     }
   }
-  return { runs, invalid }
+  return { runs, invalid, unread }
 }
 
 async function saveBatch(
@@ -205,17 +213,20 @@ export async function discoverRuns(
     invalid: 0,
     unread: [],
   }
+  const unread: RunLocation[] = []
   for (const [i, batch] of batches.entries()) {
     if (now() - startedAt >= readBudgetMs) {
-      result.unread = [...new Set(batches.slice(i).flat().map(tableDay))]
+      unread.push(...batches.slice(i).flat())
       break
     }
-    const { runs, invalid } = await readMarkers(store, location, batch)
-    const saved = await saveBatch(qx, runs)
+    const read = await readMarkers(store, location, batch)
+    const saved = await saveBatch(qx, read.runs)
     result.inserted += saved.inserted
     result.superseded += saved.superseded
-    result.invalid += invalid
+    result.invalid += read.invalid
+    unread.push(...read.unread)
   }
+  result.unread = [...new Set(unread.map(tableDay))]
   return result
 }
 

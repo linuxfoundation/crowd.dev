@@ -90,8 +90,8 @@ backfill or a day exported again months later is found without a manual run. It 
 markers of runs that are not in the ledger, newest days first, and saves them in batches of about
 a hundred. A batch never splits the runs of one table and day, so an older run is never queued
 while a newer run of its day is still unread. After 4 minutes a pass stops reading, so it ends
-before the next pass is due. The saved batches stay, a table and day with an unread run imports
-nothing until a later pass has read it, and the next pass reads on. Each pass keeps at most 20 imports open, newest days first. The newest
+before the next pass is due. The saved batches stay, a table and day with an unread run, or with a
+marker that could not be read, imports nothing until a later pass has read it, and the next pass reads on. Each pass keeps at most 20 imports open, newest days first. The newest
 run of a table and day replaces that day, however old it is.
 
 Tinybird accepts 5 imports, appends and replaces a minute per workspace, so all workers together
