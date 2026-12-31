@@ -24,6 +24,8 @@ import {
 
 const log = getServiceLogger()
 
+const NANGO_PAYLOAD_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000
+
 const USAGE =
   'Usage: onboard-gerrit-integrations --integration <id> [--integration <id> ...] [--dry-run]'
 
@@ -59,6 +61,29 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
 }
 
+async function findRecentNangoChangesetChannel(integrationId: string): Promise<string | undefined> {
+  const modifiedAfter = new Date(Date.now() - NANGO_PAYLOAD_LOOKBACK_MS).toISOString()
+  let cursor: string | undefined
+  do {
+    const page = await getNangoCloudRecords(
+      NangoIntegration.GERRIT,
+      integrationId,
+      'Changeset',
+      cursor,
+      undefined,
+      modifiedAfter,
+    )
+    const channel = page.records
+      .map((record): unknown => record.activity?.channel)
+      .find((value): value is string => typeof value === 'string')
+    if (channel !== undefined) {
+      return channel
+    }
+    cursor = page.nextCursor
+  } while (cursor)
+  return undefined
+}
+
 async function checkIntegration(qx: QueryExecutor, integrationId: string): Promise<Check> {
   const integration = await fetchIntegrationById(qx, integrationId)
   if (!integration || integration.platform !== PlatformType.GERRIT) {
@@ -82,17 +107,10 @@ async function checkIntegration(qx: QueryExecutor, integrationId: string): Promi
     return { kind: 'refused', reason: 'nango_repos_differ', details: repoDiff }
   }
 
-  const { records } = await getNangoCloudRecords(
-    NangoIntegration.GERRIT,
-    integrationId,
-    'Changeset',
-    undefined,
-    1,
-  )
-  const nangoChannel: unknown = records[0]?.activity?.channel
+  const nangoChannel = await findRecentNangoChangesetChannel(integrationId)
   const expectedPrefix = gerritChannel(gerritHostFromOrgUrl(remote.orgURL), '')
-  if (typeof nangoChannel !== 'string') {
-    return { kind: 'refused', reason: 'no_nango_changeset_channel' }
+  if (nangoChannel === undefined) {
+    return { kind: 'refused', reason: 'no_recent_nango_changeset_channel' }
   }
   if (!nangoChannel.startsWith(expectedPrefix)) {
     return {
