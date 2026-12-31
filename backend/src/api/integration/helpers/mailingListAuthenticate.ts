@@ -4,6 +4,7 @@ import Permissions from '../../../security/permissions'
 import IntegrationService from '../../../services/integrationService'
 import PermissionChecker from '../../../services/user/permissionChecker'
 import { validateOrThrow } from '../../../utils/validation'
+import { omitIntegrationTokens } from '../omitIntegrationTokens'
 
 const MAX_LIST_NAME_LENGTH = 255
 
@@ -89,5 +90,5 @@ export default async (req, res) => {
   }))
 
   const payload = await new IntegrationService(req).mailingListConnectOrUpdate(integrationData)
-  await req.responseHandler.success(req, res, payload)
+  await req.responseHandler.success(req, res, omitIntegrationTokens(payload))
 }

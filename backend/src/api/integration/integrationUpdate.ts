@@ -2,6 +2,7 @@ import Permissions from '../../security/permissions'
 import IntegrationService from '../../services/integrationService'
 import PermissionChecker from '../../services/user/permissionChecker'
 import { assertNoAutoManagedIntegration, assertNoAutoManagedPlatform } from './autoManagedGuard'
+import { omitIntegrationTokens } from './omitIntegrationTokens'
 
 export default async (req, res) => {
   new PermissionChecker(req).validateHas(Permissions.values.integrationEdit)
@@ -11,5 +12,5 @@ export default async (req, res) => {
 
   const payload = await new IntegrationService(req).update(req.params.id, req.body)
 
-  await req.responseHandler.success(req, res, payload)
+  await req.responseHandler.success(req, res, omitIntegrationTokens(payload))
 }
