@@ -132,9 +132,9 @@ class CommitService(BaseService):
                 batch_info.clone_with_batches,
                 repository.last_processed_commit,
             )
-            raw_commits, encoding = await self._read_git_log(batch_info.repo_path, commit_range)
+            raw_commits = await self._read_git_log(batch_info.repo_path, commit_range)
             await self._process_activities_from_commits(
-                decode_records(raw_commits, encoding), batch_info, repository
+                decode_records(raw_commits), batch_info, repository
             )
 
             execution_time = round(time.time() - start_time, 2)
@@ -224,7 +224,7 @@ class CommitService(BaseService):
         wait=wait_fixed(1),
         reraise=True,
     )
-    async def _read_git_log(self, repo_path: str, commit_range: str) -> tuple[list[bytes], str]:
+    async def _read_git_log(self, repo_path: str, commit_range: str) -> list[bytes]:
         return await read_command_records(
             self._build_git_log_command(repo_path, commit_range),
             self.COMMIT_START_SPLITTER.encode(),

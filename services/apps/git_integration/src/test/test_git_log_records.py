@@ -23,26 +23,33 @@ def _whole_output_commits(payload: bytes) -> list[str]:
 
 
 async def _record_commits(payload: bytes, read_size: int) -> list[str]:
-    records, encoding = await read_command_records(
+    records = await read_command_records(
         _print_bytes_command(payload), SEPARATOR.encode(), read_size=read_size
     )
-    return [c.strip() for c in decode_records(records, encoding) if c.strip()]
+    return [c.strip() for c in decode_records(records) if c.strip()]
 
 
 @pytest.mark.parametrize(
     "payload",
     [
         b"",
+        f"{SEPARATOR}\nbad ".encode() + b"\xe9 byte\n",
+        f"{SEPARATOR}\ntruncated multibyte".encode() + "é".encode()[:1],
         f"{SEPARATOR}\nplain\n{SEPARATOR}\nsecond\n".encode(),
         f"{SEPARATOR}\nJean-Noël 🎉\n{SEPARATOR}\n\u00a0spaced\u0085\n".encode(),
-        f"{SEPARATOR}\nJean-Noël\n{SEPARATOR}\nbad \xe9 byte \x85\n".encode() + b"\xff",
-        f"{SEPARATOR}\ntruncated multibyte".encode() + "é".encode()[:1],
     ],
 )
 @pytest.mark.parametrize("read_size", [1, 3, 1 << 20])
 @pytest.mark.asyncio
 async def test_records_match_whole_output_decoding(payload, read_size):
     assert await _record_commits(payload, read_size) == _whole_output_commits(payload)
+
+
+@pytest.mark.asyncio
+async def test_invalid_bytes_in_one_commit_do_not_garble_the_others():
+    payload = f"{SEPARATOR}\nJosé Núñez\n".encode() + f"{SEPARATOR}\n".encode() + b"caf\xe9"
+
+    assert await _record_commits(payload, 1 << 20) == ["José Núñez", "café"]
 
 
 @pytest.mark.asyncio
