@@ -245,15 +245,15 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     ])
   })
 
-  it('fills the import slots with runs of days that are not held back', async () => {
+  it('keeps the slot of a held-back import that is still running', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
     putRun(store, 'totals', '2099-12-09', RUN_1)
     putRun(store, 'totals', '2099-12-08', RUN_1)
     await discoverRuns(qx, store, LOCATION)
+    await claimRun(qx, { table: 'totals', day: '2099-12-08', exportId: RUN_1 })
 
-    expect(keys(await listRunsReadyToImport(qx, ['totals 2099-12-10'], 2))).toEqual([
-      `totals 2099-12-09 ${RUN_1}`,
-      `totals 2099-12-08 ${RUN_1}`,
+    expect(keys(await listRunsReadyToImport(qx, ['totals 2099-12-08'], 2))).toEqual([
+      `totals 2099-12-10 ${RUN_1}`,
     ])
   })
 

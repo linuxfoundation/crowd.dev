@@ -219,14 +219,14 @@ export async function discoverRuns(
   return result
 }
 
-// A table and day with an unread run waits for the pass that reads it, so an older run that is
-// already pending never imports before the newer one.
+// A table and day with an unread run waits for the pass that reads it, so an older pending run never
+// imports before the newer one. It keeps its slot, as it may still be importing.
 export async function listRunsReadyToImport(
   qx: QueryExecutor,
   unread: string[],
   limit: number,
 ): Promise<RunKey[]> {
   const waiting = new Set(unread)
-  const runs = await listRunsToImport(qx, limit + waiting.size)
-  return runs.filter((run) => !waiting.has(tableDay(run))).slice(0, limit)
+  const runs = await listRunsToImport(qx, limit)
+  return runs.filter((run) => !waiting.has(tableDay(run)))
 }
