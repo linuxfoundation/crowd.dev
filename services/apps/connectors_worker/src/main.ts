@@ -12,6 +12,7 @@ import { dummyConnector } from '@crowd/connectors/src/testing/dummyConnector'
 import { ACTIVITY_SLOTS } from './runLimits'
 import { scheduleCompletenessBackfillSweep } from './schedules/completenessBackfillSweep'
 import { scheduleDispatcher } from './schedules/dispatcher'
+import { scheduleGerritTeardownSweep } from './schedules/gerritTeardownSweep'
 import { scheduleGithubLifecycleSweep } from './schedules/githubLifecycleSweep'
 import { scheduleOctolensDiscovery } from './schedules/octolensDiscovery'
 import { scheduleSessionizeEventMatching } from './schedules/sessionizeEventMatching'
@@ -64,6 +65,7 @@ setImmediate(async () => {
   await scheduleCompletenessBackfillSweep()
   await scheduleOctolensDiscovery()
   await scheduleGithubLifecycleSweep()
+  await scheduleGerritTeardownSweep()
   await scheduleSessionizeEventMatching()
 
   await svc.start()

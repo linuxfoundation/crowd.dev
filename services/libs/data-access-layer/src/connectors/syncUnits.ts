@@ -6,6 +6,7 @@ import type {
   ISyncRunProgress,
   ISyncRunSuccess,
   ISyncUnit,
+  ISyncUnitKey,
   SyncUnitUpsert,
 } from './types'
 
@@ -501,6 +502,13 @@ export async function lockSyncUnitChannel(qx: QueryExecutor, channelId: string):
   )
 }
 
+export async function lockGerritReconcile(qx: QueryExecutor, integrationId: string): Promise<void> {
+  await qx.selectOne(
+    `SELECT pg_advisory_xact_lock(hashtextextended('gerritReconcile:' || $(integrationId), 0))`,
+    { integrationId },
+  )
+}
+
 export async function alignSyncUnitChannelName(
   qx: QueryExecutor,
   integrationId: string,
@@ -532,6 +540,38 @@ export async function listSyncUnitChannelsForIntegration(
      ORDER BY 1`,
     { integrationId },
   )
+}
+
+export async function listSyncUnitKeysForIntegration(
+  qx: QueryExecutor,
+  integrationId: string,
+  platform: string,
+): Promise<ISyncUnitKey[]> {
+  return qx.select(
+    `SELECT id, "channelId", "syncName", status, "createdAt"
+     FROM integration.sync_units
+     WHERE "integrationId" = $(integrationId)
+       AND platform = $(platform)`,
+    { integrationId, platform },
+  )
+}
+
+export async function listDeletedIntegrationIdsWithLiveUnits(
+  qx: QueryExecutor,
+  platform: string,
+): Promise<string[]> {
+  const rows: { id: string }[] = await qx.select(
+    `SELECT DISTINCT su."integrationId" AS id
+     FROM integration.sync_units su
+     JOIN public.integrations i ON i.id = su."integrationId"
+     WHERE su.platform = $(platform)
+       AND su.status <> 'decommissioned'
+       AND i.platform = $(platform)
+       AND i."deletedAt" IS NOT NULL
+     ORDER BY su."integrationId"`,
+    { platform },
+  )
+  return rows.map((row) => row.id)
 }
 
 export async function listSyncUnitChannelNamesByErrorClass(
