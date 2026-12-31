@@ -75,19 +75,18 @@ export function tableDay(run: { table: LfxTable; day: string }): string {
 // In-flight runs are listed too, so a run whose workflow died is picked up again; the workflow ID
 // (per table and day) stops a second start of a live one. Table/days with an in-flight run of any
 // export come first, so at most limit imports are open at once.
-
 export async function listRunsToImport(
   qx: QueryExecutor,
   limit: number,
   heldBackTableDays: string[] = [],
 ): Promise<RunKey[]> {
-  return qx.select(
+  const runs: RunKey[] = await qx.select(
     `SELECT c.day::text AS day, c.table_name AS "table", c.export_id AS "exportId"
      FROM scarf_lfx_import_ledger c
      WHERE c.status IN ('pending', 'claimed', 'importing')
        AND (c.retry_at IS NULL OR c.retry_at <= NOW())
        AND CASE WHEN c.table_name || ' ' || c.day::text = ANY($(heldBackTableDays)::text[])
-         -- A held-back table/day keeps its slot through its newest in-flight run, older or not.
+         -- A held-back table/day takes a slot through its newest in-flight run, but nothing starts.
          THEN c.status IN ('claimed', 'importing') AND NOT EXISTS (
            SELECT 1 FROM scarf_lfx_import_ledger n
            WHERE n.day = c.day AND n.table_name = c.table_name
@@ -108,6 +107,8 @@ export async function listRunsToImport(
      LIMIT $(limit)`,
     { limit, heldBackTableDays },
   )
+  const heldBack = new Set(heldBackTableDays)
+  return runs.filter((run) => !heldBack.has(tableDay(run)))
 }
 
 // Returns null when the run is done, superseded, failed, not due yet or not the newest of its day.

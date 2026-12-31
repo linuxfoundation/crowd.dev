@@ -308,7 +308,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     ])
   })
 
-  it('counts a held-back import that is still running against the limit', async () => {
+  it('counts a held-back running import against the limit without restarting it', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
     putRun(store, 'totals', '2099-12-09', RUN_1)
     putRun(store, 'totals', '2099-12-08', RUN_1)
@@ -316,7 +316,6 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     await claimRun(qx, { table: 'totals', day: '2099-12-08', exportId: RUN_1 })
 
     expect(keys(await listRunsToImport(qx, 2, ['totals 2099-12-08']))).toEqual([
-      `totals 2099-12-08 ${RUN_1}`,
       `totals 2099-12-10 ${RUN_1}`,
     ])
   })
@@ -336,7 +335,6 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
 
     expect(result.unread).toEqual(['totals 2099-12-08'])
     expect(keys(await listRunsToImport(qx, 2, result.unread))).toEqual([
-      `totals 2099-12-08 ${RUN_1}`,
       `totals 2099-12-10 ${RUN_1}`,
     ])
   })
