@@ -17,7 +17,8 @@
     "script:dry-run-sessionize-event-matching": "tsx src/bin/dry-run-sessionize-event-matching.ts",
     "script:probe-sessionize-exports": "tsx src/bin/probe-sessionize-exports.ts",
     "script:import-sched": "tsx src/bin/import-sched.ts",
-    "script:onboard-gerrit-integrations": "tsx src/bin/onboard-gerrit-integrations.ts"
+    "script:onboard-gerrit-integrations": "tsx src/bin/onboard-gerrit-integrations.ts",
+    "script:compare-gerrit-shadow": "tsx src/bin/compare-gerrit-shadow.ts"
   },
   "dependencies": {
     "@crowd/archetype-standard": "workspace:*",
