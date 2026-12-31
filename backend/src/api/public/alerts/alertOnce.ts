@@ -66,7 +66,7 @@ export async function alertOnce(
   const sections: SlackMessageSection[] = [
     {
       title: 'Request',
-      text: `*Method:* \`${req.method}\`\n*URL:* \`${req.originalUrl || req.url}\``,
+      text: `*Method:* \`${req.method}\`\n*URL:* \`${path}\``,
     },
     {
       title: 'Error',

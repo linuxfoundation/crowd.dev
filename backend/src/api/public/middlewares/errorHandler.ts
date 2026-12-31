@@ -45,10 +45,8 @@ export const errorHandler: ErrorRequestHandler = (
   req.log.error(
     {
       error: { name: error?.name, message: error?.message, stack: error?.stack },
-      url: req.url,
+      url: req.url.split('?')[0],
       method: req.method,
-      query: req.query,
-      body: req.body,
     },
     'Unhandled error in public API',
   )
