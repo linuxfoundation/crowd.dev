@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { listRunsWithSuccess, parseSuccessKey, parseSuccessMarker } from '../discovery'
+import { listRunsWithSuccess, parseSuccessKey, parseSuccessMarker, planBatches } from '../discovery'
 import { parseS3Uri } from '../s3'
 import { LfxTable, RunLocation } from '../types'
 import { fakeObjectStore } from './fakes'
@@ -141,27 +141,13 @@ describe('listRunsWithSuccess', () => {
       '{}',
     )
 
-    const runs = await listRunsWithSuccess(store, LOCATION, null)
+    const runs = await listRunsWithSuccess(store, LOCATION)
 
     expect(runs).toEqual([
       runAt('totals', '2021-01-05', RUN_1),
       runAt('totals', '2026-12-09', RUN_1),
       runAt('totals', '2026-12-10', RUN_1),
       runAt('downloaders', '2026-12-10', RUN_2),
-    ])
-  })
-  it('lists only the days from fromDay on', async () => {
-    const store = fakeObjectStore()
-    putRun(store, 'totals', '2026-12-01', RUN_1)
-    putRun(store, 'totals', '2026-12-02', RUN_1)
-    putRun(store, 'downloaders', '2026-12-03', RUN_2)
-    putRun(store, 'downloaders', '2026-11-30', RUN_2)
-
-    const runs = await listRunsWithSuccess(store, LOCATION, '2026-12-02')
-
-    expect(runs).toEqual([
-      runAt('totals', '2026-12-02', RUN_1),
-      runAt('downloaders', '2026-12-03', RUN_2),
     ])
   })
 
@@ -173,7 +159,7 @@ describe('listRunsWithSuccess', () => {
     putRun(store, 'versions', '2026-12-10', RUN_1, { root })
 
     const location = parseS3Uri(uri)
-    const [run] = await listRunsWithSuccess(store, location, null)
+    const [run] = await listRunsWithSuccess(store, location)
 
     const key = `aggregation=versions/date=2026-12-10/run=${RUN_1}`
     expect(
@@ -184,5 +170,32 @@ describe('listRunsWithSuccess', () => {
       dataUri: `s3://${root}/${key}/data.parquet`,
       successUri: `s3://${root}/${key}/_SUCCESS`,
     })
+  })
+})
+
+describe('planBatches', () => {
+  const RUN_3 = '20261211T150000Z-cccc0003'
+  const label = (batches: RunLocation[][]) =>
+    batches.map((batch) => batch.map((r) => `${r.table} ${r.day} ${r.exportId.slice(-1)}`))
+
+  it('puts the newest days first and keeps all runs of a table and day in one batch', () => {
+    const runs = [
+      runAt('totals', '2026-01-05', RUN_1),
+      runAt('downloaders', '2026-12-10', RUN_1),
+      runAt('totals', '2026-12-10', RUN_1),
+      runAt('totals', '2026-12-10', RUN_3),
+      runAt('totals', '2026-12-10', RUN_2),
+      runAt('totals', '2026-12-09', RUN_1),
+    ]
+
+    expect(label(planBatches(runs, 2))).toEqual([
+      ['totals 2026-12-10 1', 'totals 2026-12-10 3', 'totals 2026-12-10 2'],
+      ['downloaders 2026-12-10 1', 'totals 2026-12-09 1'],
+      ['totals 2026-01-05 1'],
+    ])
+  })
+
+  it('plans nothing when there is nothing new', () => {
+    expect(planBatches([], 100)).toEqual([])
   })
 })

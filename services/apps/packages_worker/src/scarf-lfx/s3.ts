@@ -24,8 +24,7 @@ export interface ParquetInfo {
 }
 
 export interface ObjectStore {
-  // Keys come in lexicographic order; startAfter skips every key up to and including it.
-  listKeys(bucket: string, prefix: string, startAfter?: string): AsyncGenerator<string>
+  listKeys(bucket: string, prefix: string): AsyncGenerator<string>
   getText(bucket: string, key: string): Promise<string>
   presignGet(bucket: string, key: string, ttlSec: number): Promise<string>
   inspectParquet(bucket: string, key: string): Promise<ParquetInfo>
@@ -120,14 +119,13 @@ export async function* readColumns(
 
 export function createObjectStore(s3: S3Client): ObjectStore {
   return {
-    async *listKeys(bucket, prefix, startAfter) {
+    async *listKeys(bucket, prefix) {
       let continuationToken: string | undefined
       do {
         const page = await s3.send(
           new ListObjectsV2Command({
             Bucket: bucket,
             Prefix: prefix,
-            StartAfter: startAfter,
             ContinuationToken: continuationToken,
           }),
         )

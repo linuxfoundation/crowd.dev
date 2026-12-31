@@ -16,16 +16,10 @@ export function runId({ table, day, exportId }: RunKey): string {
   return `${table}/${day}/${exportId}`
 }
 
-// fromDay null lists every run.
-export async function listKnownRuns(
-  qx: QueryExecutor,
-  fromDay: string | null,
-): Promise<Set<string>> {
+export async function listKnownRuns(qx: QueryExecutor): Promise<Set<string>> {
   const runs: RunKey[] = await qx.select(
     `SELECT day::text AS day, table_name AS "table", export_id AS "exportId"
-     FROM scarf_lfx_import_ledger
-     WHERE $(fromDay)::date IS NULL OR day >= $(fromDay)::date`,
-    { fromDay },
+     FROM scarf_lfx_import_ledger`,
   )
   return new Set(runs.map(runId))
 }
@@ -74,28 +68,47 @@ export async function supersedeOlderPendingRuns(
   )
 }
 
+export function tableDay(run: { table: LfxTable; day: string }): string {
+  return `${run.table} ${run.day}`
+}
+
 // In-flight runs are listed too, so a run whose workflow died is picked up again; the workflow ID
 // (per table and day) stops a second start of a live one. Table/days with an in-flight run of any
 // export come first, so at most limit imports are open at once.
-export async function listRunsToImport(qx: QueryExecutor, limit: number): Promise<RunKey[]> {
-  return qx.select(
+export async function listRunsToImport(
+  qx: QueryExecutor,
+  limit: number,
+  heldBackTableDays: string[] = [],
+): Promise<RunKey[]> {
+  const runs: RunKey[] = await qx.select(
     `SELECT c.day::text AS day, c.table_name AS "table", c.export_id AS "exportId"
      FROM scarf_lfx_import_ledger c
      WHERE c.status IN ('pending', 'claimed', 'importing')
        AND (c.retry_at IS NULL OR c.retry_at <= NOW())
-       AND NOT EXISTS (
-         SELECT 1 FROM scarf_lfx_import_ledger n
-         WHERE n.day = c.day AND n.table_name = c.table_name
-           AND (n.exported_at, n.export_id) > (c.exported_at, c.export_id)
-       )
+       AND CASE WHEN c.table_name || ' ' || c.day::text = ANY($(heldBackTableDays)::text[])
+         -- A held-back table/day takes a slot through its newest in-flight run, but nothing starts.
+         THEN c.status IN ('claimed', 'importing') AND NOT EXISTS (
+           SELECT 1 FROM scarf_lfx_import_ledger n
+           WHERE n.day = c.day AND n.table_name = c.table_name
+             AND n.status IN ('claimed', 'importing')
+             AND (n.exported_at, n.export_id) > (c.exported_at, c.export_id)
+         )
+         ELSE NOT EXISTS (
+           SELECT 1 FROM scarf_lfx_import_ledger n
+           WHERE n.day = c.day AND n.table_name = c.table_name
+             AND (n.exported_at, n.export_id) > (c.exported_at, c.export_id)
+         )
+       END
      ORDER BY NOT EXISTS (
          SELECT 1 FROM scarf_lfx_import_ledger a
          WHERE a.day = c.day AND a.table_name = c.table_name
            AND a.status IN ('claimed', 'importing')
        ), c.day DESC, c.table_name
      LIMIT $(limit)`,
-    { limit },
+    { limit, heldBackTableDays },
   )
+  const heldBack = new Set(heldBackTableDays)
+  return runs.filter((run) => !heldBack.has(tableDay(run)))
 }
 
 // Returns null when the run is done, superseded, failed, not due yet or not the newest of its day.
