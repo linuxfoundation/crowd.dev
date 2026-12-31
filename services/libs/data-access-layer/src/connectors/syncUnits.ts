@@ -556,6 +556,24 @@ export async function listSyncUnitKeysForIntegration(
   )
 }
 
+export async function listDeletedIntegrationIdsWithLiveUnits(
+  qx: QueryExecutor,
+  platform: string,
+): Promise<string[]> {
+  const rows: { id: string }[] = await qx.select(
+    `SELECT DISTINCT su."integrationId" AS id
+     FROM integration.sync_units su
+     JOIN public.integrations i ON i.id = su."integrationId"
+     WHERE su.platform = $(platform)
+       AND su.status <> 'decommissioned'
+       AND i.platform = $(platform)
+       AND i."deletedAt" IS NOT NULL
+     ORDER BY su."integrationId"`,
+    { platform },
+  )
+  return rows.map((row) => row.id)
+}
+
 export async function listSyncUnitChannelNamesByErrorClass(
   qx: QueryExecutor,
   integrationId: string,

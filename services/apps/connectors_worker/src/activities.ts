@@ -14,6 +14,10 @@ import {
   touchHeartbeat,
 } from './activities/dispatcherActivities'
 import {
+  listDeletedGerritIntegrationsWithLiveUnits,
+  teardownGerritIntegration,
+} from './activities/gerritTeardownActivities'
+import {
   applyRenames,
   countUndrainedUnits,
   decommissionAllUnits,
@@ -53,6 +57,7 @@ export {
   discoverFullSyncRepos,
   dueBackfillChecks,
   executeSync,
+  listDeletedGerritIntegrationsWithLiveUnits,
   listIntegrationsNeedingReconcile,
   listUndeletedChannels,
   listValidationChannels,
@@ -63,6 +68,7 @@ export {
   logUndrainedChannels,
   onboardGithubRepos,
   planGithubLifecycle,
+  teardownGerritIntegration,
   recordSyncRunTimeout,
   reportSessionizeEventMatchingFailure,
   discoverOctolensWorkspace,
