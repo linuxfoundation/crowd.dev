@@ -321,6 +321,26 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     ])
   })
 
+  it('counts a running older import of a held-back day with a newer pending run', async () => {
+    putRun(store, 'totals', '2099-12-10', RUN_1)
+    putRun(store, 'totals', '2099-12-09', RUN_1)
+    putRun(store, 'totals', '2099-12-08', RUN_1)
+    await discoverRuns(qx, store, LOCATION)
+    await claimRun(qx, { table: 'totals', day: '2099-12-08', exportId: RUN_1 })
+    putRun(store, 'totals', '2099-12-08', RUN_2)
+    await discoverRuns(qx, store, LOCATION)
+    putRun(store, 'totals', '2099-12-08', RUN_3)
+    putRun(store, 'versions', '2099-12-10', RUN_1)
+
+    const result = await discoverRuns(qx, store, LOCATION, stopAfterMarkers(store, 1))
+
+    expect(result.unread).toEqual(['totals 2099-12-08'])
+    expect(keys(await listRunsToImport(qx, 2, result.unread))).toEqual([
+      `totals 2099-12-08 ${RUN_1}`,
+      `totals 2099-12-10 ${RUN_1}`,
+    ])
+  })
+
   it('imports only the newest of several runs of a day, once, across batches', async () => {
     for (const run of [RUN_1, RUN_2, RUN_3]) putRun(store, 'totals', '2099-12-10', run)
     putRun(store, 'versions', '2099-12-10', RUN_1)

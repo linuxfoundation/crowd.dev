@@ -68,12 +68,13 @@ export async function supersedeOlderPendingRuns(
   )
 }
 
-// In-flight runs are listed too, so a run whose workflow died is picked up again; the workflow ID
-// (per table and day) stops a second start of a live one. Table/days with an in-flight run of any
-// export come first, so at most limit imports are open at once.
 export function tableDay(run: { table: LfxTable; day: string }): string {
   return `${run.table} ${run.day}`
 }
+
+// In-flight runs are listed too, so a run whose workflow died is picked up again; the workflow ID
+// (per table and day) stops a second start of a live one. Table/days with an in-flight run of any
+// export come first, so at most limit imports are open at once.
 
 export async function listRunsToImport(
   qx: QueryExecutor,
@@ -85,15 +86,20 @@ export async function listRunsToImport(
      FROM scarf_lfx_import_ledger c
      WHERE c.status IN ('pending', 'claimed', 'importing')
        AND (c.retry_at IS NULL OR c.retry_at <= NOW())
-       AND NOT EXISTS (
-         SELECT 1 FROM scarf_lfx_import_ledger n
-         WHERE n.day = c.day AND n.table_name = c.table_name
-           AND (n.exported_at, n.export_id) > (c.exported_at, c.export_id)
-       )
-       AND NOT (
-         c.status = 'pending'
-         AND c.table_name || ' ' || c.day::text = ANY($(heldBackTableDays)::text[])
-       )
+       AND CASE WHEN c.table_name || ' ' || c.day::text = ANY($(heldBackTableDays)::text[])
+         -- A held-back table/day keeps its slot through its newest in-flight run, older or not.
+         THEN c.status IN ('claimed', 'importing') AND NOT EXISTS (
+           SELECT 1 FROM scarf_lfx_import_ledger n
+           WHERE n.day = c.day AND n.table_name = c.table_name
+             AND n.status IN ('claimed', 'importing')
+             AND (n.exported_at, n.export_id) > (c.exported_at, c.export_id)
+         )
+         ELSE NOT EXISTS (
+           SELECT 1 FROM scarf_lfx_import_ledger n
+           WHERE n.day = c.day AND n.table_name = c.table_name
+             AND (n.exported_at, n.export_id) > (c.exported_at, c.export_id)
+         )
+       END
      ORDER BY NOT EXISTS (
          SELECT 1 FROM scarf_lfx_import_ledger a
          WHERE a.day = c.day AND a.table_name = c.table_name
