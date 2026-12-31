@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { VERIFICATION_FAILED } from '../errors'
 import { LedgerRun, RunKey } from '../types'
-import type { importScarfLfxRun } from '../workflows'
+import type { discoverScarfLfxRuns, importScarfLfxRun } from '../workflows'
 
 // Integration test: needs a Temporal server, for example `temporal server start-dev`. Skipped
 // when its address is missing, like the packages-db suites.
@@ -139,5 +139,30 @@ describe.skipIf(!ADDRESS)('importScarfLfxRun', () => {
       }
     })
     expect(outcomes).toEqual(['failed: wrong file', 'retry later: slow file'])
+  }, 60_000)
+
+  it('ignores the fullScan input of an older schedule', async () => {
+    const calls: unknown[][] = []
+    const worker = await Worker.create({
+      connection: workerConnection,
+      taskQueue,
+      workflowsPath: resolve(__dirname, '../workflows.ts'),
+      activities: {
+        scarfLfxDiscoverRuns: async (...args: unknown[]) => {
+          calls.push(args)
+          return []
+        },
+      },
+    })
+    const { workflow } = new Client({ connection })
+
+    await worker.runUntil(
+      workflow.execute<typeof discoverScarfLfxRuns>('discoverScarfLfxRuns', {
+        taskQueue,
+        workflowId: `${taskQueue}-discovery`,
+        args: [{ fullScan: true }] as unknown as [],
+      }),
+    )
+    expect(calls).toEqual([[]])
   }, 60_000)
 })

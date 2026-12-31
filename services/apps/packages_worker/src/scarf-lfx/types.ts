@@ -55,10 +55,6 @@ export interface DiscoveredRun {
   exportedAt: string
 }
 
-export interface DiscoveryOptions {
-  fullScan?: boolean
-}
-
 export interface RunKey {
   day: string
   table: LfxTable

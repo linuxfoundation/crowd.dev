@@ -2,6 +2,7 @@ import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import { getServiceChildLogger } from '@crowd/logging'
 
 import { insertDiscoveredRuns, listKnownRuns, runId, supersedeOlderPendingRuns } from './ledger'
+import { LOCAL_ACTIVITY_TIMEOUT_SEC } from './retryPolicy'
 import { ObjectStore, toS3Uri } from './s3'
 import { TABLE_TARGETS } from './tables'
 import {
@@ -17,11 +18,23 @@ const log = getServiceChildLogger('scarf-lfx-discovery')
 
 const SUCCESS_KEY_RE = /^aggregation=([a-z_]+)\/date=(\d{4}-\d{2}-\d{2})\/run=([^/]+)\/_SUCCESS$/
 
+export const DISCOVERY_BATCH_MARKERS = 100
+
+// Half the local activity timeout, so a pass that stops reading still lists the runs to import.
+export const DISCOVERY_READ_BUDGET_MS = (LOCAL_ACTIVITY_TIMEOUT_SEC * 1000) / 2
+
+export interface DiscoveryOptions {
+  batchMarkers?: number
+  readBudgetMs?: number
+  now?: () => number
+}
+
 export interface DiscoveryResult {
   found: number
   inserted: number
   superseded: number
   invalid: number
+  unread: number
 }
 
 function joinKey(prefix: string, rest: string): string {
@@ -81,17 +94,14 @@ export function parseSuccessMarker(
   }
 }
 
-// fromDay null lists every day.
 export async function listRunsWithSuccess(
   store: ObjectStore,
   location: S3Location,
-  fromDay: string | null,
 ): Promise<RunLocation[]> {
   const runs: RunLocation[] = []
   for (const table of LFX_TABLES) {
     const tablePrefix = joinKey(location.prefix, `aggregation=${table}/date=`)
-    const startAfter = fromDay === null ? undefined : `${tablePrefix}${fromDay}`
-    for await (const key of store.listKeys(location.bucket, tablePrefix, startAfter)) {
+    for await (const key of store.listKeys(location.bucket, tablePrefix)) {
       if (!key.endsWith('/_SUCCESS')) continue
       const run = parseSuccessKey(location.prefix, key)
       if (run) runs.push(run)
@@ -100,19 +110,42 @@ export async function listRunsWithSuccess(
   return runs
 }
 
-export async function discoverRuns(
-  qx: QueryExecutor,
+function compareNewestDayFirst(a: RunLocation, b: RunLocation): number {
+  if (a.day !== b.day) return a.day < b.day ? 1 : -1
+  return LFX_TABLES.indexOf(a.table) - LFX_TABLES.indexOf(b.table)
+}
+
+// A batch never splits the runs of one table and day, so an older run is never queued while a
+// newer run of its day is still unread.
+export function planBatches(runs: RunLocation[], batchMarkers: number): RunLocation[][] {
+  const groups = new Map<string, RunLocation[]>()
+  for (const run of [...runs].sort(compareNewestDayFirst)) {
+    const key = `${run.table}/${run.day}`
+    const group = groups.get(key)
+    if (group) group.push(run)
+    else groups.set(key, [run])
+  }
+  const batches: RunLocation[][] = []
+  let batch: RunLocation[] = []
+  for (const group of groups.values()) {
+    batch.push(...group)
+    if (batch.length >= batchMarkers) {
+      batches.push(batch)
+      batch = []
+    }
+  }
+  if (batch.length > 0) batches.push(batch)
+  return batches
+}
+
+async function readMarkers(
   store: ObjectStore,
   location: S3Location,
-  fromDay: string | null,
-): Promise<DiscoveryResult> {
-  const locations = await listRunsWithSuccess(store, location, fromDay)
-  const known = await listKnownRuns(qx, fromDay)
-
+  batch: RunLocation[],
+): Promise<{ runs: DiscoveredRun[]; invalid: number }> {
   const runs: DiscoveredRun[] = []
   let invalid = 0
-  for (const run of locations) {
-    if (known.has(runId(run))) continue
+  for (const run of batch) {
     try {
       const body = await store.getText(location.bucket, run.successKey)
       runs.push(parseSuccessMarker(location, run, body))
@@ -121,10 +154,56 @@ export async function discoverRuns(
       log.warn({ err, key: run.successKey }, 'Skipping run with an unreadable _SUCCESS marker')
     }
   }
+  return { runs, invalid }
+}
 
+async function saveBatch(
+  qx: QueryExecutor,
+  runs: DiscoveredRun[],
+): Promise<{ inserted: number; superseded: number }> {
   const days = [...new Set(runs.map((r) => r.day))]
-  const inserted = await insertDiscoveredRuns(qx, runs)
-  const superseded = await supersedeOlderPendingRuns(qx, days)
+  return qx.tx(async (tx) => ({
+    inserted: await insertDiscoveredRuns(tx, runs),
+    superseded: await supersedeOlderPendingRuns(tx, days),
+  }))
+}
 
-  return { found: locations.length, inserted, superseded, invalid }
+export async function discoverRuns(
+  qx: QueryExecutor,
+  store: ObjectStore,
+  location: S3Location,
+  options: DiscoveryOptions = {},
+): Promise<DiscoveryResult> {
+  const {
+    batchMarkers = DISCOVERY_BATCH_MARKERS,
+    readBudgetMs = DISCOVERY_READ_BUDGET_MS,
+    now = Date.now,
+  } = options
+  const startedAt = now()
+  const locations = await listRunsWithSuccess(store, location)
+  const known = await listKnownRuns(qx)
+  const batches = planBatches(
+    locations.filter((run) => !known.has(runId(run))),
+    batchMarkers,
+  )
+
+  const result: DiscoveryResult = {
+    found: locations.length,
+    inserted: 0,
+    superseded: 0,
+    invalid: 0,
+    unread: 0,
+  }
+  for (const [i, batch] of batches.entries()) {
+    if (now() - startedAt >= readBudgetMs) {
+      result.unread = batches.slice(i).reduce((sum, rest) => sum + rest.length, 0)
+      break
+    }
+    const { runs, invalid } = await readMarkers(store, location, batch)
+    const saved = await saveBatch(qx, runs)
+    result.inserted += saved.inserted
+    result.superseded += saved.superseded
+    result.invalid += invalid
+  }
+  return result
 }

@@ -85,16 +85,13 @@ The ledger, not Temporal history, decides which run of a day is imported; the wo
 the run's table, day and export ID. Next to it, `scarf_lfx_import_jobs` has a row for every request
 that can start a Tinybird job, written before the request is sent, until an import saw its job end.
 
-Each discovery pass, every 5 minutes, lists the export days of the last 14 days, twice the 7 days in
-which Scarf may export a day again. It reads only the `_SUCCESS` markers of runs that are not in the
-ledger and keeps at most 20 imports open, newest days first. The newest run of a table and day
-replaces that day, however old it is. For a backfill, or a day re-exported later than that, start
-one pass over all days by hand:
-
-```bash
-temporal workflow start --task-queue scarf-lfx-import --type discoverScarfLfxRuns \
-  --input '{"fullScan": true}'
-```
+Each discovery pass, every 5 minutes, lists the `_SUCCESS` markers of all export days, so a
+backfill or a day exported again months later is found without a manual run. It reads only the
+markers of runs that are not in the ledger, newest days first, and saves them in batches of about
+100. A batch never splits the runs of one table and day, so an older run is never queued while a
+newer run of its day is still unread. After 5 minutes a pass stops reading; the saved batches stay,
+and the next pass reads on. Each pass keeps at most 20 imports open, newest days first. The newest
+run of a table and day replaces that day, however old it is.
 
 Tinybird accepts 5 imports, appends and replaces a minute per workspace, so all workers together
 send at most one job request every 15 seconds; the next send time is kept in

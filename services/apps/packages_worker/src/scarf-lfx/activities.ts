@@ -23,14 +23,11 @@ import {
 } from './ledger'
 import { ACTIVITY_MAX_ATTEMPTS } from './retryPolicy'
 import { createObjectStore, createS3Client, parseS3Uri } from './s3'
-import { DISCOVERY_WINDOW_DAYS } from './tables'
-import { DiscoveryOptions, ImportResult, ImportedJob, LedgerRun, RunKey, S3Location } from './types'
+import { ImportResult, ImportedJob, LedgerRun, RunKey, S3Location } from './types'
 
 const log = getServiceChildLogger('scarf-lfx-import')
 
 const JOB_POLL_MS = 5000
-
-const MS_PER_DAY = 86_400_000
 
 const HEARTBEAT_INTERVAL_MS = 10_000
 
@@ -104,18 +101,13 @@ export function toActivityError(err: unknown, attempt = ACTIVITY_MAX_ATTEMPTS): 
   return err
 }
 
-export function discoveryStartDay(now: Date): string {
-  return new Date(now.getTime() - DISCOVERY_WINDOW_DAYS * MS_PER_DAY).toISOString().slice(0, 10)
-}
-
-// Activity: list the _SUCCESS markers of recent days, or of all days with fullScan, record new runs
-// in the ledger and return the runs to import next: at most one per table and day, newest first.
-export async function scarfLfxDiscoverRuns(options: DiscoveryOptions = {}): Promise<RunKey[]> {
+// Activity: list the _SUCCESS markers of all days, record new runs in the ledger and return the
+// runs to import next: at most one per table and day, newest first.
+export async function scarfLfxDiscoverRuns(): Promise<RunKey[]> {
   const deps = await getDeps()
-  const fromDay = options.fullScan ? null : discoveryStartDay(new Date())
-  const result = await discoverRuns(deps.qx, deps.store, deps.location, fromDay)
+  const result = await discoverRuns(deps.qx, deps.store, deps.location)
   const runs = await listRunsToImport(deps.qx, MAX_OPEN_IMPORTS)
-  log.info({ ...result, fromDay, runsToImport: runs.length }, 'Discovery pass finished')
+  log.info({ ...result, runsToImport: runs.length }, 'Discovery pass finished')
   return runs
 }
 

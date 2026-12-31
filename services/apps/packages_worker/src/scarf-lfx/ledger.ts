@@ -16,16 +16,10 @@ export function runId({ table, day, exportId }: RunKey): string {
   return `${table}/${day}/${exportId}`
 }
 
-// fromDay null lists every run.
-export async function listKnownRuns(
-  qx: QueryExecutor,
-  fromDay: string | null,
-): Promise<Set<string>> {
+export async function listKnownRuns(qx: QueryExecutor): Promise<Set<string>> {
   const runs: RunKey[] = await qx.select(
     `SELECT day::text AS day, table_name AS "table", export_id AS "exportId"
-     FROM scarf_lfx_import_ledger
-     WHERE $(fromDay)::date IS NULL OR day >= $(fromDay)::date`,
-    { fromDay },
+     FROM scarf_lfx_import_ledger`,
   )
   return new Set(runs.map(runId))
 }
