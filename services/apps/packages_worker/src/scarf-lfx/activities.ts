@@ -5,7 +5,7 @@ import { getServiceChildLogger } from '@crowd/logging'
 
 import { getPackagesTinybirdToken, getScarfLfxImportConfig, getScarfTinybirdToken } from '../config'
 import { getPackagesDb } from '../db'
-import { discoverRuns } from './discovery'
+import { discoverRuns, listRunsReadyToImport } from './discovery'
 import {
   CountMismatchError,
   LostClaimError,
@@ -13,14 +13,7 @@ import {
   VerificationError,
 } from './errors'
 import { ImportDeps, importToTinybird, precheckParquet, verifyImport } from './importer'
-import {
-  claimRun,
-  listRunsToImport,
-  markDone,
-  markFailed,
-  releaseClaim,
-  retryLater,
-} from './ledger'
+import { claimRun, markDone, markFailed, releaseClaim, retryLater } from './ledger'
 import { ACTIVITY_MAX_ATTEMPTS } from './retryPolicy'
 import { createObjectStore, createS3Client, parseS3Uri } from './s3'
 import { ImportResult, ImportedJob, LedgerRun, RunKey, S3Location } from './types'
@@ -106,8 +99,11 @@ export function toActivityError(err: unknown, attempt = ACTIVITY_MAX_ATTEMPTS): 
 export async function scarfLfxDiscoverRuns(): Promise<RunKey[]> {
   const deps = await getDeps()
   const result = await discoverRuns(deps.qx, deps.store, deps.location)
-  const runs = await listRunsToImport(deps.qx, MAX_OPEN_IMPORTS)
-  log.info({ ...result, runsToImport: runs.length }, 'Discovery pass finished')
+  const runs = await listRunsReadyToImport(deps.qx, result.unread, MAX_OPEN_IMPORTS)
+  log.info(
+    { ...result, unread: result.unread.length, runsToImport: runs.length },
+    'Discovery pass finished',
+  )
   return runs
 }
 

@@ -1,14 +1,20 @@
 import { QueryExecutor } from '@crowd/data-access-layer/src/queryExecutor'
 import { getServiceChildLogger } from '@crowd/logging'
 
-import { insertDiscoveredRuns, listKnownRuns, runId, supersedeOlderPendingRuns } from './ledger'
-import { LOCAL_ACTIVITY_TIMEOUT_SEC } from './retryPolicy'
+import {
+  insertDiscoveredRuns,
+  listKnownRuns,
+  listRunsToImport,
+  runId,
+  supersedeOlderPendingRuns,
+} from './ledger'
 import { ObjectStore, toS3Uri } from './s3'
 import { TABLE_TARGETS } from './tables'
 import {
   DiscoveredRun,
   LFX_TABLES,
   LfxTable,
+  RunKey,
   RunLocation,
   S3Location,
   successMarkerSchema,
@@ -20,8 +26,9 @@ const SUCCESS_KEY_RE = /^aggregation=([a-z_]+)\/date=(\d{4}-\d{2}-\d{2})\/run=([
 
 export const DISCOVERY_BATCH_MARKERS = 100
 
-// Half the local activity timeout, so a pass that stops reading still lists the runs to import.
-export const DISCOVERY_READ_BUDGET_MS = (LOCAL_ACTIVITY_TIMEOUT_SEC * 1000) / 2
+// Below the 5-minute schedule interval, so a pass ends before the next one is due instead of
+// making the schedule skip it.
+export const DISCOVERY_READ_BUDGET_MS = 4 * 60 * 1000
 
 export interface DiscoveryOptions {
   batchMarkers?: number
@@ -34,7 +41,11 @@ export interface DiscoveryResult {
   inserted: number
   superseded: number
   invalid: number
-  unread: number
+  unread: string[]
+}
+
+export function tableDay(run: { table: LfxTable; day: string }): string {
+  return `${run.table} ${run.day}`
 }
 
 function joinKey(prefix: string, rest: string): string {
@@ -192,11 +203,11 @@ export async function discoverRuns(
     inserted: 0,
     superseded: 0,
     invalid: 0,
-    unread: 0,
+    unread: [],
   }
   for (const [i, batch] of batches.entries()) {
     if (now() - startedAt >= readBudgetMs) {
-      result.unread = batches.slice(i).reduce((sum, rest) => sum + rest.length, 0)
+      result.unread = [...new Set(batches.slice(i).flat().map(tableDay))]
       break
     }
     const { runs, invalid } = await readMarkers(store, location, batch)
@@ -206,4 +217,16 @@ export async function discoverRuns(
     result.invalid += invalid
   }
   return result
+}
+
+// A table and day with an unread run waits for the pass that reads it, so an older run that is
+// already pending never imports before the newer one.
+export async function listRunsReadyToImport(
+  qx: QueryExecutor,
+  unread: string[],
+  limit: number,
+): Promise<RunKey[]> {
+  const waiting = new Set(unread)
+  const runs = await listRunsToImport(qx, limit + waiting.size)
+  return runs.filter((run) => !waiting.has(tableDay(run))).slice(0, limit)
 }

@@ -54,7 +54,7 @@ const { scarfLfxCheckParquet, scarfLfxImportToTinybird } = proxyActivities<typeo
 })
 
 // The workflow ID is per table and day, so while one export run of a day is importing, a newer
-// one waits for the next pass. An input from an older schedule, such as { fullScan: true }, is ignored.
+// one waits for the next pass. The input of an older schedule, { fullScan: true }, is ignored.
 export async function discoverScarfLfxRuns(): Promise<void> {
   const runs = await scarfLfxDiscoverRuns()
   let started = 0

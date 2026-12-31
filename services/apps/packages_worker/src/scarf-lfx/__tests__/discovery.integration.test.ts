@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { getDbConnection } from '@crowd/database'
 
-import { DiscoveryOptions, discoverRuns } from '../discovery'
+import { DiscoveryOptions, discoverRuns, listRunsReadyToImport } from '../discovery'
 import { claimRun, listRunsToImport, markDone } from '../ledger'
 import { RunKey } from '../types'
 import { FakeObjectStore, fakeObjectStore } from './fakes'
@@ -113,8 +113,8 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     const first = await discoverRuns(qx, store, LOCATION)
     const second = await discoverRuns(qx, store, LOCATION)
 
-    expect(first).toEqual({ found: 3, inserted: 2, superseded: 0, invalid: 1, unread: 0 })
-    expect(second).toEqual({ found: 3, inserted: 0, superseded: 0, invalid: 1, unread: 0 })
+    expect(first).toEqual({ found: 3, inserted: 2, superseded: 0, invalid: 1, unread: [] })
+    expect(second).toEqual({ found: 3, inserted: 0, superseded: 0, invalid: 1, unread: [] })
     expect(await ledgerStatuses(qx)).toEqual({
       [`company_attributes 2099-12-10 ${RUN_1}`]: { status: 'pending', supersededBy: null },
       [`totals 2099-12-10 ${RUN_1}`]: { status: 'pending', supersededBy: null },
@@ -130,7 +130,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
       inserted: 1,
       superseded: 0,
       invalid: 1,
-      unread: 0,
+      unread: [],
     })
     expect(Object.keys(await ledgerStatuses(qx))).toEqual([`totals 2099-12-10 ${RUN_1}`])
   })
@@ -142,7 +142,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
 
     const result = await discoverRuns(qx, store, LOCATION)
 
-    expect(result).toEqual({ found: 2, inserted: 1, superseded: 1, invalid: 0, unread: 0 })
+    expect(result).toEqual({ found: 2, inserted: 1, superseded: 1, invalid: 0, unread: [] })
     expect(await ledgerStatuses(qx)).toEqual({
       [`totals 2099-12-10 ${RUN_1}`]: { status: 'superseded', supersededBy: RUN_2 },
       [`totals 2099-12-10 ${RUN_2}`]: { status: 'pending', supersededBy: null },
@@ -171,7 +171,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
 
     const result = await discoverRuns(qx, store, LOCATION)
 
-    expect(result).toEqual({ found: 3, inserted: 1, superseded: 0, invalid: 0, unread: 0 })
+    expect(result).toEqual({ found: 3, inserted: 1, superseded: 0, invalid: 0, unread: [] })
     expect(await importAll(qx)).toEqual([`totals 2099-03-01 ${RUN_2}`])
     expect(await ledgerStatuses(qx)).toMatchObject({
       [`totals 2099-03-01 ${RUN_1}`]: { status: 'superseded', supersededBy: RUN_2 },
@@ -187,13 +187,19 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
 
     const first = await discoverRuns(qx, store, LOCATION, stopAfterBatches(1))
 
-    expect(first).toEqual({ found: 4, inserted: 3, superseded: 2, invalid: 0, unread: 1 })
+    expect(first).toEqual({
+      found: 4,
+      inserted: 3,
+      superseded: 2,
+      invalid: 0,
+      unread: ['totals 2099-06-01'],
+    })
     expect(await listRunsToImport(qx, 20)).toEqual([
       { table: 'totals', day: '2099-12-10', exportId: RUN_3 },
     ])
     const read = countReads(store)
     const second = await discoverRuns(qx, store, LOCATION)
-    expect(second).toEqual({ found: 4, inserted: 1, superseded: 0, invalid: 0, unread: 0 })
+    expect(second).toEqual({ found: 4, inserted: 1, superseded: 0, invalid: 0, unread: [] })
     expect(read).toEqual([
       `lfx-aggregates/aggregation=totals/date=2099-06-01/run=${RUN_1}/_SUCCESS`,
     ])
@@ -216,6 +222,37 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     expect(await importAll(qx)).toEqual([
       `totals 2099-12-10 ${RUN_1}`,
       `totals 2099-12-09 ${RUN_2}`,
+      `totals 2099-12-08 ${RUN_1}`,
+    ])
+  })
+
+  it('holds back an older pending run while a newer run of its day is unread', async () => {
+    putRun(store, 'totals', '2099-06-01', RUN_1)
+    await discoverRuns(qx, store, LOCATION)
+    putRun(store, 'totals', '2099-06-01', RUN_2)
+    putRun(store, 'totals', '2099-12-10', RUN_1)
+
+    const first = await discoverRuns(qx, store, LOCATION, stopAfterBatches(1))
+
+    expect(first.unread).toEqual(['totals 2099-06-01'])
+    expect(keys(await listRunsReadyToImport(qx, first.unread, 20))).toEqual([
+      `totals 2099-12-10 ${RUN_1}`,
+    ])
+    const second = await discoverRuns(qx, store, LOCATION)
+    expect(keys(await listRunsReadyToImport(qx, second.unread, 20))).toEqual([
+      `totals 2099-12-10 ${RUN_1}`,
+      `totals 2099-06-01 ${RUN_2}`,
+    ])
+  })
+
+  it('fills the import slots with runs of days that are not held back', async () => {
+    putRun(store, 'totals', '2099-12-10', RUN_1)
+    putRun(store, 'totals', '2099-12-09', RUN_1)
+    putRun(store, 'totals', '2099-12-08', RUN_1)
+    await discoverRuns(qx, store, LOCATION)
+
+    expect(keys(await listRunsReadyToImport(qx, ['totals 2099-12-10'], 2))).toEqual([
+      `totals 2099-12-09 ${RUN_1}`,
       `totals 2099-12-08 ${RUN_1}`,
     ])
   })
@@ -260,7 +297,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
 
     const result = await discoverRuns(qx, store, LOCATION)
 
-    expect(result).toEqual({ found: 2, inserted: 0, superseded: 0, invalid: 0, unread: 0 })
+    expect(result).toEqual({ found: 2, inserted: 0, superseded: 0, invalid: 0, unread: [] })
     expect(read).toEqual([])
     expect(await listRunsToImport(qx, 20)).toEqual([])
   })
