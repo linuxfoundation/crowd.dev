@@ -104,7 +104,9 @@ export default class PermissionChecker {
   }
 
   private validateSegmentPermission() {
-    const allowed = this.currentSegments.some((segment) => this.adminSegments.includes(segment.id))
+    const allowed =
+      this.currentSegments.length > 0 &&
+      this.currentSegments.every((segment) => this.adminSegments.includes(segment.id))
     if (!allowed) {
       throw new Error403(
         this.language,
