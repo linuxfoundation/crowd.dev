@@ -1,6 +1,7 @@
 import { applyGithubRename } from './workflows/applyGithubRename'
 import { completenessBackfillSweep } from './workflows/completenessBackfillSweep'
 import { dispatcher } from './workflows/dispatcher'
+import { gerritTeardownSweep } from './workflows/gerritTeardownSweep'
 import { githubLifecycleSweep } from './workflows/githubLifecycleSweep'
 import { octolensDiscovery } from './workflows/octolensDiscovery'
 import { reconcileGithubIntegration } from './workflows/reconcileGithubIntegration'
@@ -13,6 +14,7 @@ export {
   applyGithubRename,
   completenessBackfillSweep,
   dispatcher,
+  gerritTeardownSweep,
   githubLifecycleSweep,
   octolensDiscovery,
   reconcileGithubIntegration,
