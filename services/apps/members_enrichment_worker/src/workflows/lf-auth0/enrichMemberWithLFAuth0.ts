@@ -211,10 +211,11 @@ export async function enrichMemberWithLFAuth0(member: IMember): Promise<void> {
     // for each identities to check, we should check if they already exist in some other member
     // if they do, we keep track of this member, remove the identity from enrichment payload
     // and after enrichment is done, merge these two members together
-    const identitiesExistInOtherMembers = await getIdentitiesExistInOtherMembers(
-      member.id,
-      identitiesToCheck,
-    )
+    const verifiedIdentities = identitiesToCheck.filter((i) => i.verified)
+    const identitiesExistInOtherMembers =
+      verifiedIdentities.length > 0
+        ? await getIdentitiesExistInOtherMembers(member.id, verifiedIdentities)
+        : []
 
     const identitesToAdd = identitiesToCheck.filter(
       (i) =>
