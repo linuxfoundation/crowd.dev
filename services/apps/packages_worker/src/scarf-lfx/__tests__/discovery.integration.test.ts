@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { QueryExecutor, pgpQx } from '@crowd/data-access-layer/src/queryExecutor'
 import { getDbConnection } from '@crowd/database'
 
-import { DiscoveryOptions, discoverRuns, listRunsReadyToImport } from '../discovery'
+import { DiscoveryOptions, discoverRuns } from '../discovery'
 import { claimRun, listRunsToImport, markDone } from '../ledger'
 import { RunKey } from '../types'
 import { FakeObjectStore, fakeObjectStore } from './fakes'
@@ -22,10 +22,13 @@ const RUN_1 = '20261211T030000Z-aaaa0001'
 const RUN_2 = '20261211T090000Z-bbbb0002'
 const RUN_3 = '20261211T150000Z-cccc0003'
 
-// now() is read once when the pass starts and once before each batch.
-function stopAfterBatches(batches: number, batchMarkers = 1): DiscoveryOptions {
-  let reads = 0
-  return { batchMarkers, readBudgetMs: 1, now: () => (reads++ <= batches ? 0 : 1) }
+function stopAfterMarkers(
+  store: FakeObjectStore,
+  markers: number,
+  batchMarkers = 1,
+): DiscoveryOptions {
+  const read = countReads(store)
+  return { batchMarkers, readBudgetMs: 1, now: () => (read.length >= markers ? 1 : 0) }
 }
 
 function failingSecondBatch(qx: QueryExecutor): QueryExecutor {
@@ -190,7 +193,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     putRun(store, 'totals', '2099-12-10', RUN_3)
     putRun(store, 'totals', '2099-06-01', RUN_1)
 
-    const first = await discoverRuns(qx, store, LOCATION, stopAfterBatches(1))
+    const first = await discoverRuns(qx, store, LOCATION, stopAfterMarkers(store, 3))
 
     expect(first).toEqual({
       found: 4,
@@ -237,14 +240,14 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     putRun(store, 'totals', '2099-06-01', RUN_2)
     putRun(store, 'totals', '2099-12-10', RUN_1)
 
-    const first = await discoverRuns(qx, store, LOCATION, stopAfterBatches(1))
+    const first = await discoverRuns(qx, store, LOCATION, stopAfterMarkers(store, 1))
 
     expect(first.unread).toEqual(['totals 2099-06-01'])
-    expect(keys(await listRunsReadyToImport(qx, first.unread, 20))).toEqual([
+    expect(keys(await listRunsToImport(qx, 20, first.unread))).toEqual([
       `totals 2099-12-10 ${RUN_1}`,
     ])
     const second = await discoverRuns(qx, store, LOCATION)
-    expect(keys(await listRunsReadyToImport(qx, second.unread, 20))).toEqual([
+    expect(keys(await listRunsToImport(qx, 20, second.unread))).toEqual([
       `totals 2099-12-10 ${RUN_1}`,
       `totals 2099-06-01 ${RUN_2}`,
     ])
@@ -267,7 +270,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
       invalid: 0,
       unread: ['totals 2099-06-01'],
     })
-    expect(await listRunsReadyToImport(qx, result.unread, 20)).not.toContainEqual({
+    expect(await listRunsToImport(qx, 20, result.unread)).not.toContainEqual({
       table: 'totals',
       day: '2099-06-01',
       exportId: RUN_1,
@@ -277,14 +280,43 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     expect(await importAll(qx)).toEqual([`totals 2099-06-01 ${RUN_2}`])
   })
 
-  it('keeps the slot of a held-back import that is still running', async () => {
+  it('stops reading in the middle of a batch when the budget ends', async () => {
+    putRun(store, 'totals', '2099-12-10', RUN_1)
+    putRun(store, 'totals', '2099-12-09', RUN_1)
+    putRun(store, 'totals', '2099-12-08', RUN_1)
+
+    const result = await discoverRuns(qx, store, LOCATION, stopAfterMarkers(store, 2, 100))
+
+    expect(result).toEqual({
+      found: 3,
+      inserted: 2,
+      superseded: 0,
+      invalid: 0,
+      unread: ['totals 2099-12-08'],
+    })
+  })
+
+  it('leaves out held-back pending days before it applies the limit', async () => {
+    putRun(store, 'totals', '2099-12-10', RUN_1)
+    putRun(store, 'totals', '2099-12-09', RUN_1)
+    putRun(store, 'totals', '2099-12-08', RUN_1)
+    await discoverRuns(qx, store, LOCATION)
+
+    expect(keys(await listRunsToImport(qx, 2, ['totals 2099-12-10']))).toEqual([
+      `totals 2099-12-09 ${RUN_1}`,
+      `totals 2099-12-08 ${RUN_1}`,
+    ])
+  })
+
+  it('counts a held-back import that is still running against the limit', async () => {
     putRun(store, 'totals', '2099-12-10', RUN_1)
     putRun(store, 'totals', '2099-12-09', RUN_1)
     putRun(store, 'totals', '2099-12-08', RUN_1)
     await discoverRuns(qx, store, LOCATION)
     await claimRun(qx, { table: 'totals', day: '2099-12-08', exportId: RUN_1 })
 
-    expect(keys(await listRunsReadyToImport(qx, ['totals 2099-12-08'], 2))).toEqual([
+    expect(keys(await listRunsToImport(qx, 2, ['totals 2099-12-08']))).toEqual([
+      `totals 2099-12-08 ${RUN_1}`,
       `totals 2099-12-10 ${RUN_1}`,
     ])
   })
@@ -293,7 +325,7 @@ describe.skipIf(!HAVE_DB)('discoverRuns', () => {
     for (const run of [RUN_1, RUN_2, RUN_3]) putRun(store, 'totals', '2099-12-10', run)
     putRun(store, 'versions', '2099-12-10', RUN_1)
 
-    await discoverRuns(qx, store, LOCATION, stopAfterBatches(1))
+    await discoverRuns(qx, store, LOCATION, stopAfterMarkers(store, 3))
     const firstImports = await importAll(qx)
     await discoverRuns(qx, store, LOCATION, { batchMarkers: 1 })
     const secondImports = await importAll(qx)

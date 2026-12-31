@@ -4,9 +4,9 @@ import { getServiceChildLogger } from '@crowd/logging'
 import {
   insertDiscoveredRuns,
   listKnownRuns,
-  listRunsToImport,
   runId,
   supersedeOlderPendingRuns,
+  tableDay,
 } from './ledger'
 import { ObjectStore, toS3Uri } from './s3'
 import { TABLE_TARGETS } from './tables'
@@ -14,7 +14,6 @@ import {
   DiscoveredRun,
   LFX_TABLES,
   LfxTable,
-  RunKey,
   RunLocation,
   S3Location,
   successMarkerSchema,
@@ -42,10 +41,6 @@ export interface DiscoveryResult {
   superseded: number
   invalid: number
   unread: string[]
-}
-
-export function tableDay(run: { table: LfxTable; day: string }): string {
-  return `${run.table} ${run.day}`
 }
 
 function joinKey(prefix: string, rest: string): string {
@@ -153,11 +148,16 @@ async function readMarkers(
   store: ObjectStore,
   location: S3Location,
   batch: RunLocation[],
+  outOfTime: () => boolean,
 ): Promise<{ runs: DiscoveredRun[]; invalid: number; unread: RunLocation[] }> {
   const runs: DiscoveredRun[] = []
   const unread: RunLocation[] = []
   let invalid = 0
   for (const run of batch) {
+    if (outOfTime()) {
+      unread.push(run)
+      continue
+    }
     let body: string
     try {
       body = await store.getText(location.bucket, run.successKey)
@@ -199,6 +199,7 @@ export async function discoverRuns(
     now = Date.now,
   } = options
   const startedAt = now()
+  const outOfTime = () => now() - startedAt >= readBudgetMs
   const locations = await listRunsWithSuccess(store, location)
   const known = await listKnownRuns(qx)
   const batches = planBatches(
@@ -215,11 +216,11 @@ export async function discoverRuns(
   }
   const unread: RunLocation[] = []
   for (const [i, batch] of batches.entries()) {
-    if (now() - startedAt >= readBudgetMs) {
+    if (outOfTime()) {
       unread.push(...batches.slice(i).flat())
       break
     }
-    const read = await readMarkers(store, location, batch)
+    const read = await readMarkers(store, location, batch, outOfTime)
     const saved = await saveBatch(qx, read.runs)
     result.inserted += saved.inserted
     result.superseded += saved.superseded
@@ -228,16 +229,4 @@ export async function discoverRuns(
   }
   result.unread = [...new Set(unread.map(tableDay))]
   return result
-}
-
-// A table and day with an unread run waits for the pass that reads it, so an older pending run never
-// imports before the newer one. It keeps its slot, as it may still be importing.
-export async function listRunsReadyToImport(
-  qx: QueryExecutor,
-  unread: string[],
-  limit: number,
-): Promise<RunKey[]> {
-  const waiting = new Set(unread)
-  const runs = await listRunsToImport(qx, limit)
-  return runs.filter((run) => !waiting.has(tableDay(run)))
 }
