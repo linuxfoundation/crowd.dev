@@ -66,7 +66,7 @@ class IntegrationRepository {
     await captureApiChange(
       options,
       integrationConnectAction(record.id, async (captureState) => {
-        captureState(toInsert)
+        captureState(lodash.omit(toInsert, ['token', 'refreshToken', 'settings']))
       }),
     )
 
