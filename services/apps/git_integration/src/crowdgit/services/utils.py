@@ -1,5 +1,4 @@
 import asyncio
-import codecs
 import contextlib
 import os
 import re
@@ -376,10 +375,9 @@ def _split_records(buffer: bytearray, separator: bytes, search_from: int) -> lis
 
 async def read_command_records(
     cmd: list[str], separator: bytes, read_size: int = STDOUT_READ_SIZE
-) -> tuple[list[bytes], str]:
+) -> list[bytes]:
     """
-    Return stdout split on separator as raw records, and the encoding safe_decode would pick
-    for the whole output. Errors are classified like run_shell_command.
+    Return stdout split on separator as raw records. Errors are classified like run_shell_command.
     """
     command_str = " ".join(cmd)
     env = {**os.environ, **GIT_ENV_OVERRIDES} if cmd and cmd[0] == "git" else None
@@ -391,17 +389,10 @@ async def read_command_records(
         stderr=asyncio.subprocess.PIPE,
     )
     stderr_task = asyncio.create_task(process.stderr.read())
-    utf8_decoder = codecs.getincrementaldecoder("utf-8")()
-    is_utf8 = True
     records: list[bytes] = []
     buffer = bytearray()
     try:
         while block := await process.stdout.read(read_size):
-            if is_utf8:
-                try:
-                    utf8_decoder.decode(block)
-                except UnicodeDecodeError:
-                    is_utf8 = False
             search_from = max(len(buffer) - len(separator) + 1, 0)
             buffer += block
             records.extend(_split_records(buffer, separator, search_from))
@@ -421,20 +412,18 @@ async def read_command_records(
     if returncode != 0:
         handle_shell_errors(returncode, safe_decode(stderr).strip() if stderr else "", command_str)
 
-    if is_utf8:
-        try:
-            utf8_decoder.decode(b"", final=True)
-        except UnicodeDecodeError:
-            is_utf8 = False
-    if is_utf8:
-        return records, "utf-8"
-    logger.warning("Failed to decode output to utf-8")
-    logger.info("Trying iso-8859-1 decoding")
-    return records, "iso-8859-1"
+    return records
 
 
-def decode_records(records: list[bytes], encoding: str) -> Iterator[str]:
+def decode_records(records: list[bytes]) -> Iterator[str]:
     """Yield each record decoded, releasing it from records once yielded."""
+    invalid_records = 0
     for index, record in enumerate(records):
         records[index] = b""
-        yield record.decode(encoding)
+        try:
+            yield record.decode("utf-8")
+        except UnicodeDecodeError:
+            invalid_records += 1
+            yield record.decode("iso-8859-1")
+    if invalid_records:
+        logger.warning(f"Decoded {invalid_records} records as iso-8859-1, not valid utf-8")
