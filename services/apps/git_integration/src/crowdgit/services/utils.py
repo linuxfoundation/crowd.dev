@@ -416,12 +416,7 @@ async def read_command_records(
 
 
 def decode_records(records: list[bytes]) -> Iterator[str]:
-    """
-    Yield each record decoded, releasing it from records once yielded.
-
-    Each record is decoded on its own, so one commit with invalid UTF-8 does not change how
-    the others are read.
-    """
+    """Yield each record decoded, releasing it from records once yielded."""
     invalid_records = 0
     for index, record in enumerate(records):
         records[index] = b""
