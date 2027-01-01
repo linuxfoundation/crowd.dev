@@ -51,7 +51,7 @@ class CommitService(BaseService):
 
     # Pre-compiled regex patterns for better performance
     _COMMIT_HASH_PATTERN = re.compile(r"^[0-9a-f]{40}$")
-    _ACTIVITY_PATTERN = re.compile(r"([^:]*):\s*(.*?)\s+<{1,2}([^>]+)>+$")
+    _ACTIVITY_PATTERN = re.compile(r"([^:]*):\s*(.*?)\s+<{1,2}([^>]+)>+(?:\s*#.*|\s+\([^()]*\))?$")
 
     # Common strings to avoid repeated string operations
     _GIT_PLATFORM = "git"
