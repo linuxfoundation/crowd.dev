@@ -51,7 +51,6 @@ class CommitService(BaseService):
 
     # Pre-compiled regex patterns for better performance
     _COMMIT_HASH_PATTERN = re.compile(r"^[0-9a-f]{40}$")
-    # A trailer may end with a note, e.g. "# for the DT bindings" or "(for networking)".
     _ACTIVITY_PATTERN = re.compile(r"([^:]*):\s*(.*?)\s+<{1,2}([^>]+)>+(?:\s*#.*|\s+\([^()]*\))?$")
 
     # Common strings to avoid repeated string operations
